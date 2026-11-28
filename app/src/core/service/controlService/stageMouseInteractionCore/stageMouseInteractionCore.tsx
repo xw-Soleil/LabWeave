@@ -83,7 +83,7 @@ export class MouseInteraction {
       if (this.project.sectionMethods.isAssociationCoveredByBigTitleSection(edge)) {
         continue;
       }
-      if (edge.collisionBox.isContainsPoint(mouseWorldLocation)) {
+      if (edge.isIntersectsWithLocation(mouseWorldLocation)) {
         this._hoverEdges.push(edge);
       }
     }
@@ -95,7 +95,7 @@ export class MouseInteraction {
       if (this.project.sectionMethods.isAssociationCoveredByBigTitleSection(edge)) {
         continue;
       }
-      if (edge.collisionBox.isContainsPoint(mouseWorldLocation)) {
+      if (edge.isIntersectsWithLocation(mouseWorldLocation)) {
         this._hoverMultiTargetEdges.push(edge);
       }
     }

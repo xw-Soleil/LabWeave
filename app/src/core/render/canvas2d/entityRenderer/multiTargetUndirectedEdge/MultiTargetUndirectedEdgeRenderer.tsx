@@ -1,6 +1,5 @@
 import { ConvexHull } from "@/core/algorithm/geometry/convexHull";
 import { Project, service } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { Color, Vector } from "@graphif/data-structures";
 import { Line } from "@graphif/shapes";
@@ -50,7 +49,7 @@ export class MultiTargetUndirectedEdgeRenderer {
       this.project.textRenderer.renderMultiLineTextFromCenter(
         edge.text,
         this.project.renderer.transformWorld2View(centerLocation),
-        Renderer.FONT_SIZE * this.project.camera.currentScale,
+        edge.textFontSize * this.project.camera.currentScale,
         Infinity,
         edgeColor,
       );

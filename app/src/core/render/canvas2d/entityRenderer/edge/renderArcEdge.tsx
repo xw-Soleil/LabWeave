@@ -1,5 +1,4 @@
 import { Color, Vector } from "@graphif/data-structures";
-import { Rectangle } from "@graphif/shapes";
 
 import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { Project } from "@/core/Project";
@@ -35,11 +34,9 @@ export function renderArcEdge(
 
     // 文字（直线中点位置）
     if (edge.text.trim() !== "") {
-      const mid = { x: (startPoint.x + endPoint.x) / 2, y: (startPoint.y + endPoint.y) / 2 };
-      const textRect = new Rectangle(new Vector(mid.x - 50, mid.y - 10), new Vector(100, 20));
       project.textRenderer.renderMultiLineTextFromCenterWithStroke(
         edge.text,
-        project.renderer.transformWorld2View(textRect.center),
+        project.renderer.transformWorld2View(Vector.average(startPoint, endPoint)),
         edge.textFontSize * project.camera.currentScale,
         edgeColor,
         project.stageStyleManager.currentStyle.Background,

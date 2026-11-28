@@ -1485,6 +1485,7 @@ contextMenu:
   textAlignCenter: Align Center
   textAlignRight: Align Right
   increaseFontSize: Larger Font Size
+  edgeLabelFontSize: Label size
   decreaseFontSize: Smaller Font Size
   toggleBold: Bold
   rotateClockwise90: Rotate 90° Right

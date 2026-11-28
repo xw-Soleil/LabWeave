@@ -355,7 +355,7 @@ export class ArcEdge extends Edge {
   }
 
   get textFontSize(): number {
-    return Renderer.FONT_SIZE * (this.edgeWidth / 2);
+    return this.labelFontSize ?? Renderer.FONT_SIZE * (this.edgeWidth / 2);
   }
 
   get textRectangle(): Rectangle {
@@ -373,6 +373,7 @@ export class ArcEdge extends Edge {
     const geo = this.arcGeometry;
     const start = this.clippedStart;
     const end = this.clippedEnd;
+    if (geo.radius > 1e6) return Vector.average(start, end);
 
     const startAngle = Math.atan2(start.y - geo.center.y, start.x - geo.center.x);
     const endAngle = Math.atan2(end.y - geo.center.y, end.x - geo.center.x);
@@ -395,6 +396,7 @@ export class ArcEdge extends Edge {
     {
       associationList = [] as ConnectableEntity[],
       text = "",
+      labelFontSize = 0,
       uuid = crypto.randomUUID() as string,
       color = Color.Transparent,
       sourceRectangleRate = Vector.same(0.5),
@@ -406,7 +408,7 @@ export class ArcEdge extends Edge {
     },
     public unknown = false,
   ) {
-    super();
+    super(labelFontSize);
     this.uuid = uuid;
     this.associationList = associationList;
     this.text = text;

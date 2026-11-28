@@ -173,7 +173,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       edgeWidth,
       edge,
     );
-    this.renderText(curve, edge);
+    this.renderText(edge);
   }
 
   public renderShiftingState(edge: LineEdge): void {
@@ -205,7 +205,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       2,
       edge,
     );
-    this.renderText(curve, edge);
+    this.renderText(edge);
   }
 
   public renderCycleState(edge: LineEdge): void {
@@ -339,10 +339,9 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     const lineBody = SvgUtils.bezierCurve(adjustedBezier, edgeColor, 2);
 
     if (edge.text.trim() !== "") {
-      const midPoint = bezier.getPointByT(0.5);
       textNode = SvgUtils.textFromCenterWithStroke(
         edge.text,
-        midPoint,
+        edge.textCenter,
         edge.textFontSize,
         edgeColor,
         this.project.stageStyleManager.currentStyle.Background,
@@ -580,13 +579,13 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
   //   WorldRenderUtils.renderSymmetryCurve(curve, new Color(204, 204, 204), 2);
   // }
 
-  private renderText(curve: SymmetryCurve, edge: LineEdge): void {
+  private renderText(edge: LineEdge): void {
     if (edge.text.trim() === "") {
       return;
     }
     this.project.textRenderer.renderMultiLineTextFromCenterWithStroke(
       edge.text,
-      this.project.renderer.transformWorld2View(curve.bezier.getPointByT(0.5)),
+      this.project.renderer.transformWorld2View(edge.textCenter),
       edge.textFontSize * this.project.camera.currentScale,
       edge.color.equals(Color.Transparent) ? this.project.stageStyleManager.currentStyle.StageObjectBorder : edge.color,
       this.project.stageStyleManager.currentStyle.Background,

@@ -163,6 +163,7 @@ contextMenu:
   textAlignCenter: 居中对齐
   textAlignRight: 靠右对齐
   increaseFontSize: 字号大一档
+  edgeLabelFontSize: 标注字号
   decreaseFontSize: 字号小一档
   toggleBold: 加粗
   rotateClockwise90: 向右转 90°

@@ -1,5 +1,7 @@
 import { ProjectTabs } from "@/ProjectTabs";
 import { Project, ProjectState } from "@/core/Project";
+import { Settings } from "@/core/service/Settings";
+import { ConnectableAssociation } from "@/core/stage/stageObject/abstract/Association";
 import { findResearchPanelTab, peekLeftSide } from "@/core/research/ResearchSession";
 import { SinceLastToggle } from "@/core/research/SinceLastToggle";
 import { NodeStrip } from "@/core/research/NodeStrip";
@@ -42,7 +44,7 @@ import {
   Pin,
   Plus,
 } from "lucide-react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DOCKED_TOP,
@@ -54,6 +56,7 @@ import {
   withShortcut,
 } from "./activity-rail";
 import ResearchWelcome from "./research-welcome";
+import { EdgeLabelFontSize } from "./edge-label-font-size";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 
@@ -61,6 +64,8 @@ interface ProjectStatusInfo {
   nodes: number;
   edges: number;
   selected: number;
+  selectedEdge?: ConnectableAssociation;
+  labelFontSize?: number;
   state: "saved" | "stashed" | "unsaved";
   scalePercent: number;
   noVisibleNodes: boolean;
@@ -70,6 +75,9 @@ interface ProjectStatusInfo {
 function readProjectStatus(project: Project): ProjectStatusInfo {
   const manager = project.stageManager;
   const entities = manager.getEntities();
+  const selection = manager.getSelectedStageObjects();
+  const edge = selection.length === 1 && selection[0] instanceof ConnectableAssociation ? selection[0] : undefined;
+  const selectedEdge = !Settings.viewerMode && edge?.text.trim() ? edge : undefined;
   const view = project.renderer.getCoverWorldRectangle();
   const hasVisibleNode = entities.some((entity) => {
     if (entity.isHiddenBySectionCollapse) return false;
@@ -79,7 +87,9 @@ function readProjectStatus(project: Project): ProjectStatusInfo {
   return {
     nodes: entities.length,
     edges: manager.getAssociations().length,
-    selected: manager.getSelectedStageObjects().length,
+    selected: selection.length,
+    selectedEdge,
+    labelFontSize: selectedEdge?.textFontSize,
     state: (
       {
         [ProjectState.Saved]: "saved",
@@ -101,16 +111,16 @@ function sameStatus(a: ProjectStatusInfo | null, b: ProjectStatusInfo) {
 /** 节点数、连线数、保存状态和缩放比例；每 250ms 读一次，没变化时不重新渲染 */
 function useProjectStatus(project: Project) {
   const [status, setStatus] = useState<ProjectStatusInfo | null>(null);
+  const update = useCallback(() => {
+    const next = readProjectStatus(project);
+    setStatus((previous) => (sameStatus(previous, next) ? previous : next));
+  }, [project]);
   useEffect(() => {
-    const update = () => {
-      const next = readProjectStatus(project);
-      setStatus((previous) => (sameStatus(previous, next) ? previous : next));
-    };
     update();
     const interval = window.setInterval(update, 250);
     return () => window.clearInterval(interval);
-  }, [project]);
-  return status;
+  }, [update]);
+  return [status, update] as const;
 }
 
 function StatusBarButton({
@@ -159,7 +169,8 @@ function ResearchStatusBar({
   left: string;
 }) {
   const { t } = useTranslation("research");
-  const status = useProjectStatus(project);
+  const [status, update] = useProjectStatus(project);
+  const selectedEdge = status?.selectedEdge;
   // 白板可能因为打开设置等原因暂停了渲染，按钮改了视野要让它马上重画
   const act = (action: () => void) => () => {
     action();
@@ -195,6 +206,20 @@ function ResearchStatusBar({
       <span className="min-w-0 truncate" title={summary}>
         {summary}
       </span>
+      {selectedEdge && status?.labelFontSize !== undefined && (
+        <EdgeLabelFontSize
+          key={selectedEdge.uuid}
+          size={status.labelFontSize}
+          onChange={(size) => {
+            const selection = project.stageManager.getSelectedStageObjects();
+            if (Settings.viewerMode || selection.length !== 1 || selection[0] !== selectedEdge) return;
+            selectedEdge.labelFontSize = size;
+            project.historyManager.recordStep();
+            project.controller.resetCountdownTimer();
+            update();
+          }}
+        />
+      )}
       <SinceLastToggle project={project} />
       <TooltipProvider>
         <div className="flex shrink-0 items-center gap-0.5">

@@ -2,7 +2,6 @@ import { Color, Vector } from "@graphif/data-structures";
 
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
 import { Project } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 
 export function renderCrEdge(
   project: Project,
@@ -42,7 +41,7 @@ export function renderCrEdge(
     project.textRenderer.renderMultiLineTextFromCenter(
       edge.text,
       project.renderer.transformWorld2View(textRect.center),
-      Renderer.FONT_SIZE * project.camera.currentScale,
+      edge.textFontSize * project.camera.currentScale,
       Infinity,
       edgeColor,
     );

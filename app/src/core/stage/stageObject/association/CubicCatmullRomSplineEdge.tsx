@@ -86,6 +86,7 @@ export class CubicCatmullRomSplineEdge extends Edge {
       source,
       target,
       text,
+      labelFontSize,
       alpha,
       tension,
       color,
@@ -95,7 +96,7 @@ export class CubicCatmullRomSplineEdge extends Edge {
     }: Serialized.CubicCatmullRomSplineEdge /** true表示解析状态，false表示解析完毕 */,
     public unknown = false,
   ) {
-    super();
+    super(labelFontSize);
     // this._source = this.project.stageManager.getTextNodeByUUID(source) as TextNode;
     // this._target = this.project.stageManager.getTextNodeByUUID(target) as TextNode;
     this._source = new TextNode(this.project, { uuid: source }, true);
@@ -118,11 +119,15 @@ export class CubicCatmullRomSplineEdge extends Edge {
     return crShape;
   }
 
+  get textFontSize(): number {
+    return this.labelFontSize ?? Renderer.FONT_SIZE;
+  }
+
   /**
    * 获取文字的矩形框的方法
    */
   get textRectangle(): Rectangle {
-    const textSize = getMultiLineTextSize(this.text, Renderer.FONT_SIZE, 1.2);
+    const textSize = getMultiLineTextSize(this.text, this.textFontSize, 1.2);
     return new Rectangle(this.bodyLine.midPoint().subtract(textSize.divide(2)), textSize);
   }
 

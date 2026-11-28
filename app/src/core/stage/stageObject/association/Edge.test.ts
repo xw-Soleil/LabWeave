@@ -14,7 +14,9 @@ vi.mock("@/core/service/Settings", () => ({
     },
   },
 }));
-vi.mock("@/utils/font", () => ({ getMultiLineTextSize: () => new Vector(20, 20) }));
+vi.mock("@/utils/font", () => ({
+  getMultiLineTextSize: (text: string, size: number) => new Vector(text.length * size, size),
+}));
 vi.mock("../abstract/ConnectableEntity", () => ({ ConnectableEntity: class {} }));
 vi.mock("../entity/ConnectPoint", () => ({ ConnectPoint: class {} }));
 vi.mock("../entity/TextNode", () => ({ TextNode: class {} }));
@@ -25,6 +27,7 @@ import { CollisionBox } from "../collisionBox/collisionBox";
 import { TextNode } from "../entity/TextNode";
 import { Section } from "../entity/Section";
 import { LineEdge } from "./LineEdge";
+import { ArcEdge } from "./ArcEdge";
 import { EdgeCollisionBoxGetter } from "./EdgeCollisionBoxGetter";
 import { Settings } from "@/core/service/Settings";
 
@@ -45,6 +48,31 @@ function setup() {
 beforeEach(() => {
   EdgeCollisionBoxGetter.init();
   Settings.enableAutoEdgeWidth = false;
+});
+
+describe("edge label size", () => {
+  it.each([LineEdge, ArcEdge])("uses the automatic size until a label size is chosen", (EdgeType) => {
+    const { source, target } = setup();
+    const edge = new EdgeType({} as never, { associationList: [source, target], text: "A" });
+    source.getBorderWidth = () => 4;
+    expect(edge.textFontSize).toBe(48);
+    edge.labelFontSize = 18;
+    source.getBorderWidth = () => 2;
+    expect(edge.textFontSize).toBe(18);
+    expect(edge.textRectangle.height).toBe(18);
+  });
+
+  it("selects a resized label away from the line and stops hitting it when it shrinks", () => {
+    const { edge } = setup();
+    edge.text = "A";
+    edge.pathStyle = "straight";
+    const point = edge.textCenter.add(new Vector(0, 15));
+    expect(edge.collisionBox.isContainsPoint(point)).toBe(false);
+    edge.labelFontSize = 40;
+    expect(edge.isIntersectsWithLocation(point)).toBe(true);
+    edge.labelFontSize = 10;
+    expect(edge.isIntersectsWithLocation(point)).toBe(false);
+  });
 });
 
 describe("edge geometry cache", () => {

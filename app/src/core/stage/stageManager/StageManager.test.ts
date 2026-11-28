@@ -81,6 +81,7 @@ describe("StageManager.updateReferences", () => {
     const selected = lineEdge([a, b], "line");
     const unselected = lineEdge([b, a], "other");
     const arc = new ArcEdge({} as never, { associationList: [a, b], uuid: "arc", text: "关系" });
+    arc.labelFontSize = 18;
     arc.isSelected = selected.isSelected = true;
     const project = { stage: [a, b, selected, unselected, arc], historyManager: { recordStep: vi.fn() } };
     const manager = new StageManager(project as never);
@@ -95,6 +96,7 @@ describe("StageManager.updateReferences", () => {
     expect(project.historyManager.recordStep).toHaveBeenCalledOnce();
     const restored = deserialize(serialize([replacement]), project) as LineEdge[];
     expect(restored[0].pathStyle).toBe("straight");
+    expect(restored[0].textFontSize).toBe(18);
   });
   it("replaces unknown edge endpoints with the real entities on stage", () => {
     const source = textNode("source-uuid", 0, 0);

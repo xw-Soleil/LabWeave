@@ -213,7 +213,7 @@ export class ControllerUtils {
           wordBreak: "break-all",
           left: `${textAreaClientLocation.x.toFixed(2)}px`,
           top: `${textAreaClientLocation.y.toFixed(2)}px`,
-          fontSize: `${Renderer.FONT_SIZE * this.project.camera.currentScale * clientScale.x}px`,
+          fontSize: `${edge.textFontSize * this.project.camera.currentScale * clientScale.x}px`,
           backgroundColor: this.project.stageStyleManager.currentStyle.Background.toString(),
           color: this.project.stageStyleManager.currentStyle.StageObjectBorder.toString(),
           outline: "solid 1px rgba(255,255,255,0.1)",
@@ -306,7 +306,7 @@ export class ControllerUtils {
             continue;
           }
         }
-        if (association.collisionBox.isContainsPoint(clickedLocation)) {
+        if (association.isIntersectsWithLocation(clickedLocation)) {
           clickedStageObject = association;
           break;
         }

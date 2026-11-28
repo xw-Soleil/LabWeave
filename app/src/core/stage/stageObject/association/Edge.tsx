@@ -208,15 +208,6 @@ export abstract class Edge extends ConnectableAssociation {
   }
 
   /**
-   * 用于鼠标悬浮在线上的时候
-   * @param location
-   * @returns
-   */
-  public isIntersectsWithLocation(location: Vector): boolean {
-    return this.collisionBox.isContainsPoint(location);
-  }
-
-  /**
    * 用于线段框选
    * @param line
    * @returns

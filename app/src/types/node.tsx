@@ -167,6 +167,7 @@ export namespace Serialized {
   export type CubicCatmullRomSplineEdge = Edge & {
     type: "core:cublic_catmull_rom_spline_edge";
     text: string;
+    labelFontSize?: number;
     controlPoints: Vector[];
     alpha: number;
     tension: number;

@@ -11,7 +11,6 @@ import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 import { SvgUtils } from "@/core/render/svg/SvgUtils";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import { EdgeRendererClass } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass";
 
 /**
@@ -302,7 +301,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
       this.project.textRenderer.renderTextFromCenter(
         edge.text,
         this.project.renderer.transformWorld2View(midPoint),
-        Renderer.FONT_SIZE * this.project.camera.currentScale,
+        edge.textFontSize * this.project.camera.currentScale,
       );
       const edgeTextRectangle = edge.textRectangle;
 
@@ -366,7 +365,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
       this.project.textRenderer.renderTextFromCenter(
         edge.text,
         this.project.renderer.transformWorld2View(shiftingMidPoint),
-        Renderer.FONT_SIZE * this.project.camera.currentScale,
+        edge.textFontSize * this.project.camera.currentScale,
       );
       const edgeTextRectangle = edge.textRectangle;
       const start2MidPoint = edgeTextRectangle.getLineIntersectionPoint(startLine);
@@ -455,7 +454,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
       const endHalf = new Line(midPoint, edge.bodyLine.end);
       const edgeTextRectangle = edge.textRectangle;
 
-      textNode = SvgUtils.textFromCenter(edge.text, midPoint, Renderer.FONT_SIZE, edgeColor);
+      textNode = SvgUtils.textFromCenter(edge.text, midPoint, edge.textFontSize, edgeColor);
       lineBody = (
         <>
           {SvgUtils.line(edge.bodyLine.start, edgeTextRectangle.getLineIntersectionPoint(startHalf), edgeColor, 2)}

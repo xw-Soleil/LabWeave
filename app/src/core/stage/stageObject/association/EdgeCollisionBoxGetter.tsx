@@ -34,12 +34,16 @@ export namespace EdgeCollisionBoxGetter {
     currentStyle = style;
   }
 
+  export function getStyle(edge: LineEdge) {
+    return edge.pathStyle === "inherit" ? currentStyle : edge.pathStyle;
+  }
+
   /**
    * 根据不同的设置状态，以及edge，动态获取edge的碰撞箱
    * @param edge
    */
   export function getCollisionBox(edge: LineEdge): CollisionBox {
-    const style = edge.pathStyle === "inherit" ? currentStyle : edge.pathStyle;
+    const style = getStyle(edge);
     const bodyLine = edge.bodyLine;
     const cached = cache.get(edge);
     const edgeWidth = edge.edgeWidth;

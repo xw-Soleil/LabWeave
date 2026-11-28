@@ -489,7 +489,7 @@ export class StageManager {
    */
   findLineEdgeByLocation(location: Vector): LineEdge | null {
     for (const edge of this.getLineEdges()) {
-      if (edge.collisionBox.isContainsPoint(location)) {
+      if (edge.isIntersectsWithLocation(location)) {
         return edge;
       }
     }
@@ -498,7 +498,7 @@ export class StageManager {
 
   findAssociationByLocation(location: Vector): Association | null {
     for (const association of this.getAssociations()) {
-      if (association.collisionBox.isContainsPoint(location)) {
+      if (association.isIntersectsWithLocation(location)) {
         return association;
       }
     }
@@ -699,7 +699,7 @@ export class StageManager {
           continue;
         }
       }
-      if (association.collisionBox.isContainsPoint(location)) {
+      if (association.isIntersectsWithLocation(location)) {
         return true;
       }
     }
@@ -879,6 +879,7 @@ export class StageManager {
           uuid: edge.uuid,
           associationList: [edge.source, edge.target],
           text: edge.text,
+          labelFontSize: edge.labelFontSize,
           color: edge.color,
           sourceRectangleRate: edge.sourceRectangleRate,
           targetRectangleRate: edge.targetRectangleRate,
@@ -1074,6 +1075,7 @@ export class StageManager {
       this.deleteEdge(edge);
       const undirectedEdge = MultiTargetUndirectedEdge.createFromSomeEntity(this.project, [edge.target, edge.source]);
       undirectedEdge.text = edge.text;
+      undirectedEdge.labelFontSize = edge.labelFontSize;
       undirectedEdge.color = edge.color.clone();
       undirectedEdge.arrow = "outer";
       // undirectedEdge.isSelected = true;
@@ -1098,6 +1100,7 @@ export class StageManager {
       const arcEdge = new ArcEdge(this.project, {
         associationList: [edge.source, edge.target],
         text: edge.text,
+        labelFontSize: edge.labelFontSize,
         color: edge.color.clone(),
         sourceRectangleRate: edge.sourceRectangleRate.clone(),
         targetRectangleRate: edge.targetRectangleRate.clone(),
@@ -1128,6 +1131,7 @@ export class StageManager {
       if (fromNode && toNode && fromNode instanceof ConnectableEntity && toNode instanceof ConnectableEntity) {
         const lineEdge = LineEdge.fromTwoEntity(this.project, fromNode, toNode);
         lineEdge.text = edge.text;
+        lineEdge.labelFontSize = edge.labelFontSize;
         lineEdge.color = edge.color.clone();
         this.deleteAssociation(edge);
         this.add(lineEdge);

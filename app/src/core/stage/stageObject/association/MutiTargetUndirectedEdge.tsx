@@ -176,6 +176,7 @@ export class MultiTargetUndirectedEdge extends ConnectableAssociation {
     {
       associationList = [] as ConnectableEntity[],
       text = "",
+      labelFontSize,
       uuid = crypto.randomUUID() as string,
       color = Color.Transparent,
       rectRates = associationList.map(() => Vector.same(0.5)),
@@ -188,6 +189,7 @@ export class MultiTargetUndirectedEdge extends ConnectableAssociation {
     }: {
       associationList?: ConnectableEntity[];
       text?: string;
+      labelFontSize?: number;
       uuid?: string;
       color?: Color;
       rectRates?: Vector[];
@@ -201,7 +203,7 @@ export class MultiTargetUndirectedEdge extends ConnectableAssociation {
     /** true表示解析状态，false表示解析完毕 */
     public unknown = false,
   ) {
-    super();
+    super(labelFontSize);
 
     this.text = text;
     this.uuid = uuid;
@@ -226,9 +228,13 @@ export class MultiTargetUndirectedEdge extends ConnectableAssociation {
     return boundingRectangle.getInnerLocationByRateVector(this.centerRate);
   }
 
+  get textFontSize(): number {
+    return this.labelFontSize ?? Renderer.FONT_SIZE;
+  }
+
   get textRectangle(): Rectangle {
     // HACK: 这里会造成频繁渲染，频繁计算文字宽度进而可能出现性能问题
-    const textSize = getMultiLineTextSize(this.text, Renderer.FONT_SIZE, 1.2);
+    const textSize = getMultiLineTextSize(this.text, this.textFontSize, 1.2);
     return new Rectangle(this.centerLocation.subtract(textSize.divide(2)), textSize);
   }
 

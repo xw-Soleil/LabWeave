@@ -9,7 +9,7 @@ import { MouseInteraction } from "./stageMouseInteractionCore";
 describe("hover coalescing", () => {
   it("tests only the latest location and shares results across renderers and edit actions", () => {
     const contains = vi.fn((location: Vector) => location.x === 99);
-    const edge = { collisionBox: { isContainsPoint: contains } };
+    const edge = { isIntersectsWithLocation: contains };
     const project = {
       stageManager: {
         getEdges: () => [edge],

@@ -8,7 +8,7 @@ import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { getMultiLineTextSize } from "@/utils/font";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
-import { Rectangle } from "@graphif/shapes";
+import { Rectangle, SymmetryCurve } from "@graphif/shapes";
 
 @passExtraAtArg1
 @passObject
@@ -50,6 +50,7 @@ export class LineEdge extends Edge {
     {
       associationList = [] as ConnectableEntity[],
       text = "",
+      labelFontSize = 0,
       uuid = crypto.randomUUID() as string,
       color = Color.Transparent,
       sourceRectangleRate = Vector.same(0.5),
@@ -61,7 +62,7 @@ export class LineEdge extends Edge {
     /** true表示解析状态，false表示解析完毕 */
     public unknown = false,
   ) {
-    super();
+    super(labelFontSize);
     this.uuid = uuid;
     this.associationList = associationList;
     this.text = text;
@@ -96,23 +97,27 @@ export class LineEdge extends Edge {
     return 2;
   }
 
-  /** 连线文字字号，随线宽等比缩放 */
   get textFontSize(): number {
-    return Renderer.FONT_SIZE * (this.edgeWidth / 2);
+    if (this.labelFontSize !== undefined) return this.labelFontSize;
+    if (EdgeCollisionBoxGetter.getStyle(this) === "vertical") return Renderer.FONT_SIZE;
+    const view = this.project.edgeRenderer?.getEdgeView(this) ?? this;
+    return Renderer.FONT_SIZE * (view.edgeWidth / 2);
+  }
+
+  get textCenter(): Vector {
+    // 自环连线的文字位置在节点左上角上方
+    if (this.source.uuid === this.target.uuid) {
+      return this.source.collisionBox.getRectangle().location.add(new Vector(0, -50));
+    }
+    const shape = EdgeCollisionBoxGetter.getCollisionBox(this).shapes[0];
+    if (shape instanceof SymmetryCurve) return shape.bezier.getPointByT(0.5);
+    return this._shiftingIndex !== 0 ? this.shiftingMidPoint : this.bodyLine.midPoint();
   }
 
   get textRectangle(): Rectangle {
-    const textSize = getMultiLineTextSize(this.text, this.textFontSize, 1.2);
-    // 自环连线的文字位置在节点左上角上方
-    if (this.source.uuid === this.target.uuid) {
-      const textLocation = this.source.collisionBox.getRectangle().location.add(new Vector(0, -50));
-      return new Rectangle(textLocation.subtract(textSize.divide(2)), textSize);
-    }
-    if (this._shiftingIndex !== 0) {
-      return new Rectangle(this.shiftingMidPoint.subtract(textSize.divide(2)), textSize);
-    } else {
-      return new Rectangle(this.bodyLine.midPoint().subtract(textSize.divide(2)), textSize);
-    }
+    const view = this.project.edgeRenderer?.getEdgeView(this) ?? this;
+    const textSize = getMultiLineTextSize(view.text, view.textFontSize, 1.2);
+    return new Rectangle(view.textCenter.subtract(textSize.divide(2)), textSize);
   }
 
   get shiftingMidPoint(): Vector {
