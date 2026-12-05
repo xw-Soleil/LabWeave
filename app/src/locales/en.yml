@@ -3169,6 +3169,7 @@ research:
       library: Library
       summary: Stage summary
       summaryNeedsWorkspace: Stage summary (open a board first)
+      inspiration: Idea inbox
       settings: Settings
     setRootFailed: "The research folder {{path}} can't be used right now: {{message}}"
     restoreFailed: "Couldn't reopen board {{path}}: {{message}}"
@@ -3259,6 +3260,9 @@ research:
       researchToggleFileManager:
         title: Files
         description: Show or hide the file panel on the left
+      researchToggleInspiration:
+        title: Idea Inbox
+        description: Show or hide the idea inbox panel on the left
       researchToggleAlwaysOnTop:
         title: Keep Window on Top
         description: Keep this window above other windows; choose again to turn it off
@@ -3957,6 +3961,39 @@ research:
     errors:
       noNode: This project has no node yet. Do a stage summary first
       noBoard: This board did not exist yet when that node was frozen (or it had another name)
+  inspiration:
+    title: Idea inbox
+    noProject: Choose a project before using the idea inbox
+    kinds:
+      idea: Idea
+      question: Question
+      todo: To-do
+    placeholder:
+      idea: What came to mind? Type a line and press Enter
+      question: What is still unclear? Type a line and press Enter
+      todo: What needs doing? Type a line and press Enter
+    add: Add
+    filterAll: All
+    empty: Nothing here yet. Drop thoughts in as they come, and drag them onto a board once they take shape
+    emptyFiltered: Nothing of this kind yet
+    placed: "On a board ({{n}})"
+    placedOn: "On a board · {{board}}"
+    more: More actions
+    toBoard: Send to board
+    edit: Edit
+    changeKind: Change to…
+    unplace: Mark as not on a board yet
+    delete: Delete
+    deleteTitle: Delete this entry?
+    deleteHint: "“{{text}}” can't be recovered once deleted. Nodes already created on a board are not affected."
+    markDone: Mark as done
+    markUndone: Mark as not done
+    loadFailed: "Couldn't read the idea inbox: {{message}}"
+    errors:
+      corrupt: The idea inbox file (.workbench/灵感库.json in the project folder) is damaged and can't be read. To avoid overwriting it, nothing new can be added for now. Fix the file or move it away, then try again
+      missing: This entry was already deleted elsewhere
+      empty: An entry can't be empty
+      noProject: Choose a project before using the idea inbox
   nodeRecord:
     float: Sticky note
     toggleFloat: "Sticky note: jot down to-dos, progress, problems and next steps"

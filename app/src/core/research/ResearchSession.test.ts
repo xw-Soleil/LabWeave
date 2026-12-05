@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   onNewDraft: vi.fn(),
   openFiles: vi.fn(),
   openAI: vi.fn(),
+  openInspiration: vi.fn(),
   toastError: vi.fn(),
   calls: [] as string[],
   authorize: vi.fn(),
@@ -59,6 +60,10 @@ vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
 vi.mock("i18next", () => ({ default: { t: (key: string) => key } }));
 vi.mock("@/sub/FileManagerWindow", () => ({ default: { open: mocks.openFiles }, pickResearchProject: mocks.browse }));
 vi.mock("@/sub/AIWindow", () => ({ default: { open: mocks.openAI, toggle: vi.fn() } }));
+vi.mock("./InspirationPanel", () => ({
+  openInspirationPanel: mocks.openInspiration,
+  toggleInspirationPanel: vi.fn(),
+}));
 vi.mock("@/core/research/ResearchFolder", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ResearchFolder")>();
   return {
@@ -147,6 +152,7 @@ describe("ResearchSession", () => {
     });
     mocks.openFiles.mockImplementation(() => mocks.calls.push("panel:files"));
     mocks.openAI.mockImplementation(() => mocks.calls.push("panel:ai"));
+    mocks.openInspiration.mockImplementation(() => mocks.calls.push("panel:inspiration"));
     mocks.authorize.mockImplementation(async (path) => path);
     mocks.remember.mockResolvedValue(undefined);
     mocks.recent.mockResolvedValue(undefined);
@@ -182,7 +188,7 @@ describe("ResearchSession", () => {
     expect(mocks.settings.researchSession).toEqual({
       openWorkspaces: ["notes/a.prg", "b.prg"],
       active: "b.prg",
-      panels: { files: false, ai: false },
+      panels: { files: false, ai: false, inspiration: false },
     });
   });
 
@@ -240,6 +246,18 @@ describe("ResearchSession", () => {
     expect((store.get(activeTabAtom) as Project | undefined)?.uri.path).toBe("/research/a.prg");
     // 别的都在、只缺一个，说明它真被删了，从会话里去掉
     expect(mocks.settings.researchSession.openWorkspaces).toEqual(["a.prg", "b.prg"]);
+  });
+
+  it("reopens the inspiration panel before the file panel, so files stay in front on the left", async () => {
+    mocks.settings.researchSession = {
+      openWorkspaces: [],
+      active: "",
+      panels: { files: true, ai: false, inspiration: true },
+    } as typeof mocks.settings.researchSession;
+
+    await startResearchSession();
+
+    expect(mocks.calls).toEqual(["panel:inspiration", "panel:files"]);
   });
 
   it("keeps the saved workspaces when the research folder can't be reached at startup", async () => {

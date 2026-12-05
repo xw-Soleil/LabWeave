@@ -1722,3 +1722,18 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `.github/workflows/linux-package.yml`：新增手动触发的 Ubuntu 24.04 打包工作流，构建 `.deb` 与 `.AppImage` 安装包，并将安装包与 `project-graph`、`project-graph-ownership-helper` 二进制一起上传为构建附件（打包时设置 `NO_STRIP=true` 与 `APPIMAGE_EXTRACT_AND_RUN=1` 适配 Ubuntu 24.04）。
 - `app/src-tauri/tauri.conf.json` 与 `app/src-tauri/Cargo.toml`：`bundle.targets` 补充 `deb` 与 `appimage`；关闭 `bundle.linux.appimage.bundleMediaFramework` 不再向 AppImage 打包 GStreamer 插件；新增自定义桌面入口模板 `app/src-tauri/linux/LabWeave.desktop.hbs` 补上 `Exec={{exec}} %u` 与规范 `MimeType` 尾分号；`Cargo.toml` 的作者改为 `LabWeave`（`.deb` 的维护者取这里），补充仓库主页。
 - 不设 `bundle.publisher`：它默认取标识符里的 `ai4know`，Windows 安装器用它拼注册表里记安装位置的键（`Software\<发布者>\LabWeave`），改了以后从 0.3.1 升级会找不到原来的安装位置。
+
+### 150. 灵感库：还没想清楚的想法、疑问、待办先放这里，想清楚了再上白板（2026-12-05）
+
+- 原来零散的想法只能直接画到白板上，或者记进便签；便签记的是当前工作的进展，会进阶段报告，也发不到白板上。
+- 现在左侧栏多一页「灵感库」，和文件面板并排。竖栏加灯泡按钮，快捷键 Cmd/Ctrl+4，「视图」菜单里也有一项。
+  - 顶上敲一句回车就记下（Shift+回车换行），可选「想法 / 疑问 / 待办」，默认想法。
+  - 卡片按新旧排，新的在前；可以按类型筛选；双击原位改字；待办能勾选；点「…」或右键可以改类型、删除（删前问一句）。
+  - 上白板：把卡片拖到白板上，在落点生成文本节点；或者从菜单「发到白板」选一块，放在那块白板视野中间并避开已有卡片，没打开的白板在后台打开。
+  - 发过去的卡片留在库里，标成「已上白板 · 白板名」，默认折叠在列表最下面；菜单里可以标回「还没上白板」。白板上的节点和卡片之后各改各的，不联动。
+- 数据属于整个项目，不进哪一块白板：存在 `<项目文件夹>/.workbench/灵感库.json`。每次改动先重读盘上的文件再改，再写到临时文件后改名；文件内容不是我们写的样子时报错、不覆盖。退出前等没写完的落盘。
+- 面板开没开记在 `Settings.researchSession.panels.inspiration`，重启后恢复；先恢复灵感库再恢复文件面板，左侧栏露出来的还是文件。没有新增设置项。
+- 这一版不做：AI 自动把相近的灵感归到一起、卡片里放图、让 AI 读灵感库、标签和搜索。
+- 新文件（都在 `app/src/core/research/`）：`Inspiration.ts`（数据和读写）、`InspirationPanel.tsx`（面板）、`InspirationToBoard.ts`（上白板）。
+- 接入处：`subWindowOpenModes.ts` 登记 `InspirationWindow`（默认停在左侧）；`ResearchSession.ts` 的面板种类加 `inspiration`；`ResearchShell.ts` 加 `toggleInspiration` 事件；`activity-rail.tsx` 加按钮；`shortcutKeysRegister.tsx`、`ResearchMenu.ts` 加 `researchToggleInspiration`；`AppShutdown.ts` 退出前多等一步；`Settings.tsx` 的会话记录加一项；文案在 `research.inspiration` 下。
+- 测试：`Inspiration.test.ts` 12 条、`InspirationToBoard.test.ts` 6 条、`InspirationPanel.test.tsx` 7 条；`ResearchSession.test.ts` 加 1 条，另有 4 处原有断言跟着改（会话记录多一项、「视图」菜单多一项）。

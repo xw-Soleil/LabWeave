@@ -691,10 +691,11 @@ export const settingsSchema = z.object({
         .object({
           files: z.boolean().default(true),
           ai: z.boolean().default(false),
+          inspiration: z.boolean().default(false),
         })
-        .default({ files: true, ai: false }),
+        .default({ files: true, ai: false, inspiration: false }),
     })
-    .default({ openWorkspaces: [], active: "", panels: { files: true, ai: false } }),
+    .default({ openWorkspaces: [], active: "", panels: { files: true, ai: false, inspiration: false } }),
   researchShowFullMenu: z.boolean().default(false),
   // 拖进研究文件夹外的文件时:ask 每次问,copy 总是复制到研究文件夹的「导入/」,reference 总是直接引用原文件
   researchOutsideFileMode: z.union([z.literal("ask"), z.literal("copy"), z.literal("reference")]).default("ask"),

@@ -3288,6 +3288,7 @@ research:
       library: 文獻庫
       summary: 階段小結
       summaryNeedsWorkspace: 階段小結（打開白板後可用）
+      inspiration: 靈感庫
       settings: 設置
     setRootFailed: "研究文件夾 {{path}} 暫時用不了：{{message}}"
     restoreFailed: "沒能重新打開白板 {{path}}：{{message}}"
@@ -3378,6 +3379,9 @@ research:
       researchToggleFileManager:
         title: 文件
         description: 打開或收起左側的文件面板
+      researchToggleInspiration:
+        title: 靈感庫
+        description: 打開或收起左側的靈感庫面板
       researchToggleAlwaysOnTop:
         title: 窗口置頂
         description: 讓窗口一直顯示在其他窗口上面，再選一次取消
@@ -4076,6 +4080,39 @@ research:
     errors:
       noNode: 這個項目還沒有節點，先做一次階段小結
       noBoard: 這個節點定格的時候，還沒有這塊白板（或者它那時叫別的名字）
+  inspiration:
+    title: 靈感庫
+    noProject: 先選一個項目，再用靈感庫
+    kinds:
+      idea: 想法
+      question: 疑問
+      todo: 待辦
+    placeholder:
+      idea: 冒出什麼想法？敲一句，回車記下
+      question: 有什麼沒想明白？敲一句，回車記下
+      todo: 想起什麼要做？敲一句，回車記下
+    add: 記下
+    filterAll: 全部
+    empty: 還沒有記下什麼。想到什麼先丟進來，想清楚了再拖到白板上
+    emptyFiltered: 這一類還沒有
+    placed: "已上白板（{{n}}）"
+    placedOn: "已上白板 · {{board}}"
+    more: 更多操作
+    toBoard: 發到白板
+    edit: 編輯
+    changeKind: 改成…
+    unplace: 標成還沒上白板
+    delete: 刪除
+    deleteTitle: 刪除這條靈感？
+    deleteHint: "「{{text}}」刪掉以後找不回來。白板上已經生成的節點不受影響。"
+    markDone: 標成做完了
+    markUndone: 標成還沒做
+    loadFailed: "靈感庫沒讀出來：{{message}}"
+    errors:
+      corrupt: 靈感庫的文件（項目文件夾裡的 .workbench/靈感庫.json）內容不對，讀不了。為了不把它蓋掉，現在不能記新的；把這個文件改好或者挪走再試
+      missing: 這一條已經在別處刪掉了
+      empty: 內容不能是空的
+      noProject: 先選一個項目，再用靈感庫
   nodeRecord:
     float: 便籤
     toggleFloat: 便籤：隨手記待辦、進展、問題和下一步

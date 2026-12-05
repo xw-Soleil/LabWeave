@@ -188,7 +188,7 @@ describe("requestCloseResearchApp", () => {
     expect(mocks.settings.researchSession).toEqual({
       openWorkspaces: ["a.prg", "sub/b.prg", "c.prg"],
       active: "c.prg",
-      panels: { files: false, ai: false },
+      panels: { files: false, ai: false, inspiration: false },
     });
     expect(mocks.events.slice(0, 3)).toEqual(["save:b.prg", "saveWindowState", "hideWindow"]);
 

@@ -3288,6 +3288,7 @@ research:
       library: 文献库
       summary: 阶段小结
       summaryNeedsWorkspace: 阶段小结（打开白板后可用）
+      inspiration: 灵感库
       settings: 设置
     setRootFailed: "研究文件夹 {{path}} 暂时用不了：{{message}}"
     restoreFailed: "没能重新打开白板 {{path}}：{{message}}"
@@ -3378,6 +3379,9 @@ research:
       researchToggleFileManager:
         title: 文件
         description: 打开或收起左侧的文件面板
+      researchToggleInspiration:
+        title: 灵感库
+        description: 打开或收起左侧的灵感库面板
       researchToggleAlwaysOnTop:
         title: 窗口置顶
         description: 让窗口一直显示在其他窗口上面，再选一次取消
@@ -4076,6 +4080,39 @@ research:
     errors:
       noNode: 这个项目还没有节点，先做一次阶段小结
       noBoard: 这个节点定格的时候，还没有这块白板（或者它那时叫别的名字）
+  inspiration:
+    title: 灵感库
+    noProject: 先选一个项目，再用灵感库
+    kinds:
+      idea: 想法
+      question: 疑问
+      todo: 待办
+    placeholder:
+      idea: 冒出什么想法？敲一句，回车记下
+      question: 有什么没想明白？敲一句，回车记下
+      todo: 想起什么要做？敲一句，回车记下
+    add: 记下
+    filterAll: 全部
+    empty: 还没有记下什么。想到什么先丢进来，想清楚了再拖到白板上
+    emptyFiltered: 这一类还没有
+    placed: "已上白板（{{n}}）"
+    placedOn: "已上白板 · {{board}}"
+    more: 更多操作
+    toBoard: 发到白板
+    edit: 编辑
+    changeKind: 改成…
+    unplace: 标成还没上白板
+    delete: 删除
+    deleteTitle: 删除这条灵感？
+    deleteHint: "「{{text}}」删掉以后找不回来。白板上已经生成的节点不受影响。"
+    markDone: 标成做完了
+    markUndone: 标成还没做
+    loadFailed: "灵感库没读出来：{{message}}"
+    errors:
+      corrupt: 灵感库的文件（项目文件夹里的 .workbench/灵感库.json）内容不对，读不了。为了不把它盖掉，现在不能记新的；把这个文件改好或者挪走再试
+      missing: 这一条已经在别处删掉了
+      empty: 内容不能是空的
+      noProject: 先选一个项目，再用灵感库
   nodeRecord:
     float: 便签
     toggleFloat: 便签：随手记待办、进展、问题和下一步

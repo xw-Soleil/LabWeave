@@ -172,6 +172,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   LayoutPanelTop,
+  Lightbulb,
   Link,
   Lock,
   LucideProps,
@@ -407,6 +408,13 @@ const researchKeyBinds: KeyBindItem[] = [
     icon: FolderTree,
     when: whenAlways,
     onPress: () => emitResearchEvent("toggleFiles"),
+  },
+  {
+    id: "researchToggleInspiration",
+    defaultKey: "C-4",
+    icon: Lightbulb,
+    when: whenAlways,
+    onPress: () => emitResearchEvent("toggleInspiration"),
   },
   {
     id: "newResearchWorkspace",

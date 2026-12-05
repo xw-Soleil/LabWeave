@@ -7,6 +7,7 @@ import { store, tabsAtom } from "@/state";
 import i18next from "i18next";
 import { toast } from "sonner";
 import { flushActivityLog } from "./ActivityLog";
+import { flushInspirationWrites } from "./Inspiration";
 import { flushNodeRecordWrites } from "./NodeRecord";
 import {
   beginResearchSessionChange,
@@ -87,6 +88,7 @@ async function flushBeforeExit(): Promise<unknown[]> {
     waitForProjectAutoSaves,
     finishPendingSnapshots,
     flushNodeRecordWrites,
+    flushInspirationWrites,
     flushActivityLog,
     flushResearchWorkspace,
     flushSettings,
