@@ -2050,3 +2050,10 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 说明：prepare_slides、list_snapshots 的工具说明，read_report_guide 的「六、生成 PPT 文件」，外部 agent 的说明，都加上怎么指定时间段和某一片。
 - 测试：`SlideTools.test.ts` 加过去那一段（从那次定格的白板取、用完关掉、名字和类型照那次的、交稿时活动记录里带快照名）、对不上时的几种说法、只讲几个分组或选中的、什么都没变时的提示；`StageReview.test.ts` 加从更早的快照讲到现在（中间封存的手记也取）、讲过去那一段（只取那之前的活动、那次去掉的和原话）；`StageReport.test.ts` 加手记链到现在在的那份、过去那一段不取之后才加的批注；`LookbackBoard.test.ts` 加后台读出某次定格的白板、不开标签。
 - 合进 `main` 时（2026-12-12）的调整：这个 PR 是在第 158 条之前拉的分支，第 158 条把外部 AI 的权限判断和工具结果的出口挪进了 `WhiteboardMcp.ts`（命令行 MCP 和程序给本机 AI 程序开的地址共用）。所以「写项目文件也算改动」和「工具结果里的图片当图片交出去」改在 `WhiteboardMcp.ts`，两条路都生效；程序给本机 AI 程序的工具说明也加上做 PPT 的那一句；没开白板、对话归研究文件夹时（第 159 条），应用内聊天不给这三个做 PPT 的工具。原来的第 158–160 条顺延为第 164–166 条。
+
+### 167. 灵感库：记下第一条灵感后程序跳到出错页（2026-12-08）
+
+- 在 Windows 上打开灵感库，记一条灵感按回车，整个程序跳到「React 组件渲染出错」，报 `RangeError: Invalid language tag: zh_CN`。
+- 原因：卡片上的时间、按天分组的日期标题用界面语言代码（`zh_CN` 这种，和文案文件名一样）去格式化日期，浏览器只认 `zh-CN` 这种语言标签，直接抛错。列表空着时没有日期要显示，所以第一条记下来才出错。不只 Windows，界面是简体或繁体中文时各系统都会出错；英文、印尼文界面的代码 `en`、`id` 本来就是合法的语言标签，不受影响。
+- 现在：`InspirationCard.tsx` 新增 `dateLocale`，把界面语言换成语言标签（`zh_CN` → `zh-CN`，`zh_TW`、`zh_TWC` → `zh-TW`，`en`、`id` 不变，认不出的按系统语言）；卡片时间（`InspirationCard.tsx`）和日期标题（`InspirationPanel.tsx` 的 `dayLabel`）都用它。
+- 测试：`InspirationPanel.test.tsx` 里假的界面语言原来写成 `zh-CN`，所以没测出来，改成和程序里一样的 `zh_CN`；加 1 条，五种界面语言都能格式化日期。

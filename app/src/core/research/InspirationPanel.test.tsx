@@ -44,7 +44,8 @@ vi.mock("react-i18next", () => {
     ].join(" ");
   return { useTranslation: () => ({ t }) };
 });
-vi.mock("i18next", () => ({ default: { exists: () => true, t: (key: string) => key, language: "zh-CN" } }));
+// 和程序里一样是 zh_CN（不是合法的语言标签）：卡片上的日期、时间要能照常显示
+vi.mock("i18next", () => ({ default: { exists: () => true, t: (key: string) => key, language: "zh_CN" } }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError, warning: vi.fn(), success: vi.fn() } }));
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: Object.assign(() => null, { confirm: vi.fn(async () => true) }),
@@ -90,7 +91,7 @@ vi.mock("./ResearchFolder", () => ({
 }));
 
 import { parseInspirations, serializeInspirations, type Inspiration } from "./Inspiration";
-import { openInspirationSource } from "./InspirationCard";
+import { dateLocale, openInspirationSource } from "./InspirationCard";
 import InspirationPage from "./InspirationPanel";
 
 const file = "/research/课题/.workbench/灵感库.json";
@@ -419,5 +420,13 @@ describe("InspirationPage", () => {
       await expect(openInspirationSource(source)).rejects.toThrow("inspiration.badSource");
     }
     expect(mocks.openDocument).not.toHaveBeenCalled();
+  });
+
+  it("formats dates in every interface language instead of passing zh_CN-style codes to Intl", () => {
+    for (const language of ["en", "zh_CN", "zh_TW", "zh_TWC", "id", "xx_unknown"]) {
+      expect(() => new Date(0).toLocaleString(dateLocale(language))).not.toThrow();
+    }
+    expect(dateLocale("zh_CN")).toBe("zh-CN");
+    expect(dateLocale()).toBe("zh-CN");
   });
 });

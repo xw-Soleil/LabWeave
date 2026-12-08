@@ -10,7 +10,6 @@ import {
 import { Settings } from "@/core/service/Settings";
 import { isMac } from "@/utils/platform";
 import { cn } from "@/utils/cn";
-import i18next from "i18next";
 import { Archive, Images, Inbox, LayoutDashboard, ListFilter, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -26,6 +25,7 @@ import {
   type InspirationStatus,
 } from "./Inspiration";
 import {
+  dateLocale,
   InspirationCardView,
   InspirationDetail,
   KIND_ICONS,
@@ -91,14 +91,14 @@ function dayLabel(iso: string, t: Translate): string {
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  const short = date.toLocaleDateString(i18next.language, {
+  const short = date.toLocaleDateString(dateLocale(), {
     month: "short",
     day: "numeric",
     ...(date.getFullYear() !== today.getFullYear() && { year: "numeric" }),
   });
   if (date.toDateString() === today.toDateString()) return t("today", { date: short });
   if (date.toDateString() === yesterday.toDateString()) return t("yesterday", { date: short });
-  return `${short} · ${date.toLocaleDateString(i18next.language, { weekday: "short" })}`;
+  return `${short} · ${date.toLocaleDateString(dateLocale(), { weekday: "short" })}`;
 }
 
 /** 卡片大概多高，用来往最短的一列里放（不用真去量） */

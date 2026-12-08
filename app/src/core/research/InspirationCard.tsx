@@ -581,16 +581,28 @@ export function askAiAboutInspiration(item: Inspiration, t: Translate) {
   askAiAboutQuote(lines);
 }
 
+// 界面语言代码 zh_CN 这种不是合法的语言标签，直接交给 toLocaleString 会抛 RangeError，整个程序跳到出错页
+const DATE_LOCALES = new Map([
+  ["zh_CN", "zh-CN"],
+  ["zh_TW", "zh-TW"],
+  ["zh_TWC", "zh-TW"],
+  ["en", "en"],
+  ["id", "id"],
+]);
+
+/** 格式化日期、时间用的语言标签；认不出的界面语言按系统语言排 */
+export const dateLocale = (language = i18next.language): string | undefined => DATE_LOCALES.get(language);
+
 const timeOfDay = (iso: string) => {
   const date = new Date(iso);
   return Number.isNaN(date.getTime())
     ? ""
-    : date.toLocaleTimeString(i18next.language, { hour: "2-digit", minute: "2-digit" });
+    : date.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
 };
 
 const fullTime = (iso: string) => {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(i18next.language);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(dateLocale());
 };
 
 /** 卡片右上角的「…」和右键菜单 */
