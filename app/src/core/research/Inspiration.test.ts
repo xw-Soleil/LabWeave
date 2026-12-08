@@ -10,6 +10,7 @@ import {
   inspirationStatus,
   loadInspirations,
   markInspirationPlaced,
+  moveInspiration,
   normalizeTag,
   parseInspirations,
   removeInspiration,
@@ -292,6 +293,26 @@ describe("editing the inspiration library", () => {
     expect((await loadInspirations(root, io))[0].text).toBe("对比实验");
 
     expect((await clearInspirationPlaced(root, item.id, io)).placed).toEqual([]);
+  });
+
+  it("moves a card before or after another, keeping new cards first", async () => {
+    const { io } = memoryFiles();
+    const a = await addInspiration(root, { kind: "idea", text: "A" }, io);
+    const b = await addInspiration(root, { kind: "idea", text: "B" }, io);
+    const c = await addInspiration(root, { kind: "idea", text: "C" }, io);
+    const texts = async () => (await loadInspirations(root, io)).map((item) => item.text);
+    expect(await texts()).toEqual(["C", "B", "A"]);
+
+    await moveInspiration(root, c.id, a.id, "after", io);
+    expect(await texts()).toEqual(["B", "A", "C"]);
+    await moveInspiration(root, c.id, b.id, "before", io);
+    expect(await texts()).toEqual(["C", "B", "A"]);
+    await addInspiration(root, { kind: "idea", text: "D" }, io);
+    expect(await texts()).toEqual(["D", "C", "B", "A"]);
+
+    await removeInspiration(root, b.id, io);
+    await expect(moveInspiration(root, a.id, b.id, "before", io)).rejects.toThrow("inspiration.missing");
+    expect(await texts()).toEqual(["D", "C", "A"]);
   });
 
   it("keeps working after a failed write and finishes pending writes on flush", async () => {

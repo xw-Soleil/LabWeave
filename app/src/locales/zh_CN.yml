@@ -4271,8 +4271,6 @@ research:
     filterSources: 出处
     withImages: 有图片
     clearFilter: 去掉这个条件
-    today: "今天 · {{date}}"
-    yesterday: "昨天 · {{date}}"
     empty: 还没有记下什么。想到什么先丢进来：看视频、刷论坛时冒出的也行，贴个链接就好；想清楚了再拖到白板上
     emptyFiltered: 没有符合条件的
     untitled: （没写字）

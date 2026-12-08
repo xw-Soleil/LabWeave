@@ -74,6 +74,7 @@ import {
   type Inspiration,
   type InspirationImage,
   type InspirationKind,
+  type InspirationLink,
   type InspirationPatch,
   type InspirationSource,
 } from "./Inspiration";
@@ -86,6 +87,7 @@ import {
   siteKey,
   urlAtTime,
 } from "./InspirationLinks";
+import { knownLinkPreview, loadLinkPreview, type LinkPreview } from "./InspirationPreview";
 import { revealPlacedInspiration, sendInspirationToBoard } from "./InspirationToBoard";
 import { importProjectImages, loadProjectImagePreview, pasteProjectImage } from "./NodeRecordMedia";
 import { askAiAboutQuote } from "./ReadingContext";
@@ -354,17 +356,20 @@ export async function addLinkToLibrary(url: string): Promise<void> {
 /** 卡片底部出处那一行：图标、网站或文件名、页码或时间点。点名字按出处筛，点时间点打开 */
 export function SourceStrip({
   source,
+  previewTitle,
   onFilter,
   onRemove,
   trailing,
 }: {
   source: InspirationSource;
+  /** 联网取到的网页、视频标题：出处自己没写标题时显示它，网站名挪到后面 */
+  previewTitle?: string;
   onFilter?: () => void;
   onRemove?: () => void;
   trailing?: ReactNode;
 }) {
   const t = useInspirationText();
-  const summary = describeSource(source, t);
+  const summary = describeSource(source.title || !previewTitle ? source : { ...source, title: previewTitle }, t);
   const open = () => void openInspirationSource(source).catch(showInspirationError);
   const label = (
     <>
@@ -428,9 +433,14 @@ export function SourceStrip({
 
 // 缩略图按「项目、路径、尺寸」记住：图片名是内容的指纹，同一个名字内容不会变
 const previews = new Map<string, Promise<string>>();
+// 已经读好的直接拿来显示：拖动排序时卡片换到别的列会重新挂上，不这样图会闪一下
+const loadedPreviews = new Map<string, string>();
 
 export function useImagePreview(root: string, path: string, maxSide = 640) {
-  const [state, setState] = useState<{ url: string; error: string }>({ url: "", error: "" });
+  const [state, setState] = useState<{ url: string; error: string }>(() => ({
+    url: loadedPreviews.get(`${root}\n${path}\n${maxSide}`) ?? "",
+    error: "",
+  }));
   useEffect(() => {
     let stopped = false;
     const key = `${root}\n${path}\n${maxSide}`;
@@ -438,8 +448,11 @@ export function useImagePreview(root: string, path: string, maxSide = 640) {
     if (!task) {
       task = loadProjectImagePreview(root, path, maxSide);
       previews.set(key, task);
-      // 没读成的不记，下次再试
-      task.catch(() => previews.delete(key));
+      task.then(
+        (url) => loadedPreviews.set(key, url),
+        // 没读成的不记，下次再试
+        () => previews.delete(key),
+      );
     }
     task.then(
       (url) => !stopped && setState({ url, error: "" }),
@@ -488,6 +501,70 @@ export function ImageThumb({
       )}
       {children}
     </div>
+  );
+}
+
+/** 网页、视频链接的标题和封面；没取到（还在取、网站不给）是 undefined */
+export function useLinkPreview(root: string, url: string | undefined): LinkPreview | undefined {
+  const [preview, setPreview] = useState(() => (url ? knownLinkPreview(root, url) : undefined));
+  useEffect(() => {
+    if (!url) {
+      setPreview(undefined);
+      return;
+    }
+    let stopped = false;
+    setPreview(knownLinkPreview(root, url));
+    void loadLinkPreview(root, url).then((found) => !stopped && setPreview(found));
+    return () => {
+      stopped = true;
+    };
+  }, [root, url]);
+  return preview;
+}
+
+/** 链接的封面：点了打开链接（视频从记下的时间点开始），不是看大图 */
+export function LinkCover({
+  root,
+  preview,
+  video,
+  className,
+  onOpen,
+}: {
+  root: string;
+  preview: LinkPreview & { image: NonNullable<LinkPreview["image"]> };
+  /** 视频：左下角显示时间点（没有时间点就只有播放图标） */
+  video?: { time?: number };
+  className?: string;
+  onOpen: () => void;
+}) {
+  const t = useInspirationText();
+  const { url, error } = useImagePreview(root, preview.image.path);
+  return (
+    <button
+      type="button"
+      title={preview.title || t("openSource")}
+      className={cn("bg-muted relative block cursor-pointer overflow-hidden rounded-[6px] border", className)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
+    >
+      {url ? (
+        <img src={url} alt={preview.title} draggable={false} className="size-full object-cover" />
+      ) : (
+        error && (
+          <span className="text-muted-foreground flex size-full items-center justify-center" title={error}>
+            <ImageOff className="size-4" />
+          </span>
+        )
+      )}
+      {video && (
+        <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-black/65 px-1.5 text-[11.5px] text-white tabular-nums">
+          <CirclePlay className="size-3" />
+          {video.time !== undefined && formatVideoTime(video.time)}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -593,12 +670,18 @@ const DATE_LOCALES = new Map([
 /** 格式化日期、时间用的语言标签；认不出的界面语言按系统语言排 */
 export const dateLocale = (language = i18next.language): string | undefined => DATE_LOCALES.get(language);
 
-const timeOfDay = (iso: string) => {
+/** 卡片右上角：今天记的写几点，更早的写哪天（不是今年的带上年份） */
+export function cardTime(iso: string, now = new Date()): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? ""
-    : date.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
-};
+  if (Number.isNaN(date.getTime())) return "";
+  if (date.toDateString() === now.toDateString())
+    return date.toLocaleTimeString(dateLocale(), { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleDateString(dateLocale(), {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() !== now.getFullYear() && { year: "numeric" }),
+  });
+}
 
 const fullTime = (iso: string) => {
   const date = new Date(iso);
@@ -722,6 +805,13 @@ export function InspirationCardView({
   const video = item.source?.kind === "video" && item.source.time !== undefined ? item.source.time : undefined;
   const placed = item.placed.at(-1);
   const status = inspirationStatus(item);
+  // 封面：出处是网页、视频就用它的，不然用第一个相关链接的；卡片上有自己的图时不显示
+  const webSource = item.source?.kind === "web" || item.source?.kind === "video" ? item.source : undefined;
+  const previewUrl = webSource?.ref || item.links[0]?.url;
+  const preview = useLinkPreview(root, previewUrl);
+  const cover = !item.images.length && preview?.image ? { ...preview, image: preview.image } : undefined;
+  const openCover = () =>
+    void (webSource ? openInspirationSource(webSource) : openWebLink(previewUrl ?? "")).catch(showInspirationError);
 
   return (
     <div
@@ -757,7 +847,7 @@ export function InspirationCardView({
             {first || t("untitled")}
           </p>
           <span className="text-muted-foreground mt-px shrink-0 text-[12px] tabular-nums group-hover:invisible">
-            {timeOfDay(item.createdAt)}
+            {cardTime(item.createdAt)}
           </span>
         </div>
         {body && (
@@ -796,6 +886,15 @@ export function InspirationCardView({
               )}
             </ImageThumb>
           ))}
+        {cover && (
+          <LinkCover
+            root={root}
+            preview={cover}
+            video={webSource?.kind === "video" ? { time: webSource.time } : undefined}
+            className={compact ? "mt-2 h-12 w-[72px]" : "mt-2 h-[132px] w-full"}
+            onOpen={openCover}
+          />
+        )}
         {item.source?.quote && (
           <p className="border-border text-muted-foreground mt-2 line-clamp-3 border-l-2 pl-2 text-[12.5px]">
             {item.source.quote}
@@ -803,7 +902,11 @@ export function InspirationCardView({
         )}
         {item.source && (
           <div className="mt-2">
-            <SourceStrip source={item.source} onFilter={() => onSourceFilter(item.source!)} />
+            <SourceStrip
+              source={item.source}
+              previewTitle={webSource ? preview?.title : undefined}
+              onFilter={() => onSourceFilter(item.source!)}
+            />
           </div>
         )}
         {(item.tags.length > 0 || item.links.length > 0) && (
@@ -1059,6 +1162,52 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 }
 
 /** 右边的详情：全文、全部图片、出处、相关链接、上过哪些白板；改字、改标签都在这里 */
+/** 详情里的一条相关链接：有封面就在前面放一张小图，没写标题时显示联网取到的标题 */
+function RelatedLinkRow({ root, link, onRemove }: { root: string; link: InspirationLink; onRemove: () => void }) {
+  const t = useInspirationText();
+  const info = describeLink(link.url);
+  const preview = useLinkPreview(root, link.url);
+  const open = () => void openWebLink(link.url).catch(showInspirationError);
+  const name = info ? [t(`sites.${siteKey(info)}`), info.detail].filter(Boolean).join(" · ") : link.url;
+  const title = link.title || preview?.title;
+  return (
+    <div className="group/link flex min-w-0 items-center gap-1.5 text-[12.5px]">
+      {preview?.image ? (
+        <LinkCover
+          root={root}
+          preview={{ ...preview, image: preview.image }}
+          className="h-9 w-14 shrink-0"
+          onOpen={open}
+        />
+      ) : (
+        <Globe className="text-muted-foreground size-3.5 shrink-0" />
+      )}
+      <button type="button" className="flex min-w-0 cursor-pointer flex-col text-left" title={link.url} onClick={open}>
+        <span className="text-primary truncate">{title || name}</span>
+        {title && <span className="text-muted-foreground truncate text-[11.5px]">{name}</span>}
+      </button>
+      {info?.paper && (
+        <button
+          type="button"
+          className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
+          title={t("addToLibrary")}
+          onClick={() => void addLinkToLibrary(link.url).catch(showInspirationError)}
+        >
+          <Library className="size-3.5" />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={t("removeLink")}
+        className="text-muted-foreground ml-auto hidden shrink-0 cursor-pointer group-hover/link:block"
+        onClick={onRemove}
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
 export function InspirationDetail({
   item,
   root,
@@ -1078,6 +1227,8 @@ export function InspirationDetail({
   const source = item.source;
   const summary = source ? describeSource(source, t) : undefined;
   const archived = inspirationStatus(item) === "archived";
+  const webSource = source?.kind === "web" || source?.kind === "video" ? source : undefined;
+  const sourcePreview = useLinkPreview(root, webSource?.ref);
 
   const addImages = async (paste: boolean) => {
     if (busy) return;
@@ -1212,7 +1363,20 @@ export function InspirationDetail({
         <DetailSection title={t("source")}>
           {source && summary ? (
             <div className="flex flex-col gap-1.5">
-              <SourceStrip source={source} onRemove={() => void change({ source: null })} />
+              {webSource && sourcePreview?.image && (
+                <LinkCover
+                  root={root}
+                  preview={{ ...sourcePreview, image: sourcePreview.image }}
+                  video={webSource.kind === "video" ? { time: webSource.time } : undefined}
+                  className="aspect-video w-full"
+                  onOpen={() => void openInspirationSource(webSource).catch(showInspirationError)}
+                />
+              )}
+              <SourceStrip
+                source={source}
+                previewTitle={sourcePreview?.title}
+                onRemove={() => void change({ source: null })}
+              />
               {source.kind === "video" && (
                 <label className="text-muted-foreground flex items-center gap-2 text-[12px]">
                   {t("videoTime")}
@@ -1269,41 +1433,14 @@ export function InspirationDetail({
           )}
         </DetailSection>
         <DetailSection title={t("links")}>
-          {item.links.map((link) => {
-            const info = describeLink(link.url);
-            return (
-              <div key={link.url} className="group/link flex min-w-0 items-center gap-1.5 text-[12.5px]">
-                <Globe className="text-muted-foreground size-3.5 shrink-0" />
-                <button
-                  type="button"
-                  className="text-primary min-w-0 cursor-pointer truncate text-left"
-                  title={link.url}
-                  onClick={() => void openWebLink(link.url).catch(showInspirationError)}
-                >
-                  {link.title ||
-                    (info ? [t(`sites.${siteKey(info)}`), info.detail].filter(Boolean).join(" · ") : link.url)}
-                </button>
-                {info?.paper && (
-                  <button
-                    type="button"
-                    className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
-                    title={t("addToLibrary")}
-                    onClick={() => void addLinkToLibrary(link.url).catch(showInspirationError)}
-                  >
-                    <Library className="size-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-label={t("removeLink")}
-                  className="text-muted-foreground ml-auto hidden shrink-0 cursor-pointer group-hover/link:block"
-                  onClick={() => void change({ links: item.links.filter((other) => other.url !== link.url) })}
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            );
-          })}
+          {item.links.map((link) => (
+            <RelatedLinkRow
+              key={link.url}
+              root={root}
+              link={link}
+              onRemove={() => void change({ links: item.links.filter((other) => other.url !== link.url) })}
+            />
+          ))}
           <input
             value={linkDraft}
             aria-label={t("addLink")}

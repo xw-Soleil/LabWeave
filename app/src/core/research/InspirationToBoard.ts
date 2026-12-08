@@ -24,7 +24,7 @@ import {
 import { describeSource, parseWebUrl, urlAtTime } from "./InspirationLinks";
 import { readProjectImage } from "./NodeRecordMedia";
 import { nudgeEntitiesOutOfOverlap } from "./OverlapResolver";
-import { resolveDropTarget } from "./ResearchDrop";
+import { findBoardAtClientPoint, resolveDropTarget } from "./ResearchDrop";
 import { ResearchFolder } from "./ResearchFolder";
 
 // 和从别的程序拖一段文字进来生成的文本节点一样大：宽度定住，文字多了往下长
@@ -164,6 +164,9 @@ export async function sendInspirationToBoard(root: string, item: Inspiration, bo
   });
   return true;
 }
+
+/** 鼠标下面是不是一块白板（和灵感库分屏时）。拖卡片时只有这时才提示、才放上去 */
+export const isBoardAtClientPoint = (clientX: number, clientY: number) => !!findBoardAtClientPoint(clientX, clientY);
 
 /** 从灵感库把卡片拖到白板上：鼠标下面有白板就落在鼠标位置，否则放到当前白板的视野中心 */
 export async function dropInspirationAtClientPoint(

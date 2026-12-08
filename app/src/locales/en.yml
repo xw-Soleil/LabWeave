@@ -4056,8 +4056,6 @@ research:
     filterSources: Source
     withImages: With images
     clearFilter: Remove this filter
-    today: "Today · {{date}}"
-    yesterday: "Yesterday · {{date}}"
     empty: Nothing here yet. Drop thoughts in as they come, including ones from a video or a forum thread, just paste the link. Drag them onto a board once they take shape
     emptyFiltered: Nothing matches
     untitled: (no text)

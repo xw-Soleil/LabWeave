@@ -18,6 +18,7 @@ import {
   INSPIRATION_KINDS,
   inspirationSearchText,
   inspirationStatus,
+  moveInspiration,
   tagPrefixes,
   type Inspiration,
   type InspirationKind,
@@ -25,7 +26,6 @@ import {
   type InspirationStatus,
 } from "./Inspiration";
 import {
-  dateLocale,
   InspirationCardView,
   InspirationDetail,
   KIND_ICONS,
@@ -41,13 +41,15 @@ import {
 } from "./InspirationCard";
 import { InspirationComposer } from "./InspirationCapture";
 import { describeLink, describeSource } from "./InspirationLinks";
-import { dropInspirationAtClientPoint } from "./InspirationToBoard";
+import { knownLinkPreview, LINK_PREVIEW_EVENT } from "./InspirationPreview";
+import { dropInspirationAtClientPoint, isBoardAtClientPoint } from "./InspirationToBoard";
 import { loadedLibraryTags } from "./Library";
 
 /*
  * 灵感库页：开在中间主区域，和文献库、白板、PDF 并列。
- * 宽的时候左边是筛选栏，中间是按天分组的卡片墙，点开一张右边是详情；
- * 窗口窄了筛选栏收成按钮，卡片变成两列；和白板分屏时一列，卡片可以直接拖到白板上。
+ * 宽的时候左边是筛选栏，中间是卡片墙，点开一张右边是详情；
+ * 窗口窄了筛选栏收成按钮，卡片变成两列；和白板分屏时一列。
+ * 卡片按文件里的先后排（新记的在最前面），拖动可以换位置；拖到旁边的白板上就放上白板。
  */
 
 const STATUSES: { status: InspirationStatus; icon: typeof Inbox }[] = [
@@ -85,43 +87,29 @@ interface Filters {
 
 const NO_FILTERS: Filters = { status: "open", kind: null, group: null, source: null, tags: [], images: false };
 
-function dayLabel(iso: string, t: Translate): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(today.getDate() - 1);
-  const short = date.toLocaleDateString(dateLocale(), {
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() !== today.getFullYear() && { year: "numeric" }),
-  });
-  if (date.toDateString() === today.toDateString()) return t("today", { date: short });
-  if (date.toDateString() === yesterday.toDateString()) return t("yesterday", { date: short });
-  return `${short} · ${date.toLocaleDateString(dateLocale(), { weekday: "short" })}`;
-}
-
-/** 卡片大概多高，用来往最短的一列里放（不用真去量） */
-function estimateHeight(item: Inspiration, compact: boolean): number {
+/** 卡片大概多高，用来往最短的一列里放（不用真去量）。没有自己的图、链接有封面的，按有图算 */
+function estimateHeight(item: Inspiration, compact: boolean, root: string): number {
   const body = item.text.split(/\r?\n/).slice(1).join(" ");
+  const link = item.source?.kind === "web" || item.source?.kind === "video" ? item.source.ref : item.links[0]?.url;
+  const cover = !!link && !!knownLinkPreview(root, link)?.image;
   return (
     56 +
     Math.min(3, Math.ceil(body.length / 28)) * 18 +
-    (item.images.length ? (compact ? 56 : 140) : 0) +
+    (item.images.length || cover ? (compact ? 56 : 140) : 0) +
     (item.source ? 32 : 0) +
     (item.source?.quote ? 52 : 0) +
     (item.tags.length || item.links.length ? 28 : 0)
   );
 }
 
-/** 一天的卡片从左到右放进最短的一列，读起来时间顺序不乱 */
-function masonry(items: Inspiration[], columns: number, compact: boolean): Inspiration[][] {
+/** 卡片按先后从左到右放进最短的一列，读起来先后不乱 */
+function masonry(items: Inspiration[], columns: number, compact: boolean, root: string): Inspiration[][] {
   const lanes: Inspiration[][] = Array.from({ length: columns }, () => []);
   const heights = new Array<number>(columns).fill(0);
   for (const item of items) {
     const lane = heights.indexOf(Math.min(...heights));
     lanes[lane].push(item);
-    heights[lane] += estimateHeight(item, compact) + 12;
+    heights[lane] += estimateHeight(item, compact, root) + 12;
   }
   return lanes;
 }
@@ -432,9 +420,26 @@ export default function InspirationPage() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
   const [width, setWidth] = useState(1200);
-  const [drag, setDrag] = useState<{ item: Inspiration; x: number; y: number } | null>(null);
+  // overBoard：拖到了旁边分屏的白板上，松手就放上白板
+  const [drag, setDrag] = useState<{ item: Inspiration; x: number; y: number; overBoard: boolean } | null>(null);
+  // 拖动排序时卡片的先后（id）。松手后存好、文件重读回来之前也先按它排，免得闪回原来的位置
+  const [order, setOrder] = useState<string[] | null>(null);
+  const dragging = useRef(false);
   const page = useRef<HTMLDivElement>(null);
+  const wall = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  // 链接封面取回来以后卡片变高了，重新分一次列
+  const [, setPreviewsLoaded] = useState(0);
+
+  useEffect(() => {
+    const relayout = () => setPreviewsLoaded((count) => count + 1);
+    window.addEventListener(LINK_PREVIEW_EVENT, relayout);
+    return () => window.removeEventListener(LINK_PREVIEW_EVENT, relayout);
+  }, []);
+
+  useEffect(() => {
+    if (!dragging.current) setOrder(null);
+  }, [items]);
 
   useEffect(() => {
     const element = page.current;
@@ -482,18 +487,23 @@ export default function InspirationPage() {
   const counts = useMemo(() => countItems(searched, inStatus), [searched, inStatus]);
   const shown = useMemo(
     () =>
-      inStatus
-        .filter(
-          (item) =>
-            (!filters.kind || item.kind === filters.kind) &&
-            (!filters.group || sourceGroup(item.source) === filters.group) &&
-            (!filters.source || (item.source && sourceKey(item.source) === filters.source.key)) &&
-            filters.tags.every((tag) => hasTag(item, tag)) &&
-            (!filters.images || item.images.length > 0),
-        )
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      inStatus.filter(
+        (item) =>
+          (!filters.kind || item.kind === filters.kind) &&
+          (!filters.group || sourceGroup(item.source) === filters.group) &&
+          (!filters.source || (item.source && sourceKey(item.source) === filters.source.key)) &&
+          filters.tags.every((tag) => hasTag(item, tag)) &&
+          (!filters.images || item.images.length > 0),
+      ),
     [inStatus, filters],
   );
+  const displayed = useMemo(() => {
+    if (!order) return shown;
+    const byId = new Map(shown.map((item) => [item.id, item]));
+    const sorted = order.flatMap((id) => byId.get(id) ?? []);
+    // 拖着的时候别处新记了一条：排在最前面
+    return [...shown.filter((item) => !order.includes(item.id)), ...sorted];
+  }, [shown, order]);
   const detail = selected ? all.find((item) => item.id === selected) : undefined;
 
   const wide = width >= 1000;
@@ -501,16 +511,6 @@ export default function InspirationPage() {
   const detailDocked = wide && !!detail;
   const wallWidth = width - (wide ? 212 : 0) - (detailDocked ? 360 : 0) - (compact ? 20 : 40);
   const columns = Math.max(1, Math.min(4, Math.floor((wallWidth + 12) / (260 + 12))));
-
-  const groups = useMemo(() => {
-    const days: { label: string; items: Inspiration[] }[] = [];
-    for (const item of shown) {
-      const label = dayLabel(item.createdAt, t);
-      if (days.at(-1)?.label === label) days.at(-1)!.items.push(item);
-      else days.push({ label, items: [item] });
-    }
-    return days;
-  }, [shown, t]);
 
   const change = (next: Partial<Filters>) => setFilters((current) => ({ ...current, ...next }));
   const toggleTag = (tag: string) =>
@@ -520,7 +520,12 @@ export default function InspirationPage() {
     change({ source: { key: sourceKey(source), label: summary.name }, group: null });
   };
 
-  // 用指针事件拖：Windows 上原生的拖放目标会吃掉 HTML5 的拖拽事件
+  /*
+   * 拖卡片（用指针事件：Windows 上原生的拖放目标会吃掉 HTML5 的拖拽事件）：
+   * - 在页面里拖是排序：拖到哪张卡的上半截就排到它前面，下半截就排到它后面，别的卡跟着让开；
+   *   拖到卡片墙的上下边上会自己滚。松手才存。
+   * - 拖出页面、到了旁边分屏的白板上，才提示「松开放到白板」，松手放上去；别处松手什么都不做。
+   */
   const onCardPointerDown = (event: ReactPointerEvent<HTMLDivElement>, item: Inspiration) => {
     if (event.button !== 0) return;
     if (event.target instanceof Element && event.target.closest("button, a, input, textarea, [role='menu']")) return;
@@ -528,35 +533,96 @@ export default function InspirationPage() {
     const pointerId = event.pointerId;
     const startX = event.clientX;
     const startY = event.clientY;
-    let dragging = false;
+    const initial = displayed.map((own) => own.id);
+    let current = initial;
+    let moved = false;
+    let pointer = { x: startX, y: startY };
+    // 上一次换位置时指针在卡片墙里的位置（算上滚动）：不动就不再换，免得两种排法来回跳
+    let lastSwap: { x: number; y: number } | null = null;
+    let frame = 0;
+
+    const insidePage = (x: number, y: number) => {
+      const rect = page.current?.getBoundingClientRect();
+      return !!rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    };
+    const reorderAt = (x: number, y: number) => {
+      const scrolled = { x, y: y + (wall.current?.scrollTop ?? 0) };
+      if (lastSwap && Math.hypot(scrolled.x - lastSwap.x, scrolled.y - lastSwap.y) < 8) return;
+      const target = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-inspiration-card]");
+      const id = target && wall.current?.contains(target) ? target.dataset.inspirationCard : undefined;
+      if (!target || !id || id === item.id || !current.includes(id)) return;
+      const rect = target.getBoundingClientRect();
+      const next = current.filter((own) => own !== item.id);
+      next.splice(next.indexOf(id) + (y < rect.top + rect.height / 2 ? 0 : 1), 0, item.id);
+      if (next.every((own, index) => own === current[index])) return;
+      current = next;
+      lastSwap = scrolled;
+      setOrder(next);
+    };
+    // 指针在卡片墙上下边 56px 以内：越靠边滚得越快
+    const scrollSpeed = () => {
+      const box = wall.current?.getBoundingClientRect();
+      if (!box || pointer.x < box.left || pointer.x > box.right) return 0;
+      const edge = 56;
+      if (pointer.y < box.top + edge) return -Math.min(24, Math.ceil((box.top + edge - pointer.y) / 3));
+      if (pointer.y > box.bottom - edge) return Math.min(24, Math.ceil((pointer.y - box.bottom + edge) / 3));
+      return 0;
+    };
+    const autoScroll = () => {
+      frame = 0;
+      const speed = scrollSpeed();
+      if (!moved || !speed || !wall.current) return;
+      wall.current.scrollTop += speed;
+      reorderAt(pointer.x, pointer.y);
+      frame = requestAnimationFrame(autoScroll);
+    };
+
     const onMove = (move: PointerEvent) => {
       if (move.pointerId !== pointerId) return;
-      if (!dragging) {
+      pointer = { x: move.clientX, y: move.clientY };
+      if (!moved) {
         if (Math.hypot(move.clientX - startX, move.clientY - startY) < 5) return;
-        dragging = true;
+        moved = true;
+        dragging.current = true;
         card.setPointerCapture(pointerId);
+        setOrder(initial);
       }
-      setDrag({ item, x: move.clientX, y: move.clientY });
+      const inside = insidePage(pointer.x, pointer.y);
+      if (inside) reorderAt(pointer.x, pointer.y);
+      setDrag({ item, ...pointer, overBoard: !inside && isBoardAtClientPoint(pointer.x, pointer.y) });
+      if (!frame && inside && scrollSpeed()) frame = requestAnimationFrame(autoScroll);
     };
     const finish = (drop: PointerEvent | null) => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKeyDown, true);
+      cancelAnimationFrame(frame);
+      dragging.current = false;
       setDrag(null);
-      if (!dragging || !drop) return;
-      // 拖完了浏览器还会补一个 click，别让它把这张卡选上
-      card.addEventListener("click", (click) => click.stopPropagation(), { capture: true, once: true });
-      const rect = page.current?.getBoundingClientRect();
-      if (
-        rect &&
-        drop.clientX >= rect.left &&
-        drop.clientX <= rect.right &&
-        drop.clientY >= rect.top &&
-        drop.clientY <= rect.bottom
-      )
+      if (!moved) return;
+      // 拖完了浏览器还会补一个 click，别让它把卡片选上。卡片可能已经换到别的列重新挂上了，在 window 上拦
+      const swallow = (click: MouseEvent) => click.stopPropagation();
+      window.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+      if (drop && !insidePage(drop.clientX, drop.clientY) && isBoardAtClientPoint(drop.clientX, drop.clientY)) {
+        setOrder(null);
+        void dropInspirationAtClientPoint(root, item, drop.clientX, drop.clientY).catch(showInspirationError);
         return;
-      void dropInspirationAtClientPoint(root, item, drop.clientX, drop.clientY).catch(showInspirationError);
+      }
+      const at = current.indexOf(item.id);
+      if (!drop || at < 0 || current.every((id, index) => id === initial[index])) {
+        setOrder(null);
+        return;
+      }
+      void (
+        at > 0
+          ? moveInspiration(root, item.id, current[at - 1], "after")
+          : moveInspiration(root, item.id, current[1], "before")
+      ).catch((error: unknown) => {
+        setOrder(null);
+        showInspirationError(error);
+      });
     };
     const onUp = (up: PointerEvent) => {
       if (up.pointerId === pointerId) finish(up);
@@ -565,7 +631,7 @@ export default function InspirationPage() {
       if (cancel.pointerId === pointerId) finish(null);
     };
     const onKeyDown = (key: KeyboardEvent) => {
-      if (key.key === "Escape" && dragging) {
+      if (key.key === "Escape" && moved) {
         key.preventDefault();
         key.stopPropagation();
         finish(null);
@@ -673,40 +739,37 @@ export default function InspirationPage() {
         {error ? (
           <p className="text-destructive px-5 py-4 text-[13px]">{t("loadFailed", { message: error })}</p>
         ) : (
-          <div className={cn("min-h-0 flex-1 overflow-y-auto pb-10", compact ? "px-2.5" : "px-5")}>
+          <div ref={wall} className={cn("min-h-0 flex-1 overflow-y-auto pt-4 pb-10", compact ? "px-2.5" : "px-5")}>
             {items !== null && shown.length === 0 && (
               <p className="text-muted-foreground py-8 text-center text-[13px]">
                 {t(all.length === 0 ? "empty" : "emptyFiltered")}
               </p>
             )}
-            {groups.map((group) => (
-              <section key={group.label}>
-                <h3 className="text-muted-foreground mt-4 mb-2 text-[12px] font-semibold">{group.label}</h3>
-                <div
-                  className="grid items-start gap-3"
-                  style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-                >
-                  {masonry(group.items, columns, compact).map((lane, index) => (
-                    <div key={index} className="flex min-w-0 flex-col gap-3">
-                      {lane.map((item) => (
-                        <InspirationCardView
-                          key={item.id}
-                          item={item}
-                          root={root}
-                          compact={compact}
-                          selected={item.id === selected}
-                          activeTags={filters.tags}
-                          onSelect={(id) => setSelected((current) => (current === id ? "" : id))}
-                          onPointerDown={onCardPointerDown}
-                          onTagClick={toggleTag}
-                          onSourceFilter={filterBySource}
-                        />
-                      ))}
+            <div
+              className="grid items-start gap-3"
+              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+            >
+              {masonry(displayed, columns, compact, root).map((lane, index) => (
+                <div key={index} className="flex min-w-0 flex-col gap-3">
+                  {lane.map((item) => (
+                    // 拖着的那张在它要去的位置上留一个淡的影子
+                    <div key={item.id} className={cn(drag?.item.id === item.id && "opacity-35")}>
+                      <InspirationCardView
+                        item={item}
+                        root={root}
+                        compact={compact}
+                        selected={item.id === selected}
+                        activeTags={filters.tags}
+                        onSelect={(id) => setSelected((current) => (current === id ? "" : id))}
+                        onPointerDown={onCardPointerDown}
+                        onTagClick={toggleTag}
+                        onSourceFilter={filterBySource}
+                      />
                     </div>
                   ))}
                 </div>
-              </section>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -733,7 +796,7 @@ export default function InspirationPage() {
             style={{ left: drag.x + 12, top: drag.y + 8 }}
           >
             <p className="line-clamp-2 font-semibold">{drag.item.text || drag.item.source?.title || t("untitled")}</p>
-            <p className="text-primary mt-1 text-[11.5px]">{t("dropHint")}</p>
+            {drag.overBoard && <p className="text-primary mt-1 text-[11.5px]">{t("dropHint")}</p>}
           </div>,
           document.body,
         )}

@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   libraryTags: [] as string[],
   toastError: vi.fn(),
   drop: vi.fn(),
+  boardAt: vi.fn<(x: number, y: number) => boolean>(() => false),
+  preview: vi.fn<(root: string, url: string) => Promise<unknown>>(async () => undefined),
   reveal: vi.fn(async () => undefined),
   askAi: vi.fn(),
   openDocument: vi.fn(async () => undefined),
@@ -30,8 +32,16 @@ vi.mock("./Inspiration", async (importOriginal) => {
       actual.updateInspiration(root, id, patch, io),
     removeInspiration: (root: string, id: string) => actual.removeInspiration(root, id, io),
     clearInspirationPlaced: (root: string, id: string) => actual.clearInspirationPlaced(root, id, io),
+    moveInspiration: (root: string, id: string, anchor: string, side: "before" | "after") =>
+      actual.moveInspiration(root, id, anchor, side, io),
   };
 });
+// 不联网：每个测试自己决定有没有预览
+vi.mock("./InspirationPreview", () => ({
+  LINK_PREVIEW_EVENT: "research:inspiration-preview",
+  knownLinkPreview: () => undefined,
+  loadLinkPreview: mocks.preview,
+}));
 vi.mock("@/state", async () => {
   const { atom, createStore } = await import("jotai");
   return { store: createStore(), tabsAtom: atom([]), activeResourceTabAtom: atom(undefined) };
@@ -67,6 +77,7 @@ vi.mock("./BoardMenu", () => ({
 vi.mock("./BoardPicker", () => ({ boardName: (board: { name: string }) => board.name }));
 vi.mock("./InspirationToBoard", () => ({
   dropInspirationAtClientPoint: mocks.drop,
+  isBoardAtClientPoint: mocks.boardAt,
   revealPlacedInspiration: mocks.reveal,
   sendInspirationToBoard: vi.fn(),
 }));
@@ -380,32 +391,145 @@ describe("InspirationPage", () => {
     expect(mocks.disk.get(file)).toBe("{ not json");
   });
 
-  it("drops a dragged card on the board, but not when released over the page itself", async () => {
-    mocks.disk.set(file, serializeInspirations([card({ id: "a", text: "拖我" })]));
-    mocks.drop.mockResolvedValue(true);
-    await render();
-    const element = cards()[0];
-    element.setPointerCapture = vi.fn();
-    const page = host.firstElementChild as HTMLElement;
-    page.getBoundingClientRect = () => ({ left: 0, top: 0, right: 300, bottom: 600 }) as DOMRect;
+  describe("dragging a card", () => {
+    // jsdom 不排版：页面 0～1000 宽；三列卡片，第 n 列 x 在 n*100～n*100+90，每张 0～100 高
     const pointer = (name: string, target: EventTarget, x: number, y: number) =>
       target.dispatchEvent(
         new MouseEvent(name, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }),
       );
-    const drag = async (x: number, y: number) => {
-      await act(async () => void pointer("pointerdown", element, 50, 50));
-      await act(async () => void pointer("pointermove", window, x, y));
-      await act(async () => void pointer("pointerup", window, x, y));
+    const layout = () => {
+      const page = host.firstElementChild as HTMLElement;
+      page.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 1000 }) as DOMRect;
+      for (const element of cards()) {
+        // 卡片外面一层是拖动时的影子，再外面一层是列
+        const column = element.parentElement!.parentElement!;
+        const lane = [...column.parentElement!.children].indexOf(column);
+        element.getBoundingClientRect = () =>
+          ({ left: lane * 100, right: lane * 100 + 90, top: 0, bottom: 100, height: 100, width: 90 }) as DOMRect;
+        element.setPointerCapture = vi.fn();
+      }
     };
+    const drag = async (from: HTMLElement, path: [number, number][]) => {
+      await act(async () => void pointer("pointerdown", from, 45, 50));
+      for (const [x, y] of path) {
+        layout();
+        await act(async () => void pointer("pointermove", window, x, y));
+      }
+      const [x, y] = path.at(-1)!;
+      await act(async () => void pointer("pointerup", window, x, y));
+      await settle();
+    };
+    let original: typeof document.elementFromPoint;
+    beforeEach(() => {
+      original = document.elementFromPoint;
+      document.elementFromPoint = (x: number) =>
+        x < 1000
+          ? (cards().find((element) => element.getBoundingClientRect().left === Math.floor(x / 100) * 100) ?? null)
+          : null;
+    });
+    afterEach(() => {
+      document.elementFromPoint = original;
+    });
 
-    await drag(100, 200);
-    expect(mocks.drop).not.toHaveBeenCalled();
+    it("reorders the cards and saves the new order, without offering a board when none is there", async () => {
+      mocks.disk.set(
+        file,
+        serializeInspirations([
+          card({ id: "a", text: "A" }),
+          card({ id: "b", text: "B" }),
+          card({ id: "c", text: "C" }),
+        ]),
+      );
+      await render();
+      layout();
+      expect(cardTitles()).toEqual(["A", "B", "C"]);
 
-    await drag(800, 300);
-    expect(mocks.drop).toHaveBeenCalledOnce();
-    expect(mocks.drop.mock.calls[0][0]).toBe("/research/课题");
-    expect(mocks.drop.mock.calls[0][1].id).toBe("a");
-    expect(mocks.drop.mock.calls[0].slice(2)).toEqual([800, 300]);
+      await act(async () => void pointer("pointerdown", cards()[0], 45, 50));
+      layout();
+      await act(async () => void pointer("pointermove", window, 250, 80));
+      // 拖着的时候：A 排到 C 后面，原位留一个淡的影子；没有白板，不提示「松开放到白板」
+      expect(cardTitles()).toEqual(["B", "C", "A"]);
+      expect(cards()[2].parentElement!.className).toContain("opacity");
+      expect(document.body.textContent).not.toContain("dropHint");
+      await act(async () => void pointer("pointerup", window, 250, 80));
+      await settle();
+
+      expect(stored().map((item) => item.id)).toEqual(["b", "c", "a"]);
+      expect(cardTitles()).toEqual(["B", "C", "A"]);
+      expect(mocks.drop).not.toHaveBeenCalled();
+
+      // 上半截：排到它前面
+      layout();
+      await drag(cards()[2], [[50, 20]]);
+      expect(stored().map((item) => item.id)).toEqual(["a", "b", "c"]);
+    });
+
+    it("puts the card back when Escape is pressed", async () => {
+      mocks.disk.set(file, serializeInspirations([card({ id: "a", text: "A" }), card({ id: "b", text: "B" })]));
+      await render();
+      layout();
+      await act(async () => void pointer("pointerdown", cards()[0], 45, 50));
+      layout();
+      await act(async () => void pointer("pointermove", window, 150, 80));
+      expect(cardTitles()).toEqual(["B", "A"]);
+      await act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      expect(cardTitles()).toEqual(["A", "B"]);
+      expect(stored().map((item) => item.id)).toEqual(["a", "b"]);
+    });
+
+    it("offers and drops on a board only when one is under the pointer", async () => {
+      mocks.disk.set(file, serializeInspirations([card({ id: "a", text: "拖我" })]));
+      mocks.drop.mockResolvedValue(true);
+      await render();
+      layout();
+
+      // 拖出页面，下面没有白板：松手什么都不做
+      await drag(cards()[0], [[1200, 300]]);
+      expect(mocks.drop).not.toHaveBeenCalled();
+
+      mocks.boardAt.mockImplementation((x) => x > 1000);
+      await act(async () => void pointer("pointerdown", cards()[0], 45, 50));
+      layout();
+      await act(async () => void pointer("pointermove", window, 1200, 300));
+      expect(document.body.textContent).toContain("dropHint");
+      await act(async () => void pointer("pointerup", window, 1200, 300));
+      await settle();
+      expect(mocks.drop).toHaveBeenCalledOnce();
+      expect(mocks.drop.mock.calls[0][0]).toBe("/research/课题");
+      expect(mocks.drop.mock.calls[0][1].id).toBe("a");
+      expect(mocks.drop.mock.calls[0].slice(2)).toEqual([1200, 300]);
+      expect(stored().map((item) => item.id)).toEqual(["a"]);
+    });
+  });
+
+  it("shows a web source's fetched title and cover, and opens the link from the cover", async () => {
+    const { open } = await import("@tauri-apps/plugin-shell");
+    mocks.preview.mockImplementation(async (_root, url) =>
+      url.includes("bilibili")
+        ? { title: "位置编码讲解", image: { path: ".workbench/灵感库附件/链接预览/a.png", width: 1146, height: 717 } }
+        : undefined,
+    );
+    mocks.disk.set(
+      file,
+      serializeInspirations([
+        card({
+          id: "a",
+          text: "视频灵感",
+          source: { kind: "video", ref: "https://www.bilibili.com/video/BV1g31hzKE31", title: "", time: 90 },
+        }),
+        card({ id: "b", text: "带图的", images: [{ path: "x.png", width: 10, height: 10, alt: "" }] }),
+      ]),
+    );
+    await render();
+
+    const [video, withImage] = cards();
+    expect(video.textContent).toContain("位置编码讲解");
+    const cover = video.querySelector<HTMLButtonElement>("button[title='位置编码讲解']")!;
+    expect(cover.textContent).toContain("1:30");
+    await act(async () => cover.click());
+    expect(open).toHaveBeenCalledWith("https://www.bilibili.com/video/BV1g31hzKE31?t=90");
+    // 卡片有自己的图就不放封面
+    expect(withImage.querySelector("button[title='位置编码讲解']")).toBeNull();
   });
 
   it("opens a PDF or note source only when the file really is one, never hands other files to the system", async () => {

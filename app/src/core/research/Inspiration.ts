@@ -422,6 +422,27 @@ export function removeInspiration(root: string, id: string, files: InspirationFi
   return mutate(root, files, (items) => ({ items: items.filter((item) => item.id !== id), result: undefined }));
 }
 
+/**
+ * 拖动排序：把 id 这张挪到 anchorId 那张的前面或后面。卡片在页面上就按文件里的先后排，
+ * 新记的在最前面。两张里有一张在别处被删了就报错，不动。
+ */
+export function moveInspiration(
+  root: string,
+  id: string,
+  anchorId: string,
+  side: "before" | "after",
+  files: InspirationFiles = desktopFiles,
+): Promise<void> {
+  return mutate(root, files, (items) => {
+    const moving = items.find((item) => item.id === id);
+    const rest = items.filter((item) => item.id !== id);
+    const anchor = rest.findIndex((item) => item.id === anchorId);
+    if (!moving || anchor < 0) throw new Error("inspiration.missing");
+    rest.splice(side === "before" ? anchor : anchor + 1, 0, moving);
+    return { items: rest, result: undefined };
+  });
+}
+
 /** 记下这张卡发到了哪块白板。卡片留在库里，界面上归到「已上白板」 */
 export function markInspirationPlaced(
   root: string,
