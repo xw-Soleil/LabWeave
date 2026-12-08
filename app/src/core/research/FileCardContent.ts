@@ -147,10 +147,13 @@ function createCanvas(width: number, height: number): { canvas: HTMLCanvasElemen
 }
 
 // 用 DOM canvas 而不是 OffscreenCanvas：最低支持的 macOS 11 自带的 WebKit 没有 OffscreenCanvas 2D
-async function makeImageThumbnail(blob: Blob): Promise<{ thumbnail: Blob; width: number; height: number }> {
+export async function makeImageThumbnail(
+  blob: Blob,
+  maxSide = IMAGE_THUMBNAIL_MAX_SIZE,
+): Promise<{ thumbnail: Blob; width: number; height: number }> {
   const bitmap = await createImageBitmap(blob);
   try {
-    const scale = Math.min(1, IMAGE_THUMBNAIL_MAX_SIZE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     const { canvas, context } = createCanvas(bitmap.width * scale, bitmap.height * scale);
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     return { thumbnail: await canvasToBlob(canvas), width: bitmap.width, height: bitmap.height };

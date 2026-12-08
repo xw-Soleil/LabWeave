@@ -4064,6 +4064,7 @@ research:
     splitRight: Put it right of the board (side by side)
     splitBottom: Put it below the board (one above the other)
     splitNeedsBoard: Open a board first to split the view with it
+    unsplit: Stop splitting (back into the board's pane)
     previewLoading: Fetching preview…
     previewRetry: Retry
     previewFailed: "No preview: {{reason}}"
@@ -4131,6 +4132,13 @@ research:
       tags: "Tags: "
       links: "Related links:"
       untitled: Idea
+      done: Done
+      openHint: From the inspiration library · click for details
+      detailTitle: Inspiration card
+      missing: This card is no longer in the inspiration library (it was deleted, or this board came from elsewhere). Below is what was copied when it was put on the board.
+      notes: Source and links
+      coverFailed: "Couldn't read the cover image: {{reason}}"
+      syncFailed: "Couldn't match the board's inspiration cards with the library: {{reason}}"
     capture:
       title: Quick note
       hint: Esc to close

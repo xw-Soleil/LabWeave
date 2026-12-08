@@ -15,7 +15,9 @@ import {
   parseInspirations,
   removeInspiration,
   serializeInspirations,
+  syncBoardPlacements,
   updateInspiration,
+  type BoardPlacements,
   type InspirationFiles,
 } from "./Inspiration";
 
@@ -293,6 +295,103 @@ describe("editing the inspiration library", () => {
     expect((await loadInspirations(root, io))[0].text).toBe("对比实验");
 
     expect((await clearInspirationPlaced(root, item.id, io)).placed).toEqual([]);
+  });
+
+  describe("keeping 'on a board' in step with an open board", () => {
+    const board = (
+      cards: [string, string][],
+      present: string[],
+      options: { board?: string; path?: string; seen?: string[] } = {},
+    ): BoardPlacements => ({
+      board: options.board ?? "主线",
+      path: options.path ?? "实验/主线.prg",
+      cards: cards.map(([inspirationId, nodeId]) => ({ inspirationId, nodeId })),
+      has: (nodeId) => present.includes(nodeId),
+      had: (nodeId) => (options.seen ?? []).includes(nodeId),
+    });
+    const where = (items: { placed: { board: string; path: string; nodeId: string }[] }[]) =>
+      items.map((item) => item.placed.map((entry) => `${entry.board}|${entry.path}|${entry.nodeId}`));
+
+    it("records a card on the board, drops it when the card is deleted, and brings it back on undo", async () => {
+      const { io, writes } = memoryFiles();
+      const item = await addInspiration(root, { kind: "idea", text: "对比实验" }, io);
+      writes.length = 0;
+
+      const placed = await syncBoardPlacements(root, board([[item.id, "n1"]], ["n1"]), io);
+      expect(where(placed)).toEqual([["主线|实验/主线.prg|n1"]]);
+      // 再对一遍没有变化：不写文件
+      await syncBoardPlacements(root, board([[item.id, "n1"]], ["n1"]), io);
+      expect(writes).toHaveLength(1);
+
+      // 白板上删了
+      expect(where(await syncBoardPlacements(root, board([], []), io))).toEqual([[]]);
+      // 撤销删除
+      expect(where(await syncBoardPlacements(root, board([[item.id, "n1"]], ["n1"]), io))).toEqual([
+        ["主线|实验/主线.prg|n1"],
+      ]);
+      expect(writes).toHaveLength(3);
+    });
+
+    it("leaves other boards' records alone, and keeps a text node sent by an older version", async () => {
+      const { io } = memoryFiles();
+      const item = await addInspiration(root, { kind: "idea", text: "对比实验" }, io);
+      await markInspirationPlaced(root, item.id, { board: "旁支", path: "实验/旁支.prg", nodeId: "n9" }, io);
+      await markInspirationPlaced(root, item.id, { board: "主线", path: "实验/主线.prg", nodeId: "text-node" }, io);
+      await markInspirationPlaced(root, item.id, { board: "未命名 1", path: "", nodeId: "draft-node" }, io);
+
+      const synced = await syncBoardPlacements(root, board([], ["text-node"]), io);
+      expect(where(synced)).toEqual([
+        ["旁支|实验/旁支.prg|n9", "主线|实验/主线.prg|text-node", "未命名 1||draft-node"],
+      ]);
+
+      // 早先的文字节点删了，也算不在白板上了
+      expect(where(await syncBoardPlacements(root, board([], []), io))).toEqual([
+        ["旁支|实验/旁支.prg|n9", "未命名 1||draft-node"],
+      ]);
+    });
+
+    it("tells a draft's records apart by the nodes it has shown, and moves them along when the draft is saved", async () => {
+      const { io } = memoryFiles();
+      const item = await addInspiration(root, { kind: "idea", text: "对比实验" }, io);
+      const draft = { board: "未命名 2", path: "" };
+      await syncBoardPlacements(root, board([[item.id, "d1"]], ["d1"], draft), io);
+      await markInspirationPlaced(root, item.id, { board: "未命名 1", path: "", nodeId: "other-draft" }, io);
+
+      // 另一块草稿的记录不是这块的，不动；这块上删掉的（以前见过）去掉
+      expect(where(await syncBoardPlacements(root, board([], [], { ...draft, seen: ["d1"] }), io))).toEqual([
+        ["未命名 1||other-draft"],
+      ]);
+
+      // 撤销回来，再存成文件：记录跟着换成文件的名字和路径
+      await syncBoardPlacements(root, board([[item.id, "d1"]], ["d1"], { ...draft, seen: ["d1"] }), io);
+      expect(
+        where(
+          await syncBoardPlacements(
+            root,
+            board([[item.id, "d1"]], ["d1"], { board: "实验记录", path: "实验记录.prg" }),
+            io,
+          ),
+        ),
+      ).toEqual([["未命名 1||other-draft", "实验记录|实验记录.prg|d1"]]);
+    });
+
+    it("records a pasted copy as one more placement, and ignores cards whose inspiration is gone", async () => {
+      const { io } = memoryFiles();
+      const item = await addInspiration(root, { kind: "idea", text: "对比实验" }, io);
+      const synced = await syncBoardPlacements(
+        root,
+        board(
+          [
+            [item.id, "n1"],
+            [item.id, "n2"],
+            ["deleted-card", "n3"],
+          ],
+          ["n1", "n2", "n3"],
+        ),
+        io,
+      );
+      expect(where(synced)).toEqual([["主线|实验/主线.prg|n1", "主线|实验/主线.prg|n2"]]);
+    });
   });
 
   it("moves a card before or after another, keeping new cards first", async () => {

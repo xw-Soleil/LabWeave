@@ -92,3 +92,13 @@ export function placeInspirationBesideBoard(edge: BoardSplitEdge): boolean {
   if (!own || !boardGroup) return false;
   return TabWorkspace.moveTab(own.id, { groupId: boardGroup.id, edge }, [50, 50]);
 }
+
+/** 取消分屏：灵感库挪回那块白板所在的一栏，当它旁边的一个标签 */
+export function joinInspirationWithBoard(): boolean {
+  const tabs = store.get(tabsAtom);
+  const board = latestBoard(tabs);
+  const own = inspirationTab(tabs);
+  const boardGroup = board && findTabGroupByTabId(store.get(tabGroupRootAtom), board.id);
+  if (!own || !boardGroup) return false;
+  return TabWorkspace.moveTab(own.id, { groupId: boardGroup.id });
+}

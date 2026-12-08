@@ -7,6 +7,7 @@ import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import type { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
@@ -88,6 +89,13 @@ function toAgentObjectInfo(object: StageObject, references: AIObjectReferenceReg
     info.path = toModelFacingSourcePath(project, object.sourcePath);
     info.pageCount = object.pageCount;
     info.excerpt = object.excerpt.slice(0, FILE_CARD_EXCERPT_HEAD_LENGTH);
+  }
+  if (object instanceof InspirationCardNode) {
+    info.text = object.text;
+    info.inspirationKind = object.kind;
+    if (object.source) info.source = object.source;
+    if (object.tags.length) info.tags = object.tags;
+    if (object.notes) info.notes = object.notes;
   }
   if (object instanceof Section) {
     info.childRefs = object.children.map((child) => references.getOrCreateRef(child));

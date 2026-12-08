@@ -9,6 +9,7 @@ import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
@@ -127,6 +128,9 @@ export class TagManager {
         title = tagObject.title;
       } else if (tagObject instanceof FileCardNode) {
         title = tagObject.title;
+        if (tagObject.color.a > 0) colorItem = tagObject.color.toArray();
+      } else if (tagObject instanceof InspirationCardNode) {
+        title = tagObject.text.split(/\r?\n/)[0];
         if (tagObject.color.a > 0) colorItem = tagObject.color.toArray();
       } else if (tagObject instanceof ImageNode) {
         title = "Image: " + tagObject.uuid.slice(0, 4);

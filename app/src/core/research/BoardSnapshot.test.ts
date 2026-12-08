@@ -5,8 +5,10 @@ import { Rectangle } from "@graphif/shapes";
 
 vi.mock("@/core/stage/stageObject/entity/FileCardNode", () => ({ FileCardNode: class {} }));
 vi.mock("@/core/stage/stageObject/entity/ImageNode", () => ({ ImageNode: class {} }));
+vi.mock("@/core/stage/stageObject/entity/InspirationCardNode", () => ({ InspirationCardNode: class {} }));
 
 import type { Project } from "@/core/Project";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { renderBoardImage } from "./BoardSnapshot";
 
 function fakeBoard(rectangles: Rectangle[]) {
@@ -18,6 +20,7 @@ function fakeBoard(rectangles: Rectangle[]) {
   const drawn: { only: unknown; background: Color | null; scale: number; center: Vector; selected: boolean[] }[] = [];
   const project = {
     stage: objects,
+    attachments: new Map<string, Blob>(),
     canvas: { ...screen },
     camera: { currentScale: 0.5, targetScale: 0.6, location: new Vector(7, 8) },
     stageManager: { getSelectedStageObjects: () => objects.filter((object) => object.isSelected) },
@@ -94,5 +97,29 @@ describe("board snapshot", () => {
     const empty = fakeBoard([]);
     expect(await renderBoardImage(empty.project as unknown as Project)).toBeNull();
     expect(empty.drawn).toEqual([]);
+  });
+
+  it("waits for an inspiration card's cover to decode before drawing it", async () => {
+    const { project, objects } = fakeBoard([new Rectangle(new Vector(0, 0), new Vector(280, 260))]);
+    let looks = 0;
+    const card = Object.assign(Object.create(InspirationCardNode.prototype) as object, objects[0], {
+      attachmentId: "cover",
+      bitmap: undefined as object | undefined,
+      ensureCover: () => {
+        looks += 1;
+        // 第二次看的时候才解出来
+        if (looks === 2) card.bitmap = {};
+      },
+    });
+    objects[0] = card;
+    project.attachments.set("cover", new Blob(["png"]));
+    let bitmapWhenDrawn: object | undefined;
+    project.renderer.renderStageForSnapshot.mockImplementation(() => {
+      bitmapWhenDrawn = card.bitmap;
+    });
+
+    await renderBoardImage(project as unknown as Project);
+    expect(looks).toBe(2);
+    expect(bitmapWhenDrawn).toEqual({});
   });
 });

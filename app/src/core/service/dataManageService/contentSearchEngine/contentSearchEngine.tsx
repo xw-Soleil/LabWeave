@@ -4,6 +4,7 @@ import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
@@ -70,6 +71,14 @@ export class ContentSearch {
         stageObject.detailsManager.getBeSearchingText(),
         stageObject.sourcePath,
         stageObject.excerpt,
+      ].join("　");
+    } else if (stageObject instanceof InspirationCardNode) {
+      return [
+        stageObject.text,
+        stageObject.source,
+        stageObject.tags.map((tag) => `#${tag}`).join(" "),
+        stageObject.notes,
+        stageObject.detailsManager.getBeSearchingText(),
       ].join("　");
     }
     // 任何实体上都可能会写details

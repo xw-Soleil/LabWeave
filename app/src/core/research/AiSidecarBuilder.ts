@@ -13,7 +13,7 @@ export interface ResearchSidecarRect {
 
 export interface ResearchSidecarCard {
   id: string;
-  /** 序列化类名（`_` 字段），例如 TextNode、FileCardNode、UrlNode、ImageNode */
+  /** 序列化类名（`_` 字段），例如 TextNode、FileCardNode、InspirationCardNode、UrlNode、ImageNode */
   type: string;
   title: string;
   text: string;
@@ -95,6 +95,7 @@ const SKIPPED_TYPES = new Set(["PenStroke", "SyncAssociation"]);
 const TYPE_LABELS: Record<string, string> = {
   TextNode: "文本",
   FileCardNode: "文件",
+  InspirationCardNode: "灵感",
   UrlNode: "链接",
   ImageNode: "图片",
   ReferenceBlockNode: "引用",
@@ -432,6 +433,12 @@ export function buildAiSidecar(input: {
       case "UrlNode":
         card.title = asString(object.title);
         card.url = shareableUrl(asString(object.url), scope);
+        break;
+      case "InspirationCardNode":
+        // 出处、原文、标签、相关链接记在 notes 里；用户另写的备注接在后面
+        card.text = asString(object.text);
+        card.title = firstLine(card.text);
+        card.notes = [asString(object.notes), card.notes].filter(Boolean).join("\n\n");
         break;
       case "ImageNode":
         // 图片只留说明（备注），不放图片内容

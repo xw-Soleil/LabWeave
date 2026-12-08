@@ -4279,6 +4279,7 @@ research:
     splitRight: 放到白板右边（左右分屏）
     splitBottom: 放到白板下面（上下分屏）
     splitNeedsBoard: 先打开一个白板，才能和它分屏
+    unsplit: 取消分屏（和白板放回同一栏）
     previewLoading: 正在取预览…
     previewRetry: 重试
     previewFailed: "取不到预览：{{reason}}"
@@ -4346,6 +4347,13 @@ research:
       tags: 标签：
       links: 相关链接：
       untitled: 灵感
+      done: 已完成
+      openHint: 灵感库里的卡片 · 点一下看详情
+      detailTitle: 灵感卡片
+      missing: 灵感库里已经没有这张卡了（删掉了，或者这块白板是从别处拿来的）。下面是放上白板时抄下来的内容。
+      notes: 出处和链接
+      coverFailed: "封面图读不出来：{{reason}}"
+      syncFailed: "白板上的灵感卡片没能和灵感库对上：{{reason}}"
     capture:
       title: 记一笔
       hint: Esc 关闭

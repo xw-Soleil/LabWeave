@@ -6,6 +6,8 @@ import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 import { ExtensionEntity } from "@/core/stage/stageObject/entity/ExtensionEntity";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
+import { renderInspirationCard } from "@/core/research/InspirationCardRenderer";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
@@ -222,6 +224,8 @@ export class EntityRenderer {
       this.extensionEntityRenderer.render(entity);
     } else if (entity instanceof FileCardNode) {
       renderFileCard(this.project, entity);
+    } else if (entity instanceof InspirationCardNode) {
+      renderInspirationCard(this.project, entity);
     }
     // details右上角小按钮
     if (this.project.camera.currentScale > 0.065) {

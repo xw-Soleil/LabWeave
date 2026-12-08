@@ -70,6 +70,7 @@ import {
   MAX_INSPIRATION_LINKS,
   normalizeTag,
   removeInspiration,
+  tagHue,
   updateInspiration,
   type Inspiration,
   type InspirationImage,
@@ -221,13 +222,8 @@ export function KindMark({ item, root, className }: { item: Inspiration; root: s
   );
 }
 
-// 标签固定 8 种颜色，按名字算出用哪种：同一个标签永远同一种颜色，不加设置项
-const TAG_HUES = ["#2383e2", "#d9730d", "#3fa34d", "#9065b0", "#d44c47", "#b8860b", "#0f9b8e", "#787774"];
-
 export function tagStyle(tag: string) {
-  let hash = 0;
-  for (const char of tag.split("/")[0]) hash = (hash * 31 + char.codePointAt(0)!) | 0;
-  const hue = TAG_HUES[Math.abs(hash) % TAG_HUES.length];
+  const hue = tagHue(tag);
   // 字色往前景色那边拉：浅色主题里偏深，深色主题里偏浅，两种主题下都看得清
   return {
     dot: hue,
@@ -919,6 +915,8 @@ export function InspirationCardView({
         item.done && "opacity-60",
       )}
       onPointerDown={(event) => onPointerDown(event, item)}
+      // 卡片自己拖（指针事件），浏览器原生的拖链接、拖图会抢走指针
+      onDragStart={(event) => event.preventDefault()}
       onClick={() => onSelect(item.id)}
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target === event.currentTarget) onSelect(item.id);

@@ -18,7 +18,7 @@ import { Rectangle } from "@graphif/shapes";
 const PADDING = 12;
 const CORNER_RADIUS = 10;
 const BADGE_TOP = 11;
-const BADGE_HEIGHT = 18;
+export const BADGE_HEIGHT = 18;
 const BADGE_RADIUS = 4;
 const BADGE_PADDING_X = 6;
 const BADGE_FONT_SIZE = 12;
@@ -96,17 +96,17 @@ export function quoteCardSize(project: Project, text: string): Vector {
   return new Vector(QUOTE_WIDTH, Math.ceil(quoteFrame + Math.max(1, lines) * quoteLine));
 }
 
-interface BadgeColors {
+export interface BadgeColors {
   background: Color;
   text: Color;
 }
 
 /** 浅色底配同色相的字：字色往主题文字色（浅色主题是黑、深色主题是白）靠，两种主题都看得清 */
-function tintedBadge(hue: Color, textColor: Color): BadgeColors {
+export function tintedBadge(hue: Color, textColor: Color): BadgeColors {
   return { background: hue.toNewAlpha(0.14), text: mixColors(hue, textColor.toSolid(), 0.3) };
 }
 
-function neutralBadge(textColor: Color): BadgeColors {
+export function neutralBadge(textColor: Color): BadgeColors {
   return { background: textColor.toNewAlpha(0.08), text: textColor.toNewAlpha(0.7) };
 }
 
@@ -121,7 +121,12 @@ function titleDiffersFromFileName(title: string, fileName: string): boolean {
   return trimmed !== "" && trimmed !== fileName && trimmed !== stripExtension(fileName);
 }
 
-function renderBadge(
+/** 小标签画出来多宽，世界坐标 */
+export function badgeWidth(text: string): number {
+  return getTextSize(text, BADGE_FONT_SIZE, undefined, BADGE_FONT_WEIGHT).x + BADGE_PADDING_X * 2;
+}
+
+export function renderBadge(
   project: Project,
   text: string,
   worldLocation: Vector,
@@ -129,7 +134,7 @@ function renderBadge(
   alignRight: boolean = false,
 ): number {
   const scale = project.camera.currentScale;
-  const width = getTextSize(text, BADGE_FONT_SIZE, undefined, BADGE_FONT_WEIGHT).x + BADGE_PADDING_X * 2;
+  const width = badgeWidth(text);
   const location = alignRight ? worldLocation.subtract(new Vector(width, 0)) : worldLocation;
   const rect = new Rectangle(location, new Vector(width, BADGE_HEIGHT));
   project.shapeRenderer.renderRect(

@@ -2,6 +2,7 @@ import type { Project } from "@/core/Project";
 import type { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { Rectangle } from "@graphif/shapes";
 
 export type BoardSnapshotOptions = {
@@ -24,6 +25,11 @@ function stillDecoding(project: Project, object: StageObject): boolean {
   if (object instanceof FileCardNode) {
     if (!object.attachmentId || !project.attachments.get(object.attachmentId)) return false;
     object.ensureThumbnail();
+    return !object.bitmap;
+  }
+  if (object instanceof InspirationCardNode) {
+    if (!object.attachmentId || !project.attachments.get(object.attachmentId)) return false;
+    object.ensureCover();
     return !object.bitmap;
   }
   return false;

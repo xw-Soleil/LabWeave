@@ -41,7 +41,12 @@ import {
 } from "./InspirationCard";
 import { InspirationComposer } from "./InspirationCapture";
 import { describeLink, describeSource } from "./InspirationLinks";
-import { placeInspirationBesideBoard, useBoardSplit, type BoardSplitEdge } from "./InspirationTab";
+import {
+  joinInspirationWithBoard,
+  placeInspirationBesideBoard,
+  useBoardSplit,
+  type BoardSplitEdge,
+} from "./InspirationTab";
 import { dropInspirationAtClientPoint, isBoardAtClientPoint } from "./InspirationToBoard";
 import { loadedLibraryTags } from "./Library";
 
@@ -91,26 +96,29 @@ const SPLITS: { edge: BoardSplitEdge; icon: typeof Columns2; label: "splitRight"
   { edge: "bottom", icon: Rows2, label: "splitBottom" },
 ];
 
-/** 和白板分屏的两个按钮：没开白板时点不了；已经这样分着的那个按下去 */
+/** 和白板分屏的两个按钮：没开白板时点不了；已经这样分着的那个按下去，再点一下取消分屏 */
 function SplitButtons({ t }: { t: Translate }) {
   const split = useBoardSplit();
   return (
     <div className="flex h-9 shrink-0 items-center gap-0.5">
-      {SPLITS.map(({ edge, icon: Icon, label }) => (
-        <Button
-          key={edge}
-          variant="ghost"
-          size="icon"
-          aria-label={t(label)}
-          aria-pressed={split.edge === edge}
-          title={t(split.board ? label : "splitNeedsBoard")}
-          disabled={!split.board}
-          className={cn("size-8 rounded-[6px] [&_svg]:size-4", split.edge === edge && "bg-accent text-foreground")}
-          onClick={() => placeInspirationBesideBoard(edge)}
-        >
-          <Icon />
-        </Button>
-      ))}
+      {SPLITS.map(({ edge, icon: Icon, label }) => {
+        const pressed = split.edge === edge;
+        return (
+          <Button
+            key={edge}
+            variant="ghost"
+            size="icon"
+            aria-label={t(label)}
+            aria-pressed={pressed}
+            title={t(!split.board ? "splitNeedsBoard" : pressed ? "unsplit" : label)}
+            disabled={!split.board}
+            className={cn("size-8 rounded-[6px] [&_svg]:size-4", pressed && "bg-accent text-foreground")}
+            onClick={() => (pressed ? joinInspirationWithBoard() : placeInspirationBesideBoard(edge))}
+          >
+            <Icon />
+          </Button>
+        );
+      })}
     </div>
   );
 }
@@ -521,7 +529,12 @@ export default function InspirationPage() {
    */
   const onCardPointerDown = (event: ReactPointerEvent<HTMLDivElement>, item: Inspiration) => {
     if (event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest("button, a, input, textarea, [role='menu']")) return;
+    // 封面、链接预览、标签这些按钮上按下去也能拖：挪不到 5px 就还是点它；只有打字的地方和菜单不起拖
+    if (
+      event.target instanceof Element &&
+      event.target.closest("input, textarea, select, [contenteditable='true'], [role='menu']")
+    )
+      return;
     const card = event.currentTarget;
     const pointerId = event.pointerId;
     const startX = event.clientX;

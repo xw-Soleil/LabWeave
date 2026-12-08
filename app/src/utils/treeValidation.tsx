@@ -1,6 +1,7 @@
 import type { TreeValidationResult } from "@/core/stage/stageManager/basicMethods/GraphMethods";
 import type { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
@@ -16,7 +17,7 @@ function truncateName(text: string, maxLength: number): string {
  */
 export function getNodeDisplayName(node: ConnectableEntity): string {
   let name: string;
-  if (node instanceof TextNode || node instanceof Section) {
+  if (node instanceof TextNode || node instanceof Section || node instanceof InspirationCardNode) {
     name = node.text;
   } else if (node instanceof FileCardNode) {
     name = node.title || node.sourcePath.split(/[\\/]/).pop() || "";

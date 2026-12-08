@@ -7,6 +7,7 @@ import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
@@ -64,7 +65,7 @@ export namespace CopyEngineUtils {
   }
 
   /**
-   * 收集所有需要复制的附件（ImageNode、SvgNode、MediaNode 的附件和 FileCardNode 的缩略图）
+   * 收集所有需要复制的附件（ImageNode、SvgNode、MediaNode 的附件，FileCardNode 的缩略图和 InspirationCardNode 的封面）
    * @param project
    * @param stageObjects
    * @returns
@@ -82,7 +83,8 @@ export namespace CopyEngineUtils {
         stageObject instanceof ImageNode ||
         stageObject instanceof SvgNode ||
         stageObject instanceof MediaNode ||
-        stageObject instanceof FileCardNode
+        stageObject instanceof FileCardNode ||
+        stageObject instanceof InspirationCardNode
       ) {
         const attachmentId = stageObject.attachmentId;
         if (attachmentId && !attachmentIds.has(attachmentId)) {

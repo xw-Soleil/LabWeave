@@ -4279,6 +4279,7 @@ research:
     splitRight: 放到白板右邊（左右分屏）
     splitBottom: 放到白板下面（上下分屏）
     splitNeedsBoard: 先打開一個白板，才能和它分屏
+    unsplit: 取消分屏（和白板放回同一欄）
     previewLoading: 正在取預覽…
     previewRetry: 重試
     previewFailed: "取不到預覽：{{reason}}"
@@ -4346,6 +4347,13 @@ research:
       tags: 標籤：
       links: 相關鏈接：
       untitled: 靈感
+      done: 已完成
+      openHint: 靈感庫裡的卡片 · 點一下看詳情
+      detailTitle: 靈感卡片
+      missing: 靈感庫裡已經沒有這張卡了（刪掉了，或者這塊白板是從別處拿來的）。下面是放上白板時抄下來的內容。
+      notes: 出處和鏈接
+      coverFailed: "封面圖讀不出來：{{reason}}"
+      syncFailed: "白板上的靈感卡片沒能和靈感庫對上：{{reason}}"
     capture:
       title: 記一筆
       hint: Esc 關閉

@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   ),
   split: { board: false } as { board: boolean; edge?: "right" | "bottom" },
   placeBesideBoard: vi.fn(),
+  joinBoard: vi.fn(),
   reveal: vi.fn(async () => undefined),
   askAi: vi.fn(),
   openDocument: vi.fn(async () => undefined),
@@ -49,6 +50,7 @@ vi.mock("./InspirationPreview", () => ({
 vi.mock("./InspirationTab", () => ({
   useBoardSplit: () => mocks.split,
   placeInspirationBesideBoard: mocks.placeBesideBoard,
+  joinInspirationWithBoard: mocks.joinBoard,
 }));
 vi.mock("@/state", async () => {
   const { atom, createStore } = await import("jotai");
@@ -527,6 +529,45 @@ describe("InspirationPage", () => {
       expect(mocks.drop.mock.calls[0].slice(2)).toEqual([1200, 300]);
       expect(stored().map((item) => item.id)).toEqual(["a"]);
     });
+
+    it("drags from the cover too, and a press without moving still opens it", async () => {
+      const { open } = await import("@tauri-apps/plugin-shell");
+      mocks.preview.mockImplementation(async () => ({
+        status: "ready",
+        preview: { title: "Study With Me", image: { path: "cover.png", width: 1280, height: 720 } },
+      }));
+      mocks.disk.set(
+        file,
+        serializeInspirations([
+          card({ id: "a", text: "视频", source: { kind: "video", ref: "https://youtu.be/abc", title: "" } }),
+        ]),
+      );
+      mocks.drop.mockResolvedValue(true);
+      mocks.boardAt.mockImplementation((x) => x > 1000);
+      await render();
+      layout();
+      const cover = cards()[0].querySelector<HTMLButtonElement>("button[title='Study With Me']")!;
+
+      await act(async () => void pointer("pointerdown", cover, 45, 50));
+      layout();
+      await act(async () => void pointer("pointermove", window, 1200, 300));
+      expect(document.body.textContent).toContain("dropHint");
+      // 松手后浏览器紧跟着补一个 click，不能把视频打开
+      await act(async () => {
+        pointer("pointerup", window, 1200, 300);
+        cover.click();
+      });
+      await settle();
+      expect(mocks.drop).toHaveBeenCalledOnce();
+      expect(mocks.drop.mock.calls[0][1].id).toBe("a");
+      expect(open).not.toHaveBeenCalled();
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await act(async () => void pointer("pointerdown", cover, 45, 50));
+      await act(async () => void pointer("pointerup", window, 46, 50));
+      await act(async () => cover.click());
+      expect(open).toHaveBeenCalledWith("https://youtu.be/abc");
+    });
   });
 
   it("shows a web source's fetched title and cover, and opens the link from the cover", async () => {
@@ -620,6 +661,11 @@ describe("InspirationPage", () => {
     expect(bottom.getAttribute("aria-pressed")).toBe("true");
     await act(async () => right.click());
     expect(mocks.placeBesideBoard).toHaveBeenCalledWith("right");
+    // 已经按下去的那个再点一下：取消分屏，灵感库回到白板那一栏
+    expect(bottom.title).toBe("inspiration.unsplit");
+    await act(async () => bottom.click());
+    expect(mocks.joinBoard).toHaveBeenCalledOnce();
+    expect(mocks.placeBesideBoard).toHaveBeenCalledTimes(1);
   });
 
   it("opens a PDF or note source only when the file really is one, never hands other files to the system", async () => {

@@ -16,6 +16,8 @@ import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 // 除了提供 getFileCardNodes，这个 import 还让桌面端和命令行在反序列化前都登记了 FileCardNode 类
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+// 同上：登记 InspirationCardNode 类
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
@@ -133,6 +135,9 @@ export class StageManager {
   }
   getFileCardNodes(): FileCardNode[] {
     return this.project.stage.filter((node) => node instanceof FileCardNode);
+  }
+  getInspirationCardNodes(): InspirationCardNode[] {
+    return this.project.stage.filter((node) => node instanceof InspirationCardNode);
   }
   // getPortalNodes(): PortalNode[] {
   //   return this.project.stage.filter((node) => node instanceof PortalNode);

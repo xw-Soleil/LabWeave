@@ -187,7 +187,10 @@ function mutate<T>(
   const task = previous
     .catch(() => undefined)
     .then(async () => {
-      const { items, result } = change(parseInspirations(await files.read(path)));
+      const current = parseInspirations(await files.read(path));
+      const { items, result } = change(current);
+      // 原样给回来就是什么都没改：不写，也不通知（白板同步每次都要对一遍，多数时候没变化）
+      if (items === current) return result;
       const content = serializeInspirations(items);
       // 按读的规矩先查一遍再写：有一条读不回来（标签太长、时间点太大），整份文件以后都会读不了
       if (!fileSchema.safeParse(JSON.parse(content)).success) throw new Error("inspiration.invalid");
@@ -458,6 +461,66 @@ export function markInspirationPlaced(
   );
 }
 
+/** 一块开着的白板现在的样子，拿来和「已上白板」的记录对 */
+export interface BoardPlacements {
+  /** 白板名字 */
+  board: string;
+  /** 白板文件相对项目文件夹的路径；草稿、项目外的白板是 "" */
+  path: string;
+  /** 白板上的灵感卡片 */
+  cards: { inspirationId: string; nodeId: string }[];
+  /** 这个节点现在在不在白板上（早先发上去的是文字节点，也算） */
+  has(nodeId: string): boolean;
+  /** 这个节点以前在这块白板上出现过：草稿没有路径，只能靠它认出是这块白板的记录 */
+  had(nodeId: string): boolean;
+}
+
+/**
+ * 「已上白板」和白板对上：这块白板上的卡被删了（包括撤销了放上去那一步），记录去掉；
+ * 撤销删除、粘贴出来的卡补上记录；草稿存成了文件、白板改了名，记录跟着改。别的白板的记录不碰。
+ * 给回对完以后的整个灵感库，没有变化时不写文件。
+ */
+export function syncBoardPlacements(
+  root: string,
+  board: BoardPlacements,
+  files: InspirationFiles = desktopFiles,
+): Promise<Inspiration[]> {
+  return mutate(root, files, (items) => {
+    const at = new Date().toISOString();
+    let changed = false;
+    const next = items.map((item) => {
+      const placed: InspirationPlacement[] = [];
+      let itemChanged = false;
+      for (const placement of item.placed) {
+        const here = board.has(placement.nodeId);
+        const ours = board.path
+          ? placement.path === board.path || (placement.path === "" && (here || board.had(placement.nodeId)))
+          : placement.path === "" && (here || board.had(placement.nodeId));
+        if (!ours) {
+          placed.push(placement);
+        } else if (!here) {
+          itemChanged = true;
+        } else if (placement.board !== board.board || placement.path !== board.path) {
+          placed.push({ ...placement, board: board.board, path: board.path });
+          itemChanged = true;
+        } else {
+          placed.push(placement);
+        }
+      }
+      for (const card of board.cards) {
+        if (card.inspirationId !== item.id) continue;
+        if (placed.some((placement) => placement.nodeId === card.nodeId && placement.path === board.path)) continue;
+        placed.push({ board: board.board, path: board.path, nodeId: card.nodeId, at });
+        itemChanged = true;
+      }
+      if (!itemChanged) return item;
+      changed = true;
+      return { ...item, placed };
+    });
+    return changed ? { items: next, result: next } : { items, result: items };
+  });
+}
+
 /** 「已上白板」的标记去掉，卡片回到待整理的那一堆（白板上的节点不动） */
 export function clearInspirationPlaced(
   root: string,
@@ -481,6 +544,15 @@ export function inspirationStatus(item: Inspiration, now = new Date()): Inspirat
   if (item.archivedAt) return "archived";
   if (item.kind === "todo" && item.done && localDay(item.updatedAt) !== now.toDateString()) return "archived";
   return item.placed.length ? "placed" : "open";
+}
+
+// 标签固定 8 种颜色，按第一层的名字算出用哪种：同一个标签永远同一种颜色（灵感库里和白板上一样），不加设置项
+const TAG_HUES = ["#2383e2", "#d9730d", "#3fa34d", "#9065b0", "#d44c47", "#b8860b", "#0f9b8e", "#787774"];
+
+export function tagHue(tag: string): string {
+  let hash = 0;
+  for (const char of tag.split("/")[0]) hash = (hash * 31 + char.codePointAt(0)!) | 0;
+  return TAG_HUES[Math.abs(hash) % TAG_HUES.length];
 }
 
 /** 标签本身和它上面的每一层：「方法/位置编码」→ 方法、方法/位置编码 */

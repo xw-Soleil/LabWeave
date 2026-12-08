@@ -8,6 +8,7 @@ import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/
 import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
 import { Section } from "@/core/stage/stageObject/entity/Section";
@@ -45,6 +46,7 @@ export class DeleteManager {
     this.registerHandler(ReferenceBlockNode, this.deleteReferenceBlockNode.bind(this));
     this.registerHandler(ExtensionEntity, this.deleteExtensionEntity.bind(this));
     this.registerHandler(FileCardNode, this.deleteFileCardNode.bind(this));
+    this.registerHandler(InspirationCardNode, this.deleteInspirationCardNode.bind(this));
     this.registerHandler(MultiTargetUndirectedEdge, this.deleteMultiTargetUndirectedEdge.bind(this));
   }
 
@@ -93,6 +95,14 @@ export class DeleteManager {
       // 删除所有相关的边
       this.deleteEntityAfterClearAssociation(entity);
       // 撤销会从历史记录重建新的实例，这里可以放心释放位图
+      entity.dispose();
+    }
+  }
+
+  private deleteInspirationCardNode(entity: InspirationCardNode) {
+    if (this.project.stage.includes(entity)) {
+      this.project.stageManager.delete(entity);
+      this.deleteEntityAfterClearAssociation(entity);
       entity.dispose();
     }
   }

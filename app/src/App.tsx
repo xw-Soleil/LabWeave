@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Project, ResearchSaveRefusedError } from "@/core/Project";
 import { startActivityLog, trackActivityBoards } from "@/core/research/ActivityLog";
+import { startInspirationBoardSync, trackInspirationBoards } from "@/core/research/InspirationToBoard";
 import { confirmSaveBeforeClose, requestCloseResearchApp } from "@/core/research/AppShutdown";
 import {
   cancelAppUpdateOnClose,
@@ -299,8 +300,12 @@ export default function App() {
   // 快照：超过 7 天没拍就自动拍一份
   useEffect(() => startSnapshotSchedule(), []);
   useEffect(() => scheduleStartupUpdateCheck(), []);
+  // 白板上的灵感卡片和灵感库对上（删了卡就不再算「已上白板」、灵感库里改了白板上跟着改）
+  useEffect(() => startInspirationBoardSync(), []);
   useEffect(() => {
-    trackActivityBoards(tabs.filter((tab): tab is Project => tab instanceof Project && !tab.closing));
+    const boards = tabs.filter((tab): tab is Project => tab instanceof Project && !tab.closing);
+    trackActivityBoards(boards);
+    trackInspirationBoards(boards);
   }, [tabs]);
 
   useEffect(() => {

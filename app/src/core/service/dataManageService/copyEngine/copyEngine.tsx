@@ -10,6 +10,7 @@ import { rotatedImageBlob } from "@/core/research/ImageRotation";
 import { nudgeEntitiesOutOfOverlap } from "@/core/research/OverlapResolver";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
@@ -302,6 +303,12 @@ export class CopyEngine {
             this.project,
             resolveSourcePath(this.project, stageObject.sourcePath),
           );
+        } else if (stageObject instanceof InspirationCardNode) {
+          // 封面在渲染时按新的 attachmentId 重新解码
+          const oldAttachmentId = stageObject.attachmentId;
+          if (oldAttachmentId && attachmentIdMap.has(oldAttachmentId)) {
+            stageObject.attachmentId = attachmentIdMap.get(oldAttachmentId)!;
+          }
         }
 
         // 开始遍历所有关联，更新uuid
