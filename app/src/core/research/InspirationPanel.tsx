@@ -10,7 +10,7 @@ import {
 import { Settings } from "@/core/service/Settings";
 import { isMac } from "@/utils/platform";
 import { cn } from "@/utils/cn";
-import { Archive, Images, Inbox, LayoutDashboard, ListFilter, Search, X } from "lucide-react";
+import { Archive, Columns2, Images, Inbox, LayoutDashboard, ListFilter, Rows2, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -41,15 +41,14 @@ import {
 } from "./InspirationCard";
 import { InspirationComposer } from "./InspirationCapture";
 import { describeLink, describeSource } from "./InspirationLinks";
-import { knownLinkPreview, LINK_PREVIEW_EVENT } from "./InspirationPreview";
+import { placeInspirationBesideBoard, useBoardSplit, type BoardSplitEdge } from "./InspirationTab";
 import { dropInspirationAtClientPoint, isBoardAtClientPoint } from "./InspirationToBoard";
 import { loadedLibraryTags } from "./Library";
 
 /*
- * 灵感库页：开在中间主区域，和文献库、白板、PDF 并列。
- * 宽的时候左边是筛选栏，中间是卡片墙，点开一张右边是详情；
- * 窗口窄了筛选栏收成按钮，卡片变成两列；和白板分屏时一列。
- * 卡片按文件里的先后排（新记的在最前面），拖动可以换位置；拖到旁边的白板上就放上白板。
+ * 灵感库页：开在中间主区域，和文献库、白板、PDF 并列；右上角的按钮能把它放到白板右边或下面分屏。
+ * 宽的时候左边是筛选栏，中间是卡片墙，点开一张右边是详情；窗口窄了筛选栏收成按钮，卡片列数跟着变少。
+ * 卡片一样大，从左到右、一行一行按文件里的先后排（新记的在最前面），拖动可以换位置；拖到旁边的白板上就放上白板。
  */
 
 const STATUSES: { status: InspirationStatus; icon: typeof Inbox }[] = [
@@ -87,31 +86,33 @@ interface Filters {
 
 const NO_FILTERS: Filters = { status: "open", kind: null, group: null, source: null, tags: [], images: false };
 
-/** 卡片大概多高，用来往最短的一列里放（不用真去量）。没有自己的图、链接有封面的，按有图算 */
-function estimateHeight(item: Inspiration, compact: boolean, root: string): number {
-  const body = item.text.split(/\r?\n/).slice(1).join(" ");
-  const link = item.source?.kind === "web" || item.source?.kind === "video" ? item.source.ref : item.links[0]?.url;
-  const cover = !!link && !!knownLinkPreview(root, link)?.image;
-  return (
-    56 +
-    Math.min(3, Math.ceil(body.length / 28)) * 18 +
-    (item.images.length || cover ? (compact ? 56 : 140) : 0) +
-    (item.source ? 32 : 0) +
-    (item.source?.quote ? 52 : 0) +
-    (item.tags.length || item.links.length ? 28 : 0)
-  );
-}
+const SPLITS: { edge: BoardSplitEdge; icon: typeof Columns2; label: "splitRight" | "splitBottom" }[] = [
+  { edge: "right", icon: Columns2, label: "splitRight" },
+  { edge: "bottom", icon: Rows2, label: "splitBottom" },
+];
 
-/** 卡片按先后从左到右放进最短的一列，读起来先后不乱 */
-function masonry(items: Inspiration[], columns: number, compact: boolean, root: string): Inspiration[][] {
-  const lanes: Inspiration[][] = Array.from({ length: columns }, () => []);
-  const heights = new Array<number>(columns).fill(0);
-  for (const item of items) {
-    const lane = heights.indexOf(Math.min(...heights));
-    lanes[lane].push(item);
-    heights[lane] += estimateHeight(item, compact, root) + 12;
-  }
-  return lanes;
+/** 和白板分屏的两个按钮：没开白板时点不了；已经这样分着的那个按下去 */
+function SplitButtons({ t }: { t: Translate }) {
+  const split = useBoardSplit();
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-0.5">
+      {SPLITS.map(({ edge, icon: Icon, label }) => (
+        <Button
+          key={edge}
+          variant="ghost"
+          size="icon"
+          aria-label={t(label)}
+          aria-pressed={split.edge === edge}
+          title={t(split.board ? label : "splitNeedsBoard")}
+          disabled={!split.board}
+          className={cn("size-8 rounded-[6px] [&_svg]:size-4", split.edge === edge && "bg-accent text-foreground")}
+          onClick={() => placeInspirationBesideBoard(edge)}
+        >
+          <Icon />
+        </Button>
+      ))}
+    </div>
+  );
 }
 
 function FilterRow({
@@ -428,14 +429,6 @@ export default function InspirationPage() {
   const page = useRef<HTMLDivElement>(null);
   const wall = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  // 链接封面取回来以后卡片变高了，重新分一次列
-  const [, setPreviewsLoaded] = useState(0);
-
-  useEffect(() => {
-    const relayout = () => setPreviewsLoaded((count) => count + 1);
-    window.addEventListener(LINK_PREVIEW_EVENT, relayout);
-    return () => window.removeEventListener(LINK_PREVIEW_EVENT, relayout);
-  }, []);
 
   useEffect(() => {
     if (!dragging.current) setOrder(null);
@@ -510,7 +503,7 @@ export default function InspirationPage() {
   const compact = width < 600;
   const detailDocked = wide && !!detail;
   const wallWidth = width - (wide ? 212 : 0) - (detailDocked ? 360 : 0) - (compact ? 20 : 40);
-  const columns = Math.max(1, Math.min(4, Math.floor((wallWidth + 12) / (260 + 12))));
+  const columns = Math.max(1, Math.min(5, Math.floor((wallWidth + 12) / (260 + 12))));
 
   const change = (next: Partial<Filters>) => setFilters((current) => ({ ...current, ...next }));
   const toggleTag = (tag: string) =>
@@ -522,8 +515,8 @@ export default function InspirationPage() {
 
   /*
    * 拖卡片（用指针事件：Windows 上原生的拖放目标会吃掉 HTML5 的拖拽事件）：
-   * - 在页面里拖是排序：拖到哪张卡的上半截就排到它前面，下半截就排到它后面，别的卡跟着让开；
-   *   拖到卡片墙的上下边上会自己滚。松手才存。
+   * - 在页面里拖是排序：拖到哪张卡的左半边就排到它前面，右半边就排到它后面（只有一列时看上下半截），
+   *   别的卡跟着让开；拖到卡片墙的上下边上会自己滚。松手才存。
    * - 拖出页面、到了旁边分屏的白板上，才提示「松开放到白板」，松手放上去；别处松手什么都不做。
    */
   const onCardPointerDown = (event: ReactPointerEvent<HTMLDivElement>, item: Inspiration) => {
@@ -552,8 +545,9 @@ export default function InspirationPage() {
       const id = target && wall.current?.contains(target) ? target.dataset.inspirationCard : undefined;
       if (!target || !id || id === item.id || !current.includes(id)) return;
       const rect = target.getBoundingClientRect();
+      const before = columns > 1 ? x < rect.left + rect.width / 2 : y < rect.top + rect.height / 2;
       const next = current.filter((own) => own !== item.id);
-      next.splice(next.indexOf(id) + (y < rect.top + rect.height / 2 ? 0 : 1), 0, item.id);
+      next.splice(next.indexOf(id) + (before ? 0 : 1), 0, item.id);
       if (next.every((own, index) => own === current[index])) return;
       current = next;
       lastSwap = scrolled;
@@ -601,7 +595,7 @@ export default function InspirationPage() {
       dragging.current = false;
       setDrag(null);
       if (!moved) return;
-      // 拖完了浏览器还会补一个 click，别让它把卡片选上。卡片可能已经换到别的列重新挂上了，在 window 上拦
+      // 拖完了浏览器还会补一个 click，别让它把卡片选上。卡片换了位置、指针下面可能已经是别的卡了，在 window 上拦
       const swallow = (click: MouseEvent) => click.stopPropagation();
       window.addEventListener("click", swallow, { capture: true, once: true });
       setTimeout(() => window.removeEventListener("click", swallow, true), 0);
@@ -690,43 +684,46 @@ export default function InspirationPage() {
             <div className="min-w-0 flex-1">
               <InspirationComposer root={root} knownTags={knownTags} collapsible />
             </div>
-            <label
-              className={cn(
-                "bg-muted/70 text-muted-foreground flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] px-2.5",
-                compact ? "w-full" : "w-60",
-              )}
-            >
-              <Search className="size-3.5 shrink-0" />
-              <input
-                ref={search}
-                value={query}
-                aria-label={t("search")}
-                placeholder={t("searchPlaceholder")}
-                className="placeholder:text-muted-foreground text-foreground min-w-0 flex-1 bg-transparent text-[12.5px] outline-none"
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && query) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    setQuery("");
-                  }
-                }}
-              />
-              {query ? (
-                <button
-                  type="button"
-                  aria-label={t("clearSearch")}
-                  className="cursor-pointer"
-                  onClick={() => setQuery("")}
-                >
-                  <X className="size-3.5" />
-                </button>
-              ) : (
-                !compact && (
-                  <kbd className="rounded-[4px] border px-1 text-[11px] leading-4">{isMac ? "⌘F" : "Ctrl F"}</kbd>
-                )
-              )}
-            </label>
+            <div className={cn("flex shrink-0 items-start gap-1.5", compact && "w-full")}>
+              <label
+                className={cn(
+                  "bg-muted/70 text-muted-foreground flex h-9 shrink-0 items-center gap-1.5 rounded-[6px] px-2.5",
+                  compact ? "min-w-0 flex-1" : "w-60",
+                )}
+              >
+                <Search className="size-3.5 shrink-0" />
+                <input
+                  ref={search}
+                  value={query}
+                  aria-label={t("search")}
+                  placeholder={t("searchPlaceholder")}
+                  className="placeholder:text-muted-foreground text-foreground min-w-0 flex-1 bg-transparent text-[12.5px] outline-none"
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && query) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setQuery("");
+                    }
+                  }}
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    aria-label={t("clearSearch")}
+                    className="cursor-pointer"
+                    onClick={() => setQuery("")}
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                ) : (
+                  !compact && (
+                    <kbd className="rounded-[4px] border px-1 text-[11px] leading-4">{isMac ? "⌘F" : "Ctrl F"}</kbd>
+                  )
+                )}
+              </label>
+              <SplitButtons t={t} />
+            </div>
           </div>
           {(!wide || filters.source || filters.tags.length > 0) && (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -745,28 +742,20 @@ export default function InspirationPage() {
                 {t(all.length === 0 ? "empty" : "emptyFiltered")}
               </p>
             )}
-            <div
-              className="grid items-start gap-3"
-              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-            >
-              {masonry(displayed, columns, compact, root).map((lane, index) => (
-                <div key={index} className="flex min-w-0 flex-col gap-3">
-                  {lane.map((item) => (
-                    // 拖着的那张在它要去的位置上留一个淡的影子
-                    <div key={item.id} className={cn(drag?.item.id === item.id && "opacity-35")}>
-                      <InspirationCardView
-                        item={item}
-                        root={root}
-                        compact={compact}
-                        selected={item.id === selected}
-                        activeTags={filters.tags}
-                        onSelect={(id) => setSelected((current) => (current === id ? "" : id))}
-                        onPointerDown={onCardPointerDown}
-                        onTagClick={toggleTag}
-                        onSourceFilter={filterBySource}
-                      />
-                    </div>
-                  ))}
+            <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+              {displayed.map((item) => (
+                // 拖着的那张在它要去的位置上留一个淡的影子
+                <div key={item.id} className={cn("min-w-0", drag?.item.id === item.id && "opacity-35")}>
+                  <InspirationCardView
+                    item={item}
+                    root={root}
+                    selected={item.id === selected}
+                    activeTags={filters.tags}
+                    onSelect={(id) => setSelected((current) => (current === id ? "" : id))}
+                    onPointerDown={onCardPointerDown}
+                    onTagClick={toggleTag}
+                    onSourceFilter={filterBySource}
+                  />
                 </div>
               ))}
             </div>

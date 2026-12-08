@@ -7,12 +7,13 @@ import { under } from "./ProjectRecord";
 
 /*
  * 链接预览：网页、视频的标题和封面，像贴进来的图一样显示在卡片上。
- * 第一次显示一个链接时联网取一次：B 站用它自己的视频信息接口，YouTube、Vimeo 用 oEmbed，
- * 其他网页读页面里给分享用的 og:image 和标题。封面存进项目里的「灵感库附件/链接预览」，
- * 标题和封面的路径记在同一个文件夹里的小文件里，以后直接读，不再联网，没网也能看。
+ * 第一次显示一个链接时联网取一次：YouTube、Vimeo 用 oEmbed，其他网页（B 站视频页也一样）读页面里
+ * 给分享用的 og:image 和标题。有封面的存进项目里的「灵感库附件/链接预览」，以后直接读，没网也能看；
+ * 只取到标题的不存，下次打开程序再取一次。
  *
- * 取不到不算出错：很多网站要登录、会拦程序访问，断网也很常见。这时卡片照旧只显示网站和网址，
- * 不弹提示（每张卡弹一次没法用），这次打开程序也不再重试。
+ * 只用程序自己的身份去取（HTTP 插件默认的 User-Agent），不装成浏览器：网站不给就是不给。
+ * 取不到很常见（要登录、拦程序访问、断网），不算出错、不弹提示（每张卡弹一次没法用）：
+ * 卡片上照旧显示网站和网址，写上为什么取不到，可以点重试。这次打开程序不会自己重试。
  */
 
 export const LINK_PREVIEW_DIRECTORY = `${INSPIRATION_ATTACHMENT_DIRECTORY}/链接预览`;
@@ -22,11 +23,49 @@ const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_COVER_BYTES = 8 * 1024 * 1024;
 const TIMEOUT = 10000;
 const MAX_TITLE = 300;
+const CACHE_VERSION = 2;
 
 export interface LinkPreview {
   title: string;
   /** 存在项目里的封面，路径相对项目文件夹 */
   image?: { path: string; width: number; height: number };
+}
+
+export type PreviewFailureCode =
+  | "blocked"
+  | "status"
+  | "redirects"
+  | "timeout"
+  | "network"
+  | "login"
+  | "empty"
+  | "noCover"
+  | "tooLarge"
+  | "encoding"
+  | "failed";
+
+/** 为什么没有预览（或者没有封面）；界面按 code 翻译，failed 时 message 是原来的错误 */
+export interface LinkPreviewFailure {
+  code: PreviewFailureCode;
+  status?: number;
+  message?: string;
+}
+
+export type LinkPreviewState =
+  | { status: "loading" }
+  | { status: "ready"; preview: LinkPreview; coverFailure?: LinkPreviewFailure }
+  | { status: "failed"; failure: LinkPreviewFailure };
+
+export class LinkPreviewError extends Error {
+  readonly code: PreviewFailureCode;
+  readonly status?: number;
+  readonly detail?: string;
+  constructor(code: PreviewFailureCode, options: { status?: number; detail?: string } = {}) {
+    super(`preview.${code}`);
+    this.code = code;
+    this.status = options.status;
+    this.detail = options.detail;
+  }
 }
 
 export interface PreviewResponse {
@@ -38,8 +77,11 @@ export interface PreviewResponse {
 
 /** 联网和读写缓存用的接口，测试里换成假的 */
 export interface PreviewDeps {
-  /** 取一个网址，跟着跳转走；只连公网的 http / https，不连本机和内网地址 */
-  get(url: string, accept: string, limit: number): Promise<PreviewResponse>;
+  /**
+   * 取一个网址，跟着跳转走；只连公网的 http / https，不连本机和内网地址。
+   * partial：网页只要开头（标题和封面写在 <head> 里），超过 limit 就只留前面；不然超过算太大
+   */
+  get(url: string, accept: string, limit: number, partial?: boolean): Promise<PreviewResponse>;
   readText(path: string): Promise<string | undefined>;
   writeText(path: string, text: string): Promise<void>;
   media?: MediaFiles;
@@ -63,10 +105,75 @@ export function publicPreviewUrl(text: string): URL | undefined {
   return url;
 }
 
+async function readLimited(
+  stream: ReadableStream<Uint8Array> | null,
+  limit: number,
+  partial: boolean,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (!stream) return new Uint8Array();
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try {
+      chunk = await reader.read();
+    } catch (error) {
+      // 网页读到一半断了：前面读到的里面有 <head> 就够用
+      if (partial && size > 0) break;
+      throw error;
+    }
+    if (chunk.done) break;
+    chunks.push(chunk.value);
+    size += chunk.value.length;
+    if (size > limit) {
+      await reader.cancel();
+      if (!partial) throw new LinkPreviewError("tooLarge");
+      break;
+    }
+  }
+  const bytes = new Uint8Array(Math.min(size, limit));
+  let offset = 0;
+  for (const chunk of chunks) {
+    const part = chunk.subarray(0, bytes.length - offset);
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return bytes;
+}
+
+/** 有的网站（B 站）不管要没要都发 gzip 压缩过的网页，HTTP 插件不会解开，这里解 */
+export async function unpackBody(
+  bytes: Uint8Array<ArrayBuffer>,
+  encoding: string,
+  limit: number,
+  partial = false,
+): Promise<Uint8Array> {
+  const coding = encoding.trim().toLowerCase();
+  const gzip = (bytes[0] === 0x1f && bytes[1] === 0x8b) || coding === "gzip" || coding === "x-gzip";
+  const format = gzip ? "gzip" : coding === "deflate" ? "deflate" : undefined;
+  if (!format) {
+    if (coding && coding !== "identity") throw new LinkPreviewError("encoding", { detail: coding });
+    return bytes;
+  }
+  const packed = new ReadableStream<BufferSource>({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+  try {
+    return await readLimited(packed.pipeThrough(new DecompressionStream(format)), limit, partial);
+  } catch (error) {
+    if (error instanceof LinkPreviewError) throw error;
+    throw new LinkPreviewError("encoding", { detail: String(error) });
+  }
+}
+
 const REDIRECTS = [301, 302, 303, 307, 308];
 
 const desktopDeps: PreviewDeps = {
-  async get(url, accept, limit) {
+  async get(url, accept, limit, partial = false) {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), TIMEOUT);
     try {
@@ -74,7 +181,7 @@ const desktopDeps: PreviewDeps = {
       // 每跳一次都重新查是不是公网地址，免得公网网址跳到内网去
       for (let hop = 0; hop <= 5; hop++) {
         const target = publicPreviewUrl(next);
-        if (!target) throw new Error("preview.blocked");
+        if (!target) throw new LinkPreviewError("blocked");
         const response = await fetch(target.href, {
           signal: stop.signal,
           headers: { Accept: accept },
@@ -84,19 +191,27 @@ const desktopDeps: PreviewDeps = {
         if (REDIRECTS.includes(response.status)) {
           const location = response.headers.get("location");
           await response.body?.cancel();
-          if (!location) break;
+          if (!location) throw new LinkPreviewError("status", { status: response.status });
           next = new URL(location, target).href;
           continue;
         }
-        if (!response.ok || Number(response.headers.get("content-length")) > limit) {
+        if (!response.ok) {
           await response.body?.cancel();
-          throw new Error("preview.failed");
+          throw new LinkPreviewError("status", { status: response.status });
         }
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        if (bytes.length > limit) throw new Error("preview.failed");
+        if (!partial && Number(response.headers.get("content-length")) > limit) {
+          await response.body?.cancel();
+          throw new LinkPreviewError("tooLarge");
+        }
+        const raw = await readLimited(response.body, limit, partial);
+        const bytes = await unpackBody(raw, response.headers.get("content-encoding") ?? "", limit, partial);
         return { url: target.href, type: response.headers.get("content-type") ?? "", bytes };
       }
-      throw new Error("preview.failed");
+      throw new LinkPreviewError("redirects");
+    } catch (error) {
+      if (error instanceof LinkPreviewError) throw error;
+      // 插件把连不上、证书不对、被掐断都报成一句话；超时是上面自己掐断的
+      throw new LinkPreviewError(stop.signal.aborted ? "timeout" : "network", { detail: String(error) });
     } finally {
       clearTimeout(timer);
     }
@@ -176,10 +291,15 @@ export function parsePagePreview(html: string, pageUrl: string): { title: string
   return { title, ...(image && { image }) };
 }
 
-const bilibiliView = z.object({
-  code: z.literal(0),
-  data: z.object({ title: z.string(), pic: z.string() }),
-});
+/** 跳到了登录、人机验证页：网站要登录才给看（小红书、知乎常这样） */
+function isLoginPage(url: string): boolean {
+  const { hostname, pathname } = new URL(url);
+  return (
+    /^(?:passport|login|signin|accounts?)\./i.test(hostname) ||
+    /(?:^|\/)(?:website-)?(?:log-?in|sign-?in|passport|captcha)(?:[/.]|$)/i.test(pathname)
+  );
+}
+
 const oEmbed = z.object({ title: z.string().optional(), thumbnail_url: z.string().optional() });
 
 const OEMBED: Partial<Record<string, string>> = {
@@ -187,43 +307,44 @@ const OEMBED: Partial<Record<string, string>> = {
   vimeo: "https://vimeo.com/api/oembed.json?url=",
 };
 
-const readJson = (response: PreviewResponse) => JSON.parse(new TextDecoder().decode(response.bytes)) as unknown;
+function parseJson(response: PreviewResponse): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(response.bytes));
+  } catch (error) {
+    // 回的不是 JSON（被拦下来给了个网页）：当没取到，接着读网页
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
+  }
+}
 
 /** 标题和封面的网址（封面还没下载） */
-async function findPreview(url: string, deps: PreviewDeps): Promise<{ title: string; image?: string } | undefined> {
-  let info = describeLink(url);
-  if (!info) return undefined;
-  let page: PreviewResponse | undefined;
-  // B 站短链接先跟着跳到视频页，才知道是哪个视频
-  if (info.site === "bilibiliShort") {
-    page = await deps.get(info.url, "text/html", MAX_PAGE_BYTES);
-    info = describeLink(page.url) ?? info;
-  }
-  if (info.site === "bilibili" && /^(?:BV|av)/i.test(info.detail)) {
-    const query = /^BV/i.test(info.detail) ? `bvid=${info.detail}` : `aid=${info.detail.slice(2)}`;
-    const view = bilibiliView.safeParse(
-      readJson(await deps.get(`https://api.bilibili.com/x/web-interface/view?${query}`, "application/json", 65536)),
-    );
-    if (view.success) return { title: tidyTitle(view.data.data.title), image: absoluteImage(view.data.data.pic, url) };
-  }
+async function findPreview(url: string, deps: PreviewDeps): Promise<{ title: string; image?: string }> {
+  const info = describeLink(url);
+  if (!info) throw new LinkPreviewError("empty");
   const endpoint = OEMBED[info.site];
   if (endpoint) {
     const found = oEmbed.safeParse(
-      readJson(await deps.get(`${endpoint}${encodeURIComponent(info.url)}`, "application/json", 65536)),
+      parseJson(await deps.get(`${endpoint}${encodeURIComponent(info.url)}`, "application/json", 65536)),
     );
-    if (found.success)
-      return { title: tidyTitle(found.data.title), image: absoluteImage(found.data.thumbnail_url, info.url) };
+    const image = found.success ? absoluteImage(found.data.thumbnail_url, info.url) : undefined;
+    if (found.success && (found.data.title || image))
+      return { title: tidyTitle(found.data.title), ...(image && { image }) };
   }
-  page ??= await deps.get(info.url, "text/html,application/xhtml+xml", MAX_PAGE_BYTES);
-  if (!/html|xml/i.test(page.type) && page.type) return undefined;
-  return parsePagePreview(decodePage(page.bytes, page.type), page.url);
+  // b23.tv 短链接也走这里：跟着跳到视频页
+  const page = await deps.get(info.url, "text/html,application/xhtml+xml", MAX_PAGE_BYTES, true);
+  if (isLoginPage(page.url)) throw new LinkPreviewError("login");
+  if (page.type && !/html|xml/i.test(page.type)) throw new LinkPreviewError("empty");
+  const found = parsePagePreview(decodePage(page.bytes, page.type), page.url);
+  if (describeLink(page.url)?.site === "bilibili") found.title = found.title.replace(/_哔哩哔哩_bilibili$/i, "");
+  if (!found.title && !found.image) throw new LinkPreviewError("empty");
+  return found;
 }
 
 const cacheSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(CACHE_VERSION),
   key: z.string(),
   title: z.string(),
-  image: z.object({ path: z.string().min(1), width: z.number(), height: z.number() }).optional(),
+  image: z.object({ path: z.string().min(1), width: z.number(), height: z.number() }),
   at: z.string(),
 });
 
@@ -246,36 +367,47 @@ function readCache(text: string | undefined, key: string): LinkPreview | undefin
     if (error instanceof SyntaxError) return undefined;
     throw error;
   }
+  // 旧版本记下的（可能是登录页的标题）也不认，重新取
   const parsed = cacheSchema.safeParse(data);
   if (!parsed.success || parsed.data.key !== key) return undefined;
-  return { title: parsed.data.title, ...(parsed.data.image && { image: parsed.data.image }) };
+  return { title: parsed.data.title, image: parsed.data.image };
 }
 
-async function fetchAndStore(
-  root: string,
-  url: string,
-  key: string,
-  deps: PreviewDeps,
-): Promise<LinkPreview | undefined> {
+function failureOf(error: unknown): LinkPreviewFailure {
+  if (error instanceof LinkPreviewError)
+    return {
+      code: error.code,
+      ...(error.status !== undefined && { status: error.status }),
+      ...(error.detail && { message: error.detail }),
+    };
+  return { code: "failed", message: error instanceof Error ? error.message : String(error) };
+}
+
+async function fetchAndStore(root: string, url: string, key: string, deps: PreviewDeps): Promise<LinkPreviewState> {
   const path = await cachePath(root, key);
   const cached = readCache(await deps.readText(path), key);
-  if (cached) return cached;
+  if (cached) return { status: "ready", preview: cached };
   const found = await limited(() => findPreview(url, deps));
-  if (!found || (!found.title && !found.image)) return undefined;
-  const preview: LinkPreview = { title: found.title };
   const image = found.image && publicPreviewUrl(found.image)?.href;
-  if (image) {
-    // 封面下不来、是 GIF / SVG 这种存不了的格式：标题照样留着
-    const stored = await limited(() => deps.get(image, "image/webp,image/png,image/jpeg", MAX_COVER_BYTES))
-      .then((cover) => storeProjectImage(root, LINK_PREVIEW_DIRECTORY, cover.bytes, found.title, deps.media))
-      .catch((error: unknown) => console.warn("link preview cover unavailable", image, error));
-    if (stored) preview.image = { path: stored.path, width: stored.width, height: stored.height };
+  if (!image) return { status: "ready", preview: { title: found.title }, coverFailure: { code: "noCover" } };
+  let stored: Awaited<ReturnType<typeof storeProjectImage>>;
+  try {
+    const cover = await limited(() => deps.get(image, "image/webp,image/png,image/jpeg", MAX_COVER_BYTES));
+    stored = await storeProjectImage(root, LINK_PREVIEW_DIRECTORY, cover.bytes, found.title, deps.media);
+  } catch (error) {
+    // 封面下不来、是 GIF / SVG 这种存不了的格式：有标题就照样给，卡片上写封面为什么没有
+    if (!found.title) throw error;
+    return { status: "ready", preview: { title: found.title }, coverFailure: failureOf(error) };
   }
+  const preview: LinkPreview = {
+    title: found.title,
+    image: { path: stored.path, width: stored.width, height: stored.height },
+  };
   await deps.writeText(
     path,
-    `${JSON.stringify({ version: 1, key, ...preview, at: new Date().toISOString() }, null, 2)}\n`,
+    `${JSON.stringify({ version: CACHE_VERSION, key, ...preview, at: new Date().toISOString() }, null, 2)}\n`,
   );
-  return preview;
+  return { status: "ready", preview };
 }
 
 // 一下子显示一屏卡片时别同时连太多
@@ -292,41 +424,46 @@ async function limited<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-const tasks = new Map<string, Promise<LinkPreview | undefined>>();
-const settled = new Map<string, LinkPreview | undefined>();
+const tasks = new Map<string, Promise<LinkPreviewState>>();
+const states = new Map<string, LinkPreviewState>();
 
-/** 已经取到（或者确定取不到）的预览，不等；还在取或者没取过的给 undefined */
-export function knownLinkPreview(root: string, url: string): LinkPreview | undefined {
-  const key = linkPreviewKey(url);
-  return key ? settled.get(`${root}\n${key}`) : undefined;
+function memoOf(root: string, url: string): { key: string; memo: string } | undefined {
+  const key = root ? linkPreviewKey(url) : undefined;
+  return key ? { key, memo: `${root}\n${key}` } : undefined;
 }
 
-/** 一个链接的预览：先读存在项目里的，没有再联网取。取不到给 undefined，不报错 */
+/** 这个链接现在的预览，不等：没取过是 undefined */
+export function linkPreviewState(root: string, url: string): LinkPreviewState | undefined {
+  const found = memoOf(root, url);
+  return found && states.get(found.memo);
+}
+
+function publish(root: string, url: string, memo: string, state: LinkPreviewState): LinkPreviewState {
+  states.set(memo, state);
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent(LINK_PREVIEW_EVENT, { detail: { root, url } }));
+  return state;
+}
+
+/**
+ * 一个链接的预览：先读存在项目里的，没有再联网取。取不到不报错，给回原因。
+ * 这次打开程序每个链接只取一次；retry 是用户点了重试，正在取的时候不再重复取。
+ */
 export function loadLinkPreview(
   root: string,
   url: string,
   deps: PreviewDeps = desktopDeps,
-): Promise<LinkPreview | undefined> {
-  const key = linkPreviewKey(url);
-  if (!root || !key) return Promise.resolve(undefined);
-  const memo = `${root}\n${key}`;
-  let task = tasks.get(memo);
-  if (!task) {
-    task = fetchAndStore(root, url, key, deps).then(
-      (preview) => {
-        settled.set(memo, preview);
-        if (preview && typeof window !== "undefined")
-          window.dispatchEvent(new CustomEvent(LINK_PREVIEW_EVENT, { detail: { root, url } }));
-        return preview;
-      },
-      (error: unknown) => {
-        // 见文件开头：取不到预览不算出错，这次打开程序不再重试
-        console.warn("link preview unavailable", url, error);
-        settled.set(memo, undefined);
-        return undefined;
-      },
-    );
-    tasks.set(memo, task);
-  }
+  options: { retry?: boolean } = {},
+): Promise<LinkPreviewState | undefined> {
+  const found = memoOf(root, url);
+  if (!found) return Promise.resolve(undefined);
+  const { key, memo } = found;
+  const existing = tasks.get(memo);
+  if (existing && (!options.retry || states.get(memo)?.status === "loading")) return existing;
+  publish(root, url, memo, { status: "loading" });
+  const task = fetchAndStore(root, url, key, deps)
+    .catch((error: unknown): LinkPreviewState => ({ status: "failed", failure: failureOf(error) }))
+    .then((state) => publish(root, url, memo, state));
+  tasks.set(memo, task);
   return task;
 }

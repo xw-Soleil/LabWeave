@@ -4276,6 +4276,24 @@ research:
     untitled: （没写字）
     dropHint: 松开放到白板
     linkCount: "{{n}} 个链接"
+    splitRight: 放到白板右边（左右分屏）
+    splitBottom: 放到白板下面（上下分屏）
+    splitNeedsBoard: 先打开一个白板，才能和它分屏
+    previewLoading: 正在取预览…
+    previewRetry: 重试
+    previewFailed: "取不到预览：{{reason}}"
+    coverFailed: "没有封面：{{reason}}"
+    previewReasons:
+      blocked: 不是公网地址，不去连
+      status: "网站拒绝了（HTTP {{status}}）"
+      redirects: 网站来回跳转太多次
+      timeout: 网站太久没回应
+      network: 连不上网站
+      login: 网站要登录才给看
+      empty: 页面里没有标题和封面
+      noCover: 网页没有给封面图
+      tooLarge: 封面图太大
+      encoding: 网站发来的内容读不了
     placedOn: "已上白板 · {{board}}"
     revealPlaced: 打开白板，找到这张卡
     nodeGone: "「{{board}}」上已经找不到这张卡了"

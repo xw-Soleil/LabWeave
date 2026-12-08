@@ -2,10 +2,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   LINK_PREVIEW_DIRECTORY,
+  LinkPreviewError,
   linkPreviewKey,
+  linkPreviewState,
   loadLinkPreview,
   parsePagePreview,
   publicPreviewUrl,
+  unpackBody,
   type PreviewDeps,
   type PreviewResponse,
 } from "./InspirationPreview";
@@ -28,14 +31,25 @@ const text = (url: string, body: string, type = "text/html; charset=utf-8"): Pre
   type,
   bytes: new TextEncoder().encode(body),
 });
+const image = (url: string): PreviewResponse => ({ url, type: "image/png", bytes: png(1146, 717) });
 
-/** 假的网络和磁盘：网址 → 回应（函数可以按网址决定回什么，抛错就是连不上） */
+async function gzip(body: string): Promise<Uint8Array<ArrayBuffer>> {
+  const plain = new ReadableStream<BufferSource>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(body));
+      controller.close();
+    },
+  });
+  return new Uint8Array(await new Response(plain.pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+}
+
+/** 假的网络和磁盘：网址 → 回应（函数可以按网址决定回什么）；没写的网址就是连不上 */
 function fakeDeps(routes: Record<string, PreviewResponse | (() => PreviewResponse)>) {
   const disk = new Map<string, string>();
   const images = new Map<string, Uint8Array>();
   const get = vi.fn(async (url: string) => {
     const route = routes[url];
-    if (!route) throw new Error(`offline: ${url}`);
+    if (!route) throw new LinkPreviewError("network", { detail: `offline: ${url}` });
     return typeof route === "function" ? route() : route;
   });
   const media: MediaFiles = {
@@ -101,44 +115,64 @@ describe("link previews", () => {
     ).toEqual({ title: "只有标题" });
   });
 
-  it("gets a Bilibili video's title and cover from its video info, saves the cover in the project and caches both", async () => {
+  it("unpacks gzip pages the HTTP plugin leaves packed, keeping only the start of a long page", async () => {
+    const page = `<title>位置编码</title>${"x".repeat(5000)}`;
+    const packed = await gzip(page);
+    expect(new TextDecoder().decode(await unpackBody(packed, "gzip", 1 << 20))).toBe(page);
+    // 响应头没写也认得出 gzip（B 站就是不管要没要都压缩）
+    expect(new TextDecoder().decode(await unpackBody(packed, "", 1 << 20))).toBe(page);
+    // 网页只要开头：解开后超过上限就截掉
+    expect([...(await unpackBody(packed, "gzip", 100, true))]).toEqual([
+      ...new TextEncoder().encode(page).subarray(0, 100),
+    ]);
+    // 图片超过上限不截，算太大
+    await expect(unpackBody(packed, "gzip", 100)).rejects.toMatchObject({ code: "tooLarge" });
+    await expect(unpackBody(new Uint8Array([1, 2, 3]), "br", 100)).rejects.toMatchObject({ code: "encoding" });
+    expect(await unpackBody(new Uint8Array([1, 2, 3]), "", 100)).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("reads a Bilibili video's title and cover from its page, saves the cover in the project and caches both", async () => {
     const root = freshRoot();
+    const video = "https://www.bilibili.com/video/BV1xx411c7mD?t=754";
     const { deps, get, disk, images } = fakeDeps({
-      "https://api.bilibili.com/x/web-interface/view?bvid=BV1xx411c7mD": text(
-        "https://api.bilibili.com/x/web-interface/view?bvid=BV1xx411c7mD",
-        JSON.stringify({ code: 0, data: { title: "位置编码讲解", pic: "http://i0.hdslb.com/bfs/archive/a.png" } }),
-        "application/json",
+      [video]: text(
+        "https://www.bilibili.com/video/BV1xx411c7mD/?t=754",
+        `<meta property="og:title" content="位置编码讲解_哔哩哔哩_bilibili">
+         <meta property="og:image" content="http://i0.hdslb.com/bfs/archive/a.jpg@1200w_630h">`,
       ),
-      "https://i0.hdslb.com/bfs/archive/a.png": {
-        url: "https://i0.hdslb.com/bfs/archive/a.png",
-        type: "image/png",
-        bytes: png(1146, 717),
-      },
+      "https://i0.hdslb.com/bfs/archive/a.jpg@1200w_630h": image("https://i0.hdslb.com/bfs/archive/a.jpg@1200w_630h"),
     });
 
-    const preview = await loadLinkPreview(root, "https://www.bilibili.com/video/BV1xx411c7mD?t=754", deps);
+    const state = await loadLinkPreview(root, video, deps);
 
-    expect(preview?.title).toBe("位置编码讲解");
-    expect(preview?.image).toMatchObject({ width: 1146, height: 717 });
+    expect(state).toMatchObject({
+      status: "ready",
+      preview: { title: "位置编码讲解", image: { width: 1146, height: 717 } },
+    });
+    const preview = state?.status === "ready" ? state.preview : undefined;
     expect(preview?.image?.path.startsWith(`${LINK_PREVIEW_DIRECTORY}/`)).toBe(true);
     expect([...images.keys()]).toEqual([`${root}/${preview!.image!.path}`]);
     const [[cachePath, cached]] = [...disk.entries()];
     expect(cachePath.startsWith(`${root}/${LINK_PREVIEW_DIRECTORY}/`)).toBe(true);
-    expect(JSON.parse(cached)).toMatchObject({ version: 1, key: "bilibili:BV1xx411c7mD", title: "位置编码讲解" });
+    expect(JSON.parse(cached)).toMatchObject({ version: 2, key: "bilibili:BV1xx411c7mD", title: "位置编码讲解" });
 
-    // 同一个视频换个时间点：这次打开程序里不再联网
+    // 同一个视频换个时间点：这次打开程序里不再联网，别的卡片也能直接拿到
     await loadLinkPreview(root, "https://www.bilibili.com/video/BV1xx411c7mD?t=10", deps);
     expect(get).toHaveBeenCalledTimes(2);
+    expect(linkPreviewState(root, "https://www.bilibili.com/video/BV1xx411c7mD")).toEqual(state);
 
     // 下次打开程序（另一个项目路径模拟没记住的状态）：读存好的，不联网
     const other = freshRoot();
     const offline = fakeDeps({});
     offline.disk.set(cachePath.replace(root, other), cached);
-    expect(await loadLinkPreview(other, "https://www.bilibili.com/video/BV1xx411c7mD", offline.deps)).toEqual(preview);
+    expect(await loadLinkPreview(other, "https://www.bilibili.com/video/BV1xx411c7mD", offline.deps)).toEqual({
+      status: "ready",
+      preview,
+    });
     expect(offline.get).not.toHaveBeenCalled();
   });
 
-  it("uses oEmbed for YouTube, and follows a b23.tv short link to the video", async () => {
+  it("uses oEmbed for YouTube, follows a b23.tv short link, and says why a cover is missing", async () => {
     const watch = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
     const youtube = fakeDeps({
       [`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watch)}`]: text(
@@ -146,51 +180,101 @@ describe("link previews", () => {
         JSON.stringify({ title: "Attention 讲解", thumbnail_url: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg" }),
         "application/json",
       ),
-      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg": {
-        url: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
-        type: "image/png",
-        bytes: png(480, 360),
-      },
+      "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg": image("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"),
     });
     expect(await loadLinkPreview(freshRoot(), watch, youtube.deps)).toMatchObject({
-      title: "Attention 讲解",
-      image: { width: 480, height: 360 },
+      status: "ready",
+      preview: { title: "Attention 讲解", image: { width: 1146 } },
     });
 
     const short = fakeDeps({
-      "https://b23.tv/abc123": text("https://www.bilibili.com/video/BV1xx411c7mD", "<html></html>"),
-      "https://api.bilibili.com/x/web-interface/view?bvid=BV1xx411c7mD": text(
-        "https://api.bilibili.com/x/web-interface/view?bvid=BV1xx411c7mD",
-        JSON.stringify({ code: 0, data: { title: "短链接里的视频", pic: "https://i0.hdslb.com/b.png" } }),
-        "application/json",
+      "https://b23.tv/abc123": text(
+        "https://www.bilibili.com/video/BV1xx411c7mD/",
+        `<meta property="og:title" content="短链接里的视频_哔哩哔哩_bilibili">
+         <meta property="og:image" content="https://i0.hdslb.com/b.png">`,
       ),
     });
-    // 封面下不来：标题照样有
+    // 封面下不来：标题照样有，写上封面为什么没有；只有标题的不存，下次打开程序再取
     expect(await loadLinkPreview(freshRoot(), "https://b23.tv/abc123", short.deps)).toEqual({
-      title: "短链接里的视频",
+      status: "ready",
+      preview: { title: "短链接里的视频" },
+      coverFailure: { code: "network", message: "offline: https://i0.hdslb.com/b.png" },
+    });
+    expect(short.disk.size).toBe(0);
+
+    const plain = fakeDeps({ "https://example.com/a": text("https://example.com/a", "<title>没有封面的网页</title>") });
+    expect(await loadLinkPreview(freshRoot(), "https://example.com/a", plain.deps)).toEqual({
+      status: "ready",
+      preview: { title: "没有封面的网页" },
+      coverFailure: { code: "noCover" },
     });
   });
 
-  it("gives no preview when the site can't be reached, and doesn't retry in this session", async () => {
+  it("says why there is no preview, doesn't retry by itself, and fetches again when asked", async () => {
     const root = freshRoot();
-    const { deps, get, disk } = fakeDeps({});
-    expect(await loadLinkPreview(root, "https://www.zhihu.com/question/1", deps)).toBeUndefined();
-    expect(await loadLinkPreview(root, "https://www.zhihu.com/question/1", deps)).toBeUndefined();
+    const zhihu = "https://www.zhihu.com/question/1";
+    let refuse = true;
+    const { deps, get, disk } = fakeDeps({
+      [zhihu]: () => {
+        if (refuse) throw new LinkPreviewError("status", { status: 403 });
+        return text(zhihu, "<title>问题</title>");
+      },
+      "https://www.xiaohongshu.com/explore/1": text(
+        "https://www.rednote.com/website-login/error?redirectPath=x",
+        "<title>小红书</title>",
+      ),
+      "https://linux.do/t/topic/9": text("https://linux.do/t/topic/9", "<html><body>空的</body></html>"),
+    });
+
+    expect(await loadLinkPreview(root, zhihu, deps)).toEqual({
+      status: "failed",
+      failure: { code: "status", status: 403 },
+    });
+    expect(await loadLinkPreview(root, zhihu, deps)).toMatchObject({ status: "failed" });
     expect(get).toHaveBeenCalledOnce();
+
+    refuse = false;
+    const retried = loadLinkPreview(root, zhihu, deps, { retry: true });
+    expect(linkPreviewState(root, zhihu)).toEqual({ status: "loading" });
+    expect(await retried).toMatchObject({ status: "ready", preview: { title: "问题" } });
+    expect(get).toHaveBeenCalledTimes(2);
+
+    // 跳到登录页的（小红书）不当成预览，免得卡片上显示登录页的标题
+    expect(await loadLinkPreview(root, "https://www.xiaohongshu.com/explore/1", deps)).toEqual({
+      status: "failed",
+      failure: { code: "login" },
+    });
+    expect(await loadLinkPreview(root, "https://linux.do/t/topic/9", deps)).toEqual({
+      status: "failed",
+      failure: { code: "empty" },
+    });
+    expect(await loadLinkPreview(root, "https://example.com/offline", deps)).toEqual({
+      status: "failed",
+      failure: { code: "network", message: "offline: https://example.com/offline" },
+    });
     expect(disk.size).toBe(0);
   });
 
-  it("ignores a broken cache file and fetches again", async () => {
-    const root = freshRoot();
+  it("ignores a broken or old cache file and fetches again", async () => {
     const page = "https://example.com/post";
-    const { deps, disk } = fakeDeps({ [page]: text(page, "<title>重新取到的</title>") });
+    const routes = (title: string) => ({
+      [page]: text(page, `<title>${title}</title><meta property="og:image" content="https://example.com/c.png">`),
+      "https://example.com/c.png": image("https://example.com/c.png"),
+    });
     const first = freshRoot();
-    const seed = fakeDeps({ [page]: text(page, "<title>旧的</title>") });
+    const seed = fakeDeps(routes("旧的"));
     await loadLinkPreview(first, page, seed.deps);
-    const [[path]] = [...seed.disk.entries()];
-    disk.set(path.replace(first, root), "{ 写到一半");
+    const [[path, saved]] = [...seed.disk.entries()];
 
-    expect(await loadLinkPreview(root, page, deps)).toEqual({ title: "重新取到的" });
-    expect(JSON.parse(disk.get(path.replace(first, root))!).title).toBe("重新取到的");
+    for (const broken of ["{ 写到一半", JSON.stringify({ ...JSON.parse(saved), version: 1, image: undefined })]) {
+      const root = freshRoot();
+      const { deps, disk } = fakeDeps(routes("重新取到的"));
+      disk.set(path.replace(first, root), broken);
+      expect(await loadLinkPreview(root, page, deps)).toMatchObject({
+        status: "ready",
+        preview: { title: "重新取到的" },
+      });
+      expect(JSON.parse(disk.get(path.replace(first, root))!).title).toBe("重新取到的");
+    }
   });
 });

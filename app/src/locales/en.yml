@@ -4061,6 +4061,24 @@ research:
     untitled: (no text)
     dropHint: Release to place on the board
     linkCount: "{{n}} links"
+    splitRight: Put it right of the board (side by side)
+    splitBottom: Put it below the board (one above the other)
+    splitNeedsBoard: Open a board first to split the view with it
+    previewLoading: Fetching preview…
+    previewRetry: Retry
+    previewFailed: "No preview: {{reason}}"
+    coverFailed: "No cover: {{reason}}"
+    previewReasons:
+      blocked: Not a public address, not connecting
+      status: "The site refused (HTTP {{status}})"
+      redirects: The site redirected too many times
+      timeout: The site took too long to answer
+      network: Couldn't reach the site
+      login: The site wants you to sign in
+      empty: The page has no title or cover
+      noCover: The page offers no cover image
+      tooLarge: The cover image is too large
+      encoding: Couldn't read what the site sent
     placedOn: "On a board · {{board}}"
     revealPlaced: Open the board and find this card
     nodeGone: "This card is no longer on “{{board}}”"

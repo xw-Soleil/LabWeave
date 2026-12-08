@@ -87,7 +87,14 @@ import {
   siteKey,
   urlAtTime,
 } from "./InspirationLinks";
-import { knownLinkPreview, loadLinkPreview, type LinkPreview } from "./InspirationPreview";
+import {
+  LINK_PREVIEW_EVENT,
+  linkPreviewState,
+  loadLinkPreview,
+  type LinkPreview,
+  type LinkPreviewFailure,
+  type LinkPreviewState,
+} from "./InspirationPreview";
 import { revealPlacedInspiration, sendInspirationToBoard } from "./InspirationToBoard";
 import { importProjectImages, loadProjectImagePreview, pasteProjectImage } from "./NodeRecordMedia";
 import { askAiAboutQuote } from "./ReadingContext";
@@ -504,22 +511,108 @@ export function ImageThumb({
   );
 }
 
-/** 网页、视频链接的标题和封面；没取到（还在取、网站不给）是 undefined */
-export function useLinkPreview(root: string, url: string | undefined): LinkPreview | undefined {
-  const [preview, setPreview] = useState(() => (url ? knownLinkPreview(root, url) : undefined));
+/** 网页、视频链接的标题和封面，还在取、取不到（带原因）也在里面；不是网页链接时是 undefined */
+export function useLinkPreview(root: string, url: string | undefined): LinkPreviewState | undefined {
+  const [state, setState] = useState(() => (url ? linkPreviewState(root, url) : undefined));
   useEffect(() => {
     if (!url) {
-      setPreview(undefined);
+      setState(undefined);
       return;
     }
     let stopped = false;
-    setPreview(knownLinkPreview(root, url));
-    void loadLinkPreview(root, url).then((found) => !stopped && setPreview(found));
+    // 点了重试、或者别的卡片取到了同一个链接：跟着换
+    const refresh = () => !stopped && setState(linkPreviewState(root, url));
+    window.addEventListener(LINK_PREVIEW_EVENT, refresh);
+    refresh();
+    void loadLinkPreview(root, url).then((found) => !stopped && setState(found));
     return () => {
       stopped = true;
+      window.removeEventListener(LINK_PREVIEW_EVENT, refresh);
     };
   }, [root, url]);
-  return preview;
+  return state;
+}
+
+export const readyPreview = (state: LinkPreviewState | undefined): LinkPreview | undefined =>
+  state?.status === "ready" ? state.preview : undefined;
+
+function previewReason(t: Translate, failure: LinkPreviewFailure): string {
+  return failure.code === "failed"
+    ? inspirationErrorText(new Error(failure.message))
+    : t(`previewReasons.${failure.code}`, { status: failure.status });
+}
+
+/**
+ * 链接还没有封面时占住封面的位置：网站图标、标题（没有就是网址）；
+ * 正在取写「正在取」，取不到写原因（鼠标停上去看插件报的原话），能点重试
+ */
+function LinkTile({
+  root,
+  url,
+  source,
+  state,
+  className,
+  onOpen,
+}: {
+  root: string;
+  url: string;
+  source?: InspirationSource;
+  state: LinkPreviewState | undefined;
+  className?: string;
+  onOpen: () => void;
+}) {
+  const t = useInspirationText();
+  const info = describeLink(url);
+  const title = readyPreview(state)?.title;
+  const failure =
+    state?.status === "failed" ? state.failure : state?.status === "ready" ? state.coverFailure : undefined;
+  const reason =
+    failure && t(state?.status === "failed" ? "previewFailed" : "coverFailed", { reason: previewReason(t, failure) });
+  const address = info ? `${new URL(info.url).hostname.replace(/^www\./, "")}${new URL(info.url).pathname}` : url;
+  return (
+    <div
+      className={cn(
+        "bg-muted/60 text-muted-foreground flex min-h-0 flex-col justify-between gap-1 overflow-hidden rounded-[6px] border p-2.5",
+        className,
+      )}
+    >
+      <button
+        type="button"
+        className="flex min-h-0 min-w-0 cursor-pointer flex-col items-start gap-1 text-left"
+        title={url}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen();
+        }}
+      >
+        {source ? <SourceIcon source={source} className="size-5" /> : <Globe className="size-5 shrink-0" />}
+        {title && <span className="text-foreground/85 line-clamp-2 text-[12.5px] font-medium">{title}</span>}
+        <span className="max-w-full truncate text-[11.5px]">{address}</span>
+      </button>
+      {state?.status === "loading" && <span className="text-[11.5px]">{t("previewLoading")}</span>}
+      {failure && reason && (
+        <span
+          className="flex min-w-0 shrink-0 items-start gap-1.5 text-[11.5px] leading-[1.35]"
+          title={failure.message ? `${reason}\n${failure.message}` : reason}
+        >
+          <ImageOff className="mt-px size-3.5 shrink-0" />
+          <span className="line-clamp-2 min-w-0 flex-1">{reason}</span>
+          {failure.code !== "noCover" && failure.code !== "blocked" && (
+            <button
+              type="button"
+              className="text-primary shrink-0 cursor-pointer font-medium"
+              onClick={(event) => {
+                event.stopPropagation();
+                void loadLinkPreview(root, url, undefined, { retry: true });
+              }}
+            >
+              {t("previewRetry")}
+            </button>
+          )}
+        </span>
+      )}
+    </div>
+  );
 }
 
 /** 链接的封面：点了打开链接（视频从记下的时间点开始），不是看大图 */
@@ -778,7 +871,6 @@ function CardMenu({
 export function InspirationCardView({
   item,
   root,
-  compact,
   selected,
   activeTags,
   onSelect,
@@ -788,8 +880,6 @@ export function InspirationCardView({
 }: {
   item: Inspiration;
   root: string;
-  /** 窄的时候（和白板分屏）：缩略图排成一排小图 */
-  compact: boolean;
   selected: boolean;
   activeTags: string[];
   onSelect: (id: string) => void;
@@ -808,10 +898,13 @@ export function InspirationCardView({
   // 封面：出处是网页、视频就用它的，不然用第一个相关链接的；卡片上有自己的图时不显示
   const webSource = item.source?.kind === "web" || item.source?.kind === "video" ? item.source : undefined;
   const previewUrl = webSource?.ref || item.links[0]?.url;
-  const preview = useLinkPreview(root, previewUrl);
+  const previewState = useLinkPreview(root, previewUrl);
+  const preview = readyPreview(previewState);
   const cover = !item.images.length && preview?.image ? { ...preview, image: preview.image } : undefined;
   const openCover = () =>
     void (webSource ? openInspirationSource(webSource) : openWebLink(previewUrl ?? "")).catch(showInspirationError);
+  // 中间放图的地方：自己的图、链接封面，或者封面的占位；都没有时文字多显示几行
+  const media = item.images.length > 0 || (!!previewUrl && !!previewState);
 
   return (
     <div
@@ -819,7 +912,8 @@ export function InspirationCardView({
       tabIndex={0}
       aria-selected={selected}
       className={cn(
-        "group bg-card relative grid cursor-grab grid-cols-[20px_minmax(0,1fr)] gap-x-2 rounded-[8px] border px-2.5 pt-2 pb-2.5 text-[13px] outline-none select-none",
+        // 每张卡一样高：图片、封面占中间剩下的地方，文字按行数截断，出处和标签贴在底下
+        "group bg-card relative grid h-[248px] cursor-grab grid-cols-[20px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-x-2 rounded-[8px] border px-2.5 pt-2 pb-2.5 text-[13px] outline-none select-none",
         "hover:border-foreground/20 hover:shadow-[0_2px_10px_rgb(0_0_0/0.06)]",
         selected && "border-primary/60 ring-primary/15 ring-2",
         item.done && "opacity-60",
@@ -835,11 +929,11 @@ export function InspirationCardView({
       }}
     >
       <KindMark item={item} root={root} className="mt-px" />
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-start gap-2">
+      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+        <div className="flex min-w-0 shrink-0 items-start gap-2">
           <p
             className={cn(
-              "min-w-0 flex-1 leading-[1.45] font-semibold break-words",
+              "line-clamp-2 min-w-0 flex-1 leading-[1.45] font-semibold break-words",
               !first && "text-muted-foreground font-normal",
               item.done && "line-through",
             )}
@@ -851,57 +945,66 @@ export function InspirationCardView({
           </span>
         </div>
         {body && (
-          <p className="text-foreground/75 mt-0.5 line-clamp-3 text-[12.5px] break-words whitespace-pre-wrap">{body}</p>
+          <p
+            className={cn(
+              "text-foreground/75 mt-0.5 shrink-0 text-[12.5px] break-words whitespace-pre-wrap",
+              media ? "line-clamp-2" : item.source?.quote ? "line-clamp-3" : "line-clamp-6",
+            )}
+          >
+            {body}
+          </p>
         )}
-        {item.images.length > 0 &&
-          (compact ? (
-            <div className="mt-2 flex gap-1.5 overflow-hidden">
-              {item.images.slice(0, 4).map((image, index) => (
-                <ImageThumb
-                  key={image.path}
-                  root={root}
-                  image={image}
-                  className="h-12 w-[72px] shrink-0"
-                  onClick={() => setViewing(index)}
-                />
-              ))}
-            </div>
-          ) : (
-            <ImageThumb
-              root={root}
-              image={item.images[0]}
-              className="mt-2 h-[132px] w-full"
-              onClick={() => setViewing(0)}
-            >
-              {video !== undefined && (
-                <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-black/65 px-1.5 text-[11.5px] text-white tabular-nums">
-                  <CirclePlay className="size-3" />
-                  {formatVideoTime(video)}
-                </span>
-              )}
-              {item.images.length > 1 && (
-                <span className="absolute right-1.5 bottom-1.5 rounded bg-black/65 px-1.5 text-[11.5px] text-white">
-                  +{item.images.length - 1}
-                </span>
-              )}
-            </ImageThumb>
-          ))}
-        {cover && (
+        {item.source?.quote && (
+          <p
+            className={cn(
+              "border-border text-muted-foreground mt-2 shrink-0 border-l-2 pl-2 text-[12.5px]",
+              media ? "line-clamp-2" : "line-clamp-4",
+            )}
+          >
+            {item.source.quote}
+          </p>
+        )}
+        {item.images.length > 0 ? (
+          <ImageThumb
+            root={root}
+            image={item.images[0]}
+            className="mt-2 min-h-0 w-full flex-1"
+            onClick={() => setViewing(0)}
+          >
+            {video !== undefined && (
+              <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-black/65 px-1.5 text-[11.5px] text-white tabular-nums">
+                <CirclePlay className="size-3" />
+                {formatVideoTime(video)}
+              </span>
+            )}
+            {item.images.length > 1 && (
+              <span className="absolute right-1.5 bottom-1.5 rounded bg-black/65 px-1.5 text-[11.5px] text-white">
+                +{item.images.length - 1}
+              </span>
+            )}
+          </ImageThumb>
+        ) : cover ? (
           <LinkCover
             root={root}
             preview={cover}
             video={webSource?.kind === "video" ? { time: webSource.time } : undefined}
-            className={compact ? "mt-2 h-12 w-[72px]" : "mt-2 h-[132px] w-full"}
+            className="mt-2 min-h-0 w-full flex-1"
             onOpen={openCover}
           />
-        )}
-        {item.source?.quote && (
-          <p className="border-border text-muted-foreground mt-2 line-clamp-3 border-l-2 pl-2 text-[12.5px]">
-            {item.source.quote}
-          </p>
+        ) : media && previewUrl ? (
+          <LinkTile
+            root={root}
+            url={previewUrl}
+            source={webSource}
+            state={previewState}
+            className="mt-2 w-full flex-1"
+            onOpen={openCover}
+          />
+        ) : (
+          <div className="flex-1" />
         )}
         {item.source && (
-          <div className="mt-2">
+          <div className="mt-2 shrink-0">
             <SourceStrip
               source={item.source}
               previewTitle={webSource ? preview?.title : undefined}
@@ -910,19 +1013,21 @@ export function InspirationCardView({
           </div>
         )}
         {(item.tags.length > 0 || item.links.length > 0) && (
-          <div className="mt-2 flex flex-wrap items-center gap-1">
+          <div className="mt-2 flex shrink-0 items-center gap-1 overflow-hidden">
             {item.tags.map((tag) => (
               <TagChip key={tag} tag={tag} active={activeTags.includes(tag)} onClick={() => onTagClick(tag)} />
             ))}
             {item.links.length > 0 && (
-              <span className="text-muted-foreground text-[12px]">{t("linkCount", { n: item.links.length })}</span>
+              <span className="text-muted-foreground shrink-0 text-[12px]">
+                {t("linkCount", { n: item.links.length })}
+              </span>
             )}
           </div>
         )}
         {status === "placed" && placed && (
           <button
             type="button"
-            className="text-primary mt-2 flex max-w-full cursor-pointer items-center gap-1 text-[12px]"
+            className="text-primary mt-2 flex max-w-full shrink-0 cursor-pointer items-center gap-1 text-[12px]"
             title={t("revealPlaced")}
             onClick={(event) => {
               event.stopPropagation();
@@ -1166,7 +1271,7 @@ function DetailSection({ title, children }: { title: string; children: ReactNode
 function RelatedLinkRow({ root, link, onRemove }: { root: string; link: InspirationLink; onRemove: () => void }) {
   const t = useInspirationText();
   const info = describeLink(link.url);
-  const preview = useLinkPreview(root, link.url);
+  const preview = readyPreview(useLinkPreview(root, link.url));
   const open = () => void openWebLink(link.url).catch(showInspirationError);
   const name = info ? [t(`sites.${siteKey(info)}`), info.detail].filter(Boolean).join(" · ") : link.url;
   const title = link.title || preview?.title;
@@ -1228,7 +1333,8 @@ export function InspirationDetail({
   const summary = source ? describeSource(source, t) : undefined;
   const archived = inspirationStatus(item) === "archived";
   const webSource = source?.kind === "web" || source?.kind === "video" ? source : undefined;
-  const sourcePreview = useLinkPreview(root, webSource?.ref);
+  const sourceState = useLinkPreview(root, webSource?.ref);
+  const sourcePreview = readyPreview(sourceState);
 
   const addImages = async (paste: boolean) => {
     if (busy) return;
@@ -1363,15 +1469,26 @@ export function InspirationDetail({
         <DetailSection title={t("source")}>
           {source && summary ? (
             <div className="flex flex-col gap-1.5">
-              {webSource && sourcePreview?.image && (
-                <LinkCover
-                  root={root}
-                  preview={{ ...sourcePreview, image: sourcePreview.image }}
-                  video={webSource.kind === "video" ? { time: webSource.time } : undefined}
-                  className="aspect-video w-full"
-                  onOpen={() => void openInspirationSource(webSource).catch(showInspirationError)}
-                />
-              )}
+              {webSource &&
+                sourceState &&
+                (sourcePreview?.image ? (
+                  <LinkCover
+                    root={root}
+                    preview={{ ...sourcePreview, image: sourcePreview.image }}
+                    video={webSource.kind === "video" ? { time: webSource.time } : undefined}
+                    className="aspect-video w-full"
+                    onOpen={() => void openInspirationSource(webSource).catch(showInspirationError)}
+                  />
+                ) : (
+                  <LinkTile
+                    root={root}
+                    url={webSource.ref}
+                    source={webSource}
+                    state={sourceState}
+                    className="aspect-video w-full"
+                    onOpen={() => void openInspirationSource(webSource).catch(showInspirationError)}
+                  />
+                ))}
               <SourceStrip
                 source={source}
                 previewTitle={sourcePreview?.title}

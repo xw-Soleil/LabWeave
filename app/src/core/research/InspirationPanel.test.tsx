@@ -10,7 +10,11 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   drop: vi.fn(),
   boardAt: vi.fn<(x: number, y: number) => boolean>(() => false),
-  preview: vi.fn<(root: string, url: string) => Promise<unknown>>(async () => undefined),
+  preview: vi.fn<(root: string, url: string, deps?: unknown, options?: { retry?: boolean }) => Promise<unknown>>(
+    async () => undefined,
+  ),
+  split: { board: false } as { board: boolean; edge?: "right" | "bottom" },
+  placeBesideBoard: vi.fn(),
   reveal: vi.fn(async () => undefined),
   askAi: vi.fn(),
   openDocument: vi.fn(async () => undefined),
@@ -39,8 +43,12 @@ vi.mock("./Inspiration", async (importOriginal) => {
 // 不联网：每个测试自己决定有没有预览
 vi.mock("./InspirationPreview", () => ({
   LINK_PREVIEW_EVENT: "research:inspiration-preview",
-  knownLinkPreview: () => undefined,
+  linkPreviewState: () => undefined,
   loadLinkPreview: mocks.preview,
+}));
+vi.mock("./InspirationTab", () => ({
+  useBoardSplit: () => mocks.split,
+  placeInspirationBesideBoard: mocks.placeBesideBoard,
 }));
 vi.mock("@/state", async () => {
   const { atom, createStore } = await import("jotai");
@@ -101,7 +109,7 @@ vi.mock("./ResearchFolder", () => ({
   },
 }));
 
-import { parseInspirations, serializeInspirations, type Inspiration } from "./Inspiration";
+import { INSPIRATION_CHANGED_EVENT, parseInspirations, serializeInspirations, type Inspiration } from "./Inspiration";
 import { dateLocale, openInspirationSource } from "./InspirationCard";
 import InspirationPage from "./InspirationPanel";
 
@@ -169,6 +177,8 @@ describe("InspirationPage", () => {
     mocks.disk.clear();
     mocks.root = "/research/课题";
     mocks.libraryTags = [];
+    mocks.split = { board: false };
+    mocks.preview.mockImplementation(async () => undefined);
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
@@ -392,7 +402,7 @@ describe("InspirationPage", () => {
   });
 
   describe("dragging a card", () => {
-    // jsdom 不排版：页面 0～1000 宽；三列卡片，第 n 列 x 在 n*100～n*100+90，每张 0～100 高
+    // jsdom 不排版：页面 0～1000 宽；一行三张卡，第 n 张在第 n%3 列、第 n/3 行，每张 90 宽、90 高，间隔 10
     const pointer = (name: string, target: EventTarget, x: number, y: number) =>
       target.dispatchEvent(
         new MouseEvent(name, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y }),
@@ -401,11 +411,13 @@ describe("InspirationPage", () => {
       const page = host.firstElementChild as HTMLElement;
       page.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 1000 }) as DOMRect;
       for (const element of cards()) {
-        // 卡片外面一层是拖动时的影子，再外面一层是列
-        const column = element.parentElement!.parentElement!;
-        const lane = [...column.parentElement!.children].indexOf(column);
+        // 卡片外面一层是拖动时的影子，再外面一层是整个卡片墙
+        const cell = element.parentElement!;
+        const index = [...cell.parentElement!.children].indexOf(cell);
+        const left = (index % 3) * 100;
+        const top = Math.floor(index / 3) * 100;
         element.getBoundingClientRect = () =>
-          ({ left: lane * 100, right: lane * 100 + 90, top: 0, bottom: 100, height: 100, width: 90 }) as DOMRect;
+          ({ left, right: left + 90, top, bottom: top + 90, height: 90, width: 90 }) as DOMRect;
         element.setPointerCapture = vi.fn();
       }
     };
@@ -422,9 +434,12 @@ describe("InspirationPage", () => {
     let original: typeof document.elementFromPoint;
     beforeEach(() => {
       original = document.elementFromPoint;
-      document.elementFromPoint = (x: number) =>
+      document.elementFromPoint = (x: number, y: number) =>
         x < 1000
-          ? (cards().find((element) => element.getBoundingClientRect().left === Math.floor(x / 100) * 100) ?? null)
+          ? (cards().find((element) => {
+              const rect = element.getBoundingClientRect();
+              return rect.left === Math.floor(x / 100) * 100 && rect.top === Math.floor(y / 100) * 100;
+            }) ?? null)
           : null;
     });
     afterEach(() => {
@@ -458,10 +473,22 @@ describe("InspirationPage", () => {
       expect(cardTitles()).toEqual(["B", "C", "A"]);
       expect(mocks.drop).not.toHaveBeenCalled();
 
-      // 上半截：排到它前面
+      // 左半边：排到它前面
       layout();
-      await drag(cards()[2], [[50, 20]]);
+      await drag(cards()[2], [[20, 50]]);
       expect(stored().map((item) => item.id)).toEqual(["a", "b", "c"]);
+
+      // 一行放不下，换到下一行的位置
+      mocks.disk.set(
+        file,
+        serializeInspirations(["a", "b", "c", "d", "e"].map((id) => card({ id, text: id.toUpperCase() }))),
+      );
+      window.dispatchEvent(new CustomEvent(INSPIRATION_CHANGED_EVENT, { detail: { root: mocks.root } }));
+      await settle();
+      expect(cardTitles()).toEqual(["A", "B", "C", "D", "E"]);
+      layout();
+      await drag(cards()[0], [[160, 150]]);
+      expect(stored().map((item) => item.id)).toEqual(["b", "c", "d", "e", "a"]);
     });
 
     it("puts the card back when Escape is pressed", async () => {
@@ -506,7 +533,13 @@ describe("InspirationPage", () => {
     const { open } = await import("@tauri-apps/plugin-shell");
     mocks.preview.mockImplementation(async (_root, url) =>
       url.includes("bilibili")
-        ? { title: "位置编码讲解", image: { path: ".workbench/灵感库附件/链接预览/a.png", width: 1146, height: 717 } }
+        ? {
+            status: "ready",
+            preview: {
+              title: "位置编码讲解",
+              image: { path: ".workbench/灵感库附件/链接预览/a.png", width: 1146, height: 717 },
+            },
+          }
         : undefined,
     );
     mocks.disk.set(
@@ -530,6 +563,63 @@ describe("InspirationPage", () => {
     expect(open).toHaveBeenCalledWith("https://www.bilibili.com/video/BV1g31hzKE31?t=90");
     // 卡片有自己的图就不放封面
     expect(withImage.querySelector("button[title='位置编码讲解']")).toBeNull();
+  });
+
+  it("says on the card why a link has no preview, and fetches it again when asked", async () => {
+    const zhihu = "https://www.zhihu.com/question/1";
+    mocks.preview.mockImplementation(async (_root, url, _deps, options) =>
+      url === zhihu && !options?.retry
+        ? { status: "failed", failure: { code: "status", status: 403 } }
+        : { status: "loading" },
+    );
+    mocks.disk.set(
+      file,
+      serializeInspirations([card({ id: "a", text: "知乎上看到的", source: { kind: "web", ref: zhihu, title: "" } })]),
+    );
+    await render();
+
+    const [linkCard] = cards();
+    expect(linkCard.textContent).toContain("inspiration.previewFailed");
+    expect(linkCard.textContent).toContain("zhihu.com/question/1");
+    const retry = [...linkCard.querySelectorAll("button")].find(
+      (button) => button.textContent === "inspiration.previewRetry",
+    )!;
+    await act(async () => retry.click());
+    expect(mocks.preview).toHaveBeenLastCalledWith("/research/课题", zhihu, undefined, { retry: true });
+    // 点重试不算点卡片：不打开详情
+    expect(linkCard.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("gives every card the same size whatever it holds", async () => {
+    mocks.disk.set(
+      file,
+      serializeInspirations([
+        card({ id: "a", text: "只有一行" }),
+        card({ id: "b", text: `很长的\n${"正文".repeat(200)}`, tags: ["一", "二", "三"] }),
+        card({ id: "c", text: "带图的", images: [{ path: "x.png", width: 10, height: 10, alt: "" }] }),
+      ]),
+    );
+    await render();
+    const heights = cards().map((element) => /\bh-\[\d+px\]/.exec(element.className)?.[0]);
+    expect(heights).toHaveLength(3);
+    expect(new Set(heights)).toEqual(new Set(["h-[248px]"]));
+  });
+
+  it("puts the library beside the latest board, side by side or one above the other", async () => {
+    await render();
+    const right = byLabel<HTMLButtonElement>("inspiration.splitRight");
+    const bottom = byLabel<HTMLButtonElement>("inspiration.splitBottom");
+    // 没开白板：点不了，鼠标停上去说要先开白板
+    expect(right.disabled && bottom.disabled).toBe(true);
+    expect(right.title).toBe("inspiration.splitNeedsBoard");
+
+    mocks.split = { board: true, edge: "bottom" };
+    await render();
+    expect(right.disabled).toBe(false);
+    expect(right.getAttribute("aria-pressed")).toBe("false");
+    expect(bottom.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => right.click());
+    expect(mocks.placeBesideBoard).toHaveBeenCalledWith("right");
   });
 
   it("opens a PDF or note source only when the file really is one, never hands other files to the system", async () => {

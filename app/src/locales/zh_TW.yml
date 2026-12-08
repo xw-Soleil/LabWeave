@@ -4276,6 +4276,24 @@ research:
     untitled: （沒寫字）
     dropHint: 鬆開放到白板
     linkCount: "{{n}} 個鏈接"
+    splitRight: 放到白板右邊（左右分屏）
+    splitBottom: 放到白板下面（上下分屏）
+    splitNeedsBoard: 先打開一個白板，才能和它分屏
+    previewLoading: 正在取預覽…
+    previewRetry: 重試
+    previewFailed: "取不到預覽：{{reason}}"
+    coverFailed: "沒有封面：{{reason}}"
+    previewReasons:
+      blocked: 不是公網地址，不去連
+      status: "網站拒絕了（HTTP {{status}}）"
+      redirects: 網站來回跳轉太多次
+      timeout: 網站太久沒回應
+      network: 連不上網站
+      login: 網站要登錄才給看
+      empty: 頁面裡沒有標題和封面
+      noCover: 網頁沒有給封面圖
+      tooLarge: 封面圖太大
+      encoding: 網站發來的內容讀不了
     placedOn: "已上白板 · {{board}}"
     revealPlaced: 打開白板，找到這張卡
     nodeGone: "「{{board}}」上已經找不到這張卡了"

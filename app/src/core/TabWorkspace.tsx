@@ -262,7 +262,8 @@ export namespace TabWorkspace {
     return true;
   }
 
-  export function moveTab(id: string, target: TabDropTarget) {
+  /** sizes：拆成两栏时两边各占多少（百分比），不给就用默认的 */
+  export function moveTab(id: string, target: TabDropTarget, sizes?: [number, number]) {
     const tab = get(id);
     if (!tab?.canDock) return false;
     const originalRoot = store.get(tabGroupRootAtom);
@@ -284,7 +285,7 @@ export namespace TabWorkspace {
         return false;
       }
       const group = createTabGroup([id]);
-      root = splitTabGroup(root, target.groupId, group, target.edge);
+      root = splitTabGroup(root, target.groupId, group, target.edge, undefined, sizes);
       store.set(activeGroupIdAtom, group.id);
     } else {
       root = insertTabIntoGroup(root, target.groupId, id, adjustedIndex);
