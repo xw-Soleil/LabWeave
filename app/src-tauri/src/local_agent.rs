@@ -994,10 +994,24 @@ mod tests {
         fn executable(&self, relative: &str, contents: &str) -> PathBuf {
             let path = self.0.join(relative);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
+            #[cfg(not(unix))]
             fs::write(&path, contents).unwrap();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
+                // 测试在多个线程里并行跑：本进程写这个文件的那一刻，别的测试刚 fork 出来、还没 exec 的子进程
+                // 会带着一份写入句柄，接着运行这个脚本，Linux 就报「文件正忙」(ETXTBSY)。
+                // 所以最终的文件交给 cp 进程去写，本进程从不为它打开写入句柄，cp 退出后也就没人开着了
+                let mut source = path.clone().into_os_string();
+                source.push(".source");
+                fs::write(&source, contents).unwrap();
+                assert!(Command::new("/bin/cp")
+                    .arg(&source)
+                    .arg(&path)
+                    .status()
+                    .unwrap()
+                    .success());
+                fs::remove_file(&source).unwrap();
                 fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
             }
             path
@@ -1219,11 +1233,10 @@ mod tests {
             manager.cached_login_shell_path(&shell, &dir.0),
             OsString::from("/first/bin")
         );
-        fs::write(
-            &shell,
+        dir.executable(
+            "shell",
             "#!/bin/sh\nprintf '__RWB_PATH_BEGIN__/changed/bin__RWB_PATH_END__'\n",
-        )
-        .unwrap();
+        );
         assert_eq!(
             manager.clone().cached_login_shell_path(&shell, &dir.0),
             OsString::from("/first/bin")

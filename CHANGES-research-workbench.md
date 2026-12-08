@@ -1927,3 +1927,9 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 原来 Mac 安装窗口的背景写着「PROJECT GRAPH」「让想法，自由连接。」「Drag Project Graph into Applications」；Windows 安装程序左侧大图和右上角小图是原团队的 LiRenTech 标志。
 - 现在：Mac 背景排版不变，配色换成 LabWeave 图标的米色和橙红色，文字改成「LABWEAVE」「面向科研的白板工作台」「Drag LabWeave into Applications」（`app/src-tauri/dmg/background.svg`、`background.png`；只做预览用的 `preview-overlay.svg` 和 `README.md` 跟着改）。Windows 两张图改成 LabWeave 图标加名字（`app/src-tauri/nsis/left.bmp`、`project-graph-install.bmp`），新增它们的源文件 `left.svg`、`header.svg`，开头注释写了生成命令。
 - 这几张图在 git 历史里一并换掉了，0.1.0 到 0.3.2 重新打的安装包用的都是新图。
+
+### 157. 重新打开 PDF 回到上次那页更可靠；两条时过时不过的测试（2026-12-08）
+
+- PDF：重新打开时阅读器等版面排稳就滚回上次那页（第 134 条）。但阅读区有了尺寸约 150 毫秒后，EmbedPDF 的缩放部件还会按宽度再算一次缩放，并按它记着的滚动位置重新摆放页面；浏览器若还没报上「滚回那一页」那次滚动（排版慢时会这样），页面就被拉回开头，「读到第 1 页」还被记到本机。现在滚到那一页以后，到用户点、滚轮、按键或自己翻到别的页为止，缩放重算把页面拉走了就再滚回去，被拉到的那页不记。从白板摘录卡片跳过去也一样。代码在 `app/src/core/research/PdfView.tsx`（`landed`）。
+- 测试 `PdfView.test.tsx`「returns to the last read page…」改成显式等那次迟到的重算算完再检查：原来本机跑得快，重算来之前测试就结束了，GitHub 的机器慢才撞上，所以时过时不过。现在机器快慢都走同一条路，拿改之前的代码跑每次都失败。
+- 测试 `local_agent.rs` 里写假脚本的 `TestDirectory::executable` 改成让 `cp` 进程写最终文件：测试多线程并行跑时，别的测试刚 fork、还没 exec 的子进程会带走本进程写文件时的句柄，紧接着运行脚本，Linux 报「文件正忙」(ETXTBSY)。程序代码没改。
