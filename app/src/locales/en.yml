@@ -3758,7 +3758,7 @@ research:
       starting: "Starting {{name}}"
       notFound: "{{name}} was not found. Install it in Settings and you can use it here."
       needsLogin: "{{name}} is not signed in, or its API settings did not take effect. With an official account, sign in once in a terminal and send again; with a third-party API, check its own settings file (~/.claude/settings.json for Claude Code, ~/.codex/config.toml for Codex)."
-      noWhiteboardTools: "This build cannot let {{name}} read or edit the board directly yet; it only answers from the text version of the board."
+      noWhiteboardTools: "{{name}} cannot read or edit this board right now and only answers from its text version. Save the board first if it is still a draft; if it is saved, this program does not support the board tools."
       resumeFailed: The previous conversation was not restored
       openedFallback: "A new conversation was opened in {{name}}. The old messages remain in this panel, but the app has not restored the original session."
       resumeReasons:

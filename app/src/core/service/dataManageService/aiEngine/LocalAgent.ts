@@ -310,6 +310,8 @@ export type LocalAgentSession = { sessionId: string; loaded: boolean; recovery?:
 export class LocalAgentConnection {
   private connection!: ClientConnection;
   private supportsLoad = false;
+  /** 能连程序在本机开的 HTTP 地址拿白板工具（codex-acp、claude-agent-acp 都能） */
+  supportsHttpMcp = false;
   private sessionId?: string;
   private loading = false;
   private cancelling = false;
@@ -395,6 +397,7 @@ export class LocalAgentConnection {
       });
       if (response.protocolVersion !== PROTOCOL_VERSION) throw new LocalAgentError("protocol");
       instance.supportsLoad = response.agentCapabilities?.loadSession === true;
+      instance.supportsHttpMcp = response.agentCapabilities?.mcpCapabilities?.http === true;
       return instance;
     } catch (error) {
       if (instance.disposed) throw error;

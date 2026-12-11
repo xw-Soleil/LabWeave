@@ -3973,7 +3973,7 @@ research:
       starting: 正在启动 {{name}}
       notFound: 没找到 {{name}}。在设置里装好以后就能在这里用。
       needsLogin: "{{name}} 还没登录，或者接口设置没生效。用官方账号的，在终端里登录一次再发消息；用第三方接口的，检查它自己的设置文件（Claude Code 是 ~/.claude/settings.json，Codex 是 ~/.codex/config.toml）。"
-      noWhiteboardTools: 这个版本还不能让 {{name}} 直接读改白板，它只能根据白板的文字版回答。
+      noWhiteboardTools: "{{name}} 现在读改不了白板，只能根据白板的文字版回答。白板还没保存时先保存一次；已经保存过的，说明这个程序不支持连接白板工具。"
       resumeFailed: 没接上上次的对话
       openedFallback: "已在 {{name}} 中新开对话。面板里的旧记录仍然保留，但不代表程序已恢复原会话。"
       resumeReasons:

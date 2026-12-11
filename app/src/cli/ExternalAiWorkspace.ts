@@ -1,11 +1,10 @@
-// 外部 AI（MCP）用到的：读程序的设置、权限开关、列出和定位研究文件夹里的工作区。
-// 只用 Node 自带模块，不依赖程序界面。
+// 外部 AI（MCP）用到的：读程序的设置、列出和定位研究文件夹里的工作区。
+// 只用 Node 自带模块，不依赖程序界面。权限开关在 WhiteboardMcp.ts，程序里也要用。
 
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { isHiddenResearchName, SIDECAR_MD_SUFFIX, WORKBENCH_DIR } from "../core/research/ResearchShell";
-import type { BuiltInToolDefinition } from "../core/service/dataManageService/aiEngine/BuiltInToolRegistry";
 import { resolveProjectGraphAppDataDirectories } from "./ProjectGraphAppDataPath";
 
 /** 程序的 settings.json；还没有时当作空设置 */
@@ -24,43 +23,6 @@ export function readAppSettings(): Record<string, unknown> {
 export function researchFolderOf(settings: Record<string, unknown>): string | null {
   const folder = settings.researchFolderPath;
   return typeof folder === "string" && folder !== "" ? folder : null;
-}
-
-export type ExternalAiPermissions = {
-  allowEdits: boolean;
-  allowDelete: boolean;
-  allowNetwork: boolean;
-};
-
-/** 设置里没写过的开关按默认值：都允许 */
-export function readExternalAiPermissions(settings: Record<string, unknown>): ExternalAiPermissions {
-  return {
-    allowEdits: settings.mcpAllowEdits !== false,
-    allowDelete: settings.mcpAllowDelete !== false,
-    allowNetwork: settings.mcpAllowNetwork !== false,
-  };
-}
-
-export function describeToolEffects(definition: BuiltInToolDefinition) {
-  const deletes = definition.capabilities.includes("delete");
-  return {
-    modifies: deletes || definition.persistence === "project" || definition.persistence === "project-and-references",
-    deletes,
-    // 联网搜图、调用户配置的 AI 接口识图：会联网，可能花钱
-    network: definition.capabilities.includes("network") || definition.capabilities.includes("model"),
-  };
-}
-
-export function isToolAllowedForExternalAi(
-  definition: BuiltInToolDefinition,
-  permissions: ExternalAiPermissions,
-): boolean {
-  const effects = describeToolEffects(definition);
-  return (
-    (!effects.modifies || permissions.allowEdits) &&
-    (!effects.deletes || permissions.allowDelete) &&
-    (!effects.network || permissions.allowNetwork)
-  );
 }
 
 export type WorkspaceFile = { relPath: string; absPath: string; mtimeMs: number };

@@ -20,7 +20,7 @@ type RuntimeInvocation =
     }
   | { kind: "cancel"; requestId: string };
 
-type RuntimeResponse =
+export type RuntimeResponse =
   | { ok: true; value: unknown }
   | {
       ok: false;
@@ -149,6 +149,17 @@ export class OpenProjectRuntimeHost {
 const runtimeHosts = new Map<string, OpenProjectRuntimeHost>();
 const bridgeInvocationControllers = new Map<string, AbortController>();
 let bridgeListenerPromise: Promise<void> | undefined;
+
+/** AI 面板里的本机 AI 程序调白板工具：和命令行转过来的一样排队执行，改动能撤销 */
+export function invokeOpenProject(
+  canonicalPath: string,
+  toolName: string,
+  input: unknown,
+  abortSignal?: AbortSignal,
+): Promise<RuntimeResponse> {
+  const host = runtimeHosts.get(canonicalPath);
+  return host ? host.invoke(toolName, input, abortSignal) : Promise.resolve(unavailableResponse());
+}
 
 export function ensureOpenProjectRuntimeBridgeListener(): Promise<void> {
   bridgeListenerPromise ??= listen<RuntimeInvocation>("project-runtime-invocation", async ({ payload }) => {

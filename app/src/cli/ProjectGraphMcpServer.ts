@@ -15,15 +15,21 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { REPORT_GUIDE_HINT } from "../core/research/ReportGuide";
-import { getBuiltInToolCliEntries } from "../core/service/dataManageService/aiEngine/BuiltInToolCliAdapter";
 import { getBuiltInToolDefinition } from "../core/service/dataManageService/aiEngine/BuiltInToolRegistry";
 import {
-  describeToolEffects,
+  allowedWhiteboardToolEntries,
+  describeInvalidToolInput,
   isToolAllowedForExternalAi,
+  mcpErrorResult as errorResult,
+  mcpInvocationResult,
+  mcpTextResult as textResult,
+  readExternalAiPermissions,
+  toMcpTool,
+} from "../core/service/dataManageService/aiEngine/WhiteboardMcp";
+import {
   listWorkspaceFiles,
   probeWorkspaceOpen,
   readAppSettings,
-  readExternalAiPermissions,
   researchFolderOf,
   resolveWorkspace,
   sidecarMarkdownPath,
@@ -59,23 +65,6 @@ const LIST_WORKSPACES_TOOL: Tool = {
   annotations: { readOnlyHint: true, openWorldHint: false },
 };
 
-/** 常见错误给 AI 一句能照着做的提示 */
-const ERROR_HINTS: Record<string, string> = {
-  PROJECT_MUST_BE_OPEN:
-    "这个工具要用到程序里的选中或视野，只能用于开在程序里的工作区。可以改用不依赖选中、视野的工具（例如 create_text_node_at），或请用户先在科研工作台里打开这个工作区。",
-  PROJECT_BUSY: "这个工作区正被另一个操作占用，稍后再试。",
-  PROJECT_UPGRADE_REQUIRED: "这个工作区是旧版格式，请用户先在科研工作台里打开并保存一次。",
-  PROJECT_VERSION_UNSUPPORTED: "这个工作区是更新版本的程序存的，当前版本读不了。",
-  RUNTIME_HOST_UNAVAILABLE: "工作区开在程序里，但连不上程序。程序可能刚关掉或卡住了，稍后再试。",
-  RUNTIME_HOST_UNAUTHORIZED:
-    "连程序时口令不对。多半是 MCP 用的程序数据目录（--app-home）和正在运行的程序不一样，请用户按设置里给的命令重新配置。",
-  PROJECT_NOT_FOUND: "工作区文件不见了，用 list_workspaces 重新看一下。",
-  PROJECT_LOAD_FAILED: "工作区文件读不了，可能已损坏或正在被写入。",
-  PROJECT_SAVE_FAILED: "改动没能写回工作区文件。",
-  TOOL_EXECUTION_FAILED: "工具执行出错。检查引用是否还有效（可以重新 get_all_nodes），再试一次。",
-  OWNERSHIP_HELPER_UNAVAILABLE: "找不到 project-graph-ownership-helper，开发版要先编译一次 Rust 部分。",
-};
-
 type Invoke = (options: PathRoutedInvocationOptions) => ReturnType<ProjectGraphCliRuntime["runPathRoutedInvocation"]>;
 
 export type ExternalAiMcpDependencies = {
@@ -85,48 +74,6 @@ export type ExternalAiMcpDependencies = {
   invoke: Invoke;
   isWorkspaceOpen: (absPath: string) => Promise<boolean | null>;
 };
-
-function textResult(value: unknown, isError = false): CallToolResult {
-  return { content: [{ type: "text", text: JSON.stringify(value ?? null) }], ...(isError ? { isError: true } : {}) };
-}
-
-function errorResult(code: string, message: string): CallToolResult {
-  const hint = ERROR_HINTS[code];
-  return textResult({ code, message, ...(hint ? { hint } : {}) }, true);
-}
-
-function toMcpTool(entry: ReturnType<typeof getBuiltInToolCliEntries>[number]): Tool {
-  const schema = { ...entry.inputSchema } as {
-    $schema?: string;
-    properties?: Record<string, object>;
-    required?: string[];
-  };
-  // 有的 MCP 客户端不认 2020-12 的 $schema 声明，去掉不影响内容
-  delete schema.$schema;
-  const effects = describeToolEffects(getBuiltInToolDefinition(entry.name)!);
-  return {
-    name: entry.name,
-    description: entry.description,
-    inputSchema: {
-      ...schema,
-      type: "object",
-      properties: { workspace: WORKSPACE_PROPERTY, ...schema.properties },
-      required: ["workspace", ...(schema.required ?? [])],
-    },
-    annotations: {
-      readOnlyHint: !effects.modifies,
-      destructiveHint: effects.deletes,
-      openWorldHint: effects.network,
-    },
-  };
-}
-
-function allowedEntries(settings: Record<string, unknown>) {
-  const permissions = readExternalAiPermissions(settings);
-  return getBuiltInToolCliEntries().filter((entry) =>
-    isToolAllowedForExternalAi(getBuiltInToolDefinition(entry.name)!, permissions),
-  );
-}
 
 const RESOURCE_PREFIX = "workbench:///";
 
@@ -159,7 +106,12 @@ export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Serv
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [LIST_WORKSPACES_TOOL, ...allowedEntries(deps.readSettings()).map(toMcpTool)],
+    tools: [
+      LIST_WORKSPACES_TOOL,
+      ...allowedWhiteboardToolEntries(readExternalAiPermissions(deps.readSettings())).map((entry) =>
+        toMcpTool(entry, { workspace: WORKSPACE_PROPERTY }),
+      ),
+    ],
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
@@ -182,11 +134,8 @@ export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Serv
     const { workspace, ...input } = args;
     const resolved = resolveWorkspace(root, workspace);
     if (!resolved.ok) return errorResult("WORKSPACE_NOT_FOUND", resolved.message);
-    const parsed = definition.inputSchema.safeParse(input);
-    if (!parsed.success) {
-      const problems = parsed.error.issues.map((issue) => `${issue.path.join(".") || "(参数)"}：${issue.message}`);
-      return errorResult("TOOL_INPUT_INVALID", `参数不对：${problems.join("；")}`);
-    }
+    const invalid = describeInvalidToolInput(definition, input);
+    if (invalid) return errorResult("TOOL_INPUT_INVALID", invalid);
 
     const result = await deps.invoke({
       toolName: name,
@@ -197,9 +146,7 @@ export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Serv
       output: "capture",
     });
     if ("forwarded" in result) return errorResult("TOOL_EXECUTION_FAILED", "工具结果没有返回");
-    if (!result.ok) return errorResult(result.error.code, result.error.message);
-    const value = result.value as { success?: unknown } | null | undefined;
-    return textResult(value, !!value && typeof value === "object" && value.success === false);
+    return mcpInvocationResult(result);
   });
 
   server.setRequestHandler(ListResourcesRequestSchema, async () => {

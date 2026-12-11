@@ -6,6 +6,7 @@ mod cmd;
 #[cfg(target_os = "windows")]
 mod custom_drag_drop;
 mod local_agent;
+mod local_agent_mcp;
 #[cfg(target_os = "macos")]
 mod macos_resize_cursor;
 mod project_ownership;
@@ -141,6 +142,9 @@ pub fn run() {
             app.manage(project_runtime_bridge::ProjectRuntimeBridgeManager::start(
                 app.handle().clone(),
             )?);
+            app.manage(local_agent_mcp::LocalAgentMcpServer::start(
+                app.handle().clone(),
+            )?);
             #[cfg(debug_assertions)]
             {
                 app.handle().plugin(tauri_plugin_devtools::init())?;
@@ -193,6 +197,8 @@ pub fn run() {
             cmd::pdf_annotations::move_pdf_annotations,
             cmd::research::external_ai_mcp_launch,
             cmd::research::read_clipboard_file_paths,
+            local_agent_mcp::local_agent_mcp_endpoint,
+            local_agent_mcp::respond_local_agent_mcp,
             local_agent::local_agent_catalog,
             local_agent::local_agent_start,
             local_agent::local_agent_write,

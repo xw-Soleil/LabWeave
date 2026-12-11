@@ -215,7 +215,7 @@ fn read_request(
 }
 
 /// 逐字节比较，耗时不随第一个不同字节的位置变化
-fn tokens_match(presented: &str, expected: &str) -> bool {
+pub(crate) fn tokens_match(presented: &str, expected: &str) -> bool {
     presented.len() == expected.len()
         && presented
             .bytes()
@@ -224,7 +224,7 @@ fn tokens_match(presented: &str, expected: &str) -> bool {
             == 0
 }
 
-fn generate_bridge_token() -> std::io::Result<String> {
+pub(crate) fn generate_bridge_token() -> std::io::Result<String> {
     let mut bytes = [0u8; BRIDGE_TOKEN_BYTES];
     getrandom::fill(&mut bytes).map_err(|error| std::io::Error::other(error.to_string()))?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())

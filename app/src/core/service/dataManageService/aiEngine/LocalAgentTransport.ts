@@ -8,6 +8,7 @@ import type { ChatTransport, UIMessage, UIMessageChunk } from "ai";
 import { AIChatSessionStore, getAIChatProjectKey, getStoredLocalAgentSession } from "./AIChatSessionStore";
 import { RESEARCH_ASSISTANT_GUIDE, type AIMessageMetadata } from "./AIEngine";
 import type { AIObjectReferenceRegistry } from "./AIObjectReferenceRegistry";
+import { openLocalAgentWhiteboardTools, type LocalAgentWhiteboardTools } from "./LocalAgentMcpHost";
 import { buildResearchContext } from "./ResearchContext";
 import {
   buildLocalAgentMcpServers,
@@ -133,6 +134,7 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
   private turn: Promise<void> = Promise.resolve();
   private disposal?: Promise<void>;
   private update?: (update: SessionUpdate) => void;
+  private whiteboardTools?: LocalAgentWhiteboardTools;
 
   constructor(private readonly options: LocalAgentTransportOptions) {}
 
@@ -307,9 +309,6 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
     }
     this.setStatus({ kind: "starting" });
     this.setControls({ modes: [], currentMode: null, models: [], currentModel: null, commands: [] });
-    const launch = await invoke<ExternalAiMcpLaunch>("external_ai_mcp_launch");
-    const mcpServers = buildLocalAgentMcpServers(launch);
-    this.lifetime.signal.throwIfAborted();
     if (!this.connection) {
       const catalog = await getLocalAgentCatalog();
       const agent = catalog.find((agent) => agent.id === this.options.agentId);
@@ -346,6 +345,8 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
         this.lifetime.signal,
       );
     }
+    const mcpServers = await this.whiteboardToolServers(this.connection);
+    this.lifetime.signal.throwIfAborted();
     const projectKey = getAIChatProjectKey(this.options.project);
     const stored = await AIChatSessionStore.loadSession(projectKey, chatId);
     this.lifetime.signal.throwIfAborted();
@@ -374,6 +375,16 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       ...(recovery ? { recovery } : {}),
     });
     return chatSession;
+  }
+
+  // 程序能连 HTTP 就用 LabWeave 自己开的地址（安装包里也有）；不能时只有开发版能退回 Node 命令行
+  private async whiteboardToolServers(connection: LocalAgentConnection): Promise<McpServer[]> {
+    if (!connection.supportsHttpMcp)
+      return buildLocalAgentMcpServers(await invoke<ExternalAiMcpLaunch>("external_ai_mcp_launch"));
+    if (this.whiteboardTools) return this.whiteboardTools.servers;
+    const tools = await openLocalAgentWhiteboardTools(this.options.project);
+    if (tools.servers.length > 0) this.whiteboardTools = tools;
+    return tools.servers;
   }
 
   private reportError(error: unknown): LocalAgentError["reason"] {
@@ -471,6 +482,8 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       this.lifetime.abort();
       await this.turn;
       await this.closeConnection();
+      this.whiteboardTools?.dispose();
+      this.whiteboardTools = undefined;
       this.setPermission(null);
       this.setStatus({ kind: "idle" });
     })();
