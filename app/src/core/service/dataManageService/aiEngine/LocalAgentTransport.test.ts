@@ -18,6 +18,7 @@ import { formatReadingContext } from "@/core/research/ReadingContext";
 import { Settings } from "@/core/service/Settings";
 import { AIChatSessionStore, getAIChatProjectKey } from "./AIChatSessionStore";
 import { buildResearchContext } from "./ResearchContext";
+import { isFolderChatProject } from "@/core/research/FolderChatProject";
 import { AIEngine, RESEARCH_SYSTEM_PROMPT, type AIMessageMetadata } from "./AIEngine";
 import type { AIObjectReferenceRegistry } from "./AIObjectReferenceRegistry";
 import { buildLocalAgentPrompt, formatLocalAgentHistory, LocalAgentTransport } from "./LocalAgentTransport";
@@ -77,6 +78,7 @@ vi.mock("./ResearchContext", () => ({
   DEFAULT_RESEARCH_CONTEXT_CHARS: 60_000,
 }));
 vi.mock("@/core/research/ReadingContext", () => ({ formatReadingContext: vi.fn(() => "") }));
+vi.mock("@/core/research/FolderChatProject", () => ({ isFolderChatProject: vi.fn(() => false) }));
 vi.mock("./AIChatSessionStore", async (original) => {
   const actual = await original<typeof import("./AIChatSessionStore")>();
   return {
@@ -691,6 +693,22 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
         );
         expect(ResearchFolder.toRelative).not.toHaveBeenCalled();
       }
+    }
+  });
+
+  it("没开白板时不挂白板工具，只说对话归研究文件夹", async () => {
+    vi.mocked(isFolderChatProject).mockReturnValue(true);
+    try {
+      const f = await setup(undefined, true);
+      await collect(await f.send());
+      expect(invoke).not.toHaveBeenCalledWith("external_ai_mcp_launch");
+      expect(f.newSession).toHaveBeenCalledWith(
+        expect.objectContaining({ params: expect.objectContaining({ mcpServers: [] }) }),
+      );
+      expect(promptText(f.prompts[0])).toContain("现在没有打开白板");
+      expect(promptText(f.prompts[0])).not.toContain("白板工具现在用不了");
+    } finally {
+      vi.mocked(isFolderChatProject).mockReturnValue(false);
     }
   });
 

@@ -420,6 +420,8 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
 
   // 程序能连 HTTP 就用 LabWeave 自己开的地址（安装包里也有）；不能时只有开发版能退回 Node 命令行
   private async whiteboardToolServers(connection: LocalAgentConnection): Promise<McpServer[]> {
+    // 没开白板（对话归研究文件夹）时不挂白板工具
+    if (isFolderChatProject(this.options.project)) return [];
     if (!connection.supportsHttpMcp)
       return buildLocalAgentMcpServers(await invoke<ExternalAiMcpLaunch>("external_ai_mcp_launch"));
     if (this.whiteboardTools) return this.whiteboardTools.servers;
