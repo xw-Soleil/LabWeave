@@ -4418,6 +4418,33 @@ research:
         title: Local AI apps
         description: Which ones are installed on this computer; install or sign in to the others from a terminal
         button: Manage…
+    aiConnection:
+      preset: Provider
+      presetHint: Pick one to fill in the API format and address, then add your key and model
+      custom: Custom
+      presets:
+        deepseek: DeepSeek
+        qwen: Qwen (Alibaba Cloud Model Studio)
+        kimi: Kimi (Moonshot AI)
+        zhipu: Zhipu GLM
+        doubao: Doubao (Volcano Ark)
+        siliconflow: SiliconFlow
+        openrouter: OpenRouter
+        openai: OpenAI
+        anthropic: Claude (Anthropic)
+        gemini: Gemini (Google)
+        ollama: Ollama (this computer)
+      pickModel: Pick from the provider's model list
+      searchModel: Search models
+      noModels: No such model
+      loadingModels: Loading the model list…
+      modelsUnexpected: The provider didn't return a model list
+      modelsFailedHint: Check the API address and key, or type the model name in the box.
+      check: Test connection
+      checkHint: Sends one short message with the address, key and model above to see if an answer comes back
+      checkButton: Test
+      ok: "Connected; answered in {{ms}} ms"
+      failed: "{{title}}. {{fix}}"
     externalAi:
       intro: AI apps such as Claude Code and Codex can read and edit your boards over MCP. Run the command below once in a terminal; after that, just ask that app to "look at my board".
       live: While a board is open here, the AI's changes appear right away and can be undone with Cmd+Z; a closed board is changed in its file directly. What the AI may do is set by the three switches on the previous page and takes effect immediately.

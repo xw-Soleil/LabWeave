@@ -4633,6 +4633,33 @@ research:
         title: 本機 AI 程序
         description: 這臺電腦上裝了哪些；沒裝的可以在終端裡一鍵安裝、登錄
         button: 管理…
+    aiConnection:
+      preset: 服務商
+      presetHint: 選一個就填好接口格式和地址，再填上密鑰和模型就能用
+      custom: 自定義
+      presets:
+        deepseek: DeepSeek
+        qwen: 通義千問（阿里雲百鍊）
+        kimi: Kimi（月之暗面）
+        zhipu: 智譜 GLM
+        doubao: 豆包（火山方舟）
+        siliconflow: 硅基流動
+        openrouter: OpenRouter
+        openai: OpenAI
+        anthropic: Claude（Anthropic）
+        gemini: Gemini（Google）
+        ollama: Ollama（本機）
+      pickModel: 從服務商的模型列表裡選
+      searchModel: 搜索模型
+      noModels: 沒有找到這個模型
+      loadingModels: 正在獲取模型列表…
+      modelsUnexpected: 服務商返回的不是模型列表
+      modelsFailedHint: 先確認接口地址和密鑰填對了，也可以直接在輸入框裡填模型名。
+      check: 測試連接
+      checkHint: 用現在填的接口、密鑰和模型發一句話，看能不能收到回答
+      checkButton: 測試
+      ok: "連接正常，{{ms}} 毫秒收到回答"
+      failed: "{{title}}。{{fix}}"
     externalAi:
       intro: Claude Code、Codex 這類 AI 軟件可以通過 MCP 讀和改你的白板。在終端裡運行一次下面的命令，以後在那個軟件裡直接讓它「看看我的白板」就行。
       live: 白板開在這裡時，AI 的改動馬上出現在白板上，可以按 Cmd+Z 撤銷；沒開時直接改文件。AI 能做哪些事由上一頁的三個開關決定，改了馬上生效。

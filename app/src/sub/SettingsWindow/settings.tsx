@@ -28,6 +28,7 @@ import { type ComponentType, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import EffectsPage from "./customization/effects";
 import SoundEffectsPage from "./customization/sounds";
+import { AIConnectionCheckRow, AIModelPicker, AIProviderPresetRow } from "./AIConnectionRows";
 import ExternalAiPage from "./ExternalAiPage";
 import LocalAgentsPage from "./LocalAgentsPage";
 import ReadingThemePage from "./ReadingThemePage";
@@ -38,7 +39,10 @@ export type SettingsDialogTab = "settings" | "keybinds" | "menus" | "about";
 /** 主题、画布动画、音效各有自己的整页界面，从「外观」里点进去 */
 export type SettingsSubPageId = "themes" | "effects" | "sounds" | "externalAi" | "localAgents" | "readingTheme";
 
-type SettingsItem = keyof Settings | { subPage: SettingsSubPageId };
+/** 不是单个设置项、要自己画的一行，比如 AI 页的「服务商」「测试连接」 */
+type SettingsWidgetId = "aiProviderPreset" | "aiConnectionCheck";
+
+type SettingsItem = keyof Settings | { subPage: SettingsSubPageId } | { widget: SettingsWidgetId };
 
 export interface SettingsPage {
   id: string;
@@ -97,7 +101,18 @@ export const settingsPages: SettingsPage[] = [
         id: "source",
         items: ["aiBackend", "aiLocalAgent", { subPage: "localAgents" }],
       },
-      { id: "api", items: ["aiApiFormat", "aiApiBaseUrl", "aiApiKey", "aiModel", "aiCustomHeaders"] },
+      {
+        id: "api",
+        items: [
+          { widget: "aiProviderPreset" },
+          "aiApiFormat",
+          "aiApiBaseUrl",
+          "aiApiKey",
+          "aiModel",
+          "aiCustomHeaders",
+          { widget: "aiConnectionCheck" },
+        ],
+      },
       { id: "context", items: ["aiPdfTextPages", "aiContextWindow", "aiShowTokenCount"] },
       {
         id: "external",
@@ -434,18 +449,31 @@ function SettingList({
 }) {
   return (
     <div className="border-border divide-border flex flex-col divide-y rounded-[8px] border">
-      {items.map((item) =>
-        typeof item !== "string" ? (
-          <SubPageRow key={item.subPage} id={item.subPage} onOpen={() => onOpenSubPage(item.subPage)} />
-        ) : shownWhen[item] ? (
-          <DependentField key={item} settingKey={item} depends={shownWhen[item]} />
-        ) : (
-          <SettingField key={item} settingKey={item} />
-        ),
-      )}
+      {items.map((item) => {
+        if (typeof item !== "string") {
+          if ("widget" in item) {
+            const Widget = widgets[item.widget];
+            return <Widget key={item.widget} />;
+          }
+          return <SubPageRow key={item.subPage} id={item.subPage} onOpen={() => onOpenSubPage(item.subPage)} />;
+        }
+        if (shownWhen[item]) return <DependentField key={item} settingKey={item} depends={shownWhen[item]} />;
+        const Extra = fieldExtras[item];
+        return <SettingField key={item} settingKey={item} extra={Extra && <Extra />} />;
+      })}
     </div>
   );
 }
+
+const widgets: Record<SettingsWidgetId, ComponentType> = {
+  aiProviderPreset: AIProviderPresetRow,
+  aiConnectionCheck: AIConnectionCheckRow,
+};
+
+/** 有的设置项在输入框旁边多一个小控件，比如模型名旁边的「从列表选」 */
+const fieldExtras: Partial<Record<keyof Settings, ComponentType>> = {
+  aiModel: AIModelPicker,
+};
 
 function SubPageRow({ id, onOpen }: { id: SettingsSubPageId; onOpen: () => void }) {
   const { t } = useTranslation("research");

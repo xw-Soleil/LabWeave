@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
+import { AI_PROVIDER_PRESETS } from "@/core/service/dataManageService/aiEngine/AIProviderPresets";
 import { settingKeysOf, settingsPages } from "./settings";
 
 vi.mock("@/components/ui/field", () => ({
@@ -12,6 +13,11 @@ vi.mock("@/core/service/Settings", () => ({ Settings: {}, settingsSchema: { shap
 vi.mock("./themes", () => ({ default: () => null }));
 vi.mock("./customization/effects", () => ({ default: () => null }));
 vi.mock("./customization/sounds", () => ({ default: () => null }));
+vi.mock("./AIConnectionRows", () => ({
+  AIConnectionCheckRow: () => null,
+  AIModelPicker: () => null,
+  AIProviderPresetRow: () => null,
+}));
 
 const shownKeys = settingsPages.flatMap(settingKeysOf);
 
@@ -76,13 +82,18 @@ describe("settings pages", () => {
       }
     }
     const subPages = settingsPages.flatMap((page) =>
-      page.sections.flatMap((section) => section.items.filter((item) => typeof item !== "string")),
+      page.sections.flatMap((section) =>
+        section.items.flatMap((item) => (typeof item !== "string" && "subPage" in item ? [item.subPage] : [])),
+      ),
     );
     expect(subPages.length).toBeGreaterThan(0);
-    for (const { subPage } of subPages) {
+    for (const subPage of subPages) {
       for (const field of ["title", "description", "button"]) {
         expect(texts.subPages[subPage]?.[field], `${name}: subPages.${subPage}.${field}`).toBeTypeOf("string");
       }
+    }
+    for (const preset of AI_PROVIDER_PRESETS) {
+      expect(texts.aiConnection.presets[preset.id], `${name}: aiConnection.presets.${preset.id}`).toBeTypeOf("string");
     }
   });
 });
