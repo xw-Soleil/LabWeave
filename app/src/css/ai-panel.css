@@ -1,0 +1,1115 @@
+/* AI 面板的外观：照 Zotero Agent 的路子，一套颜色、字号、间距、圆角贯彻到每个部件。
+ * 颜色全从主题变量推出来，换主题、深浅色自动跟着变；强调色用主题的主色（LabWeave 的蓝）。
+ * 字号只有 11 / 12 / 13 / 14 / 16 / 20 六档，间距只有 4 / 8 / 12 / 16 / 24 五档。
+ * 动画只动透明度和位移，系统开了「减少动态效果」就停。不用 :has()，长对话里样式重算会慢。 */
+
+.ai-panel {
+  --ai-paper: var(--background);
+  --ai-raised: var(--background);
+  --ai-sunk: color-mix(in srgb, var(--foreground) 4%, var(--background));
+  --ai-ink: var(--foreground);
+  --ai-muted: var(--muted-foreground);
+  --ai-faint: color-mix(in srgb, var(--muted-foreground) 72%, var(--background));
+  --ai-rule: var(--border);
+  --ai-rule-strong: color-mix(in srgb, var(--foreground) 17%, var(--background));
+  --ai-accent: var(--primary);
+  --ai-on-accent: var(--primary-foreground);
+  --ai-danger: var(--destructive);
+  --ai-warn: #b35c00;
+  --ai-ok: #2f9e44;
+  --ai-tint-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --ai-tint-on: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --ai-tint-box: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  --ai-shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 14px rgb(0 0 0 / 0.06);
+  --ai-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ai-fs-1: 11px;
+  --ai-fs-2: 12px;
+  --ai-fs-3: 13px;
+  --ai-fs-4: 14px;
+  --ai-fs-5: 16px;
+  --ai-fs-6: 20px;
+  --ai-s1: 4px;
+  --ai-s2: 8px;
+  --ai-s3: 12px;
+  --ai-s4: 16px;
+  --ai-s5: 24px;
+  --ai-r0: 4px;
+  --ai-r1: 6px;
+  --ai-r2: 10px;
+  --ai-r3: 16px;
+  --ai-pill: 999px;
+  --ai-ease: 120ms ease;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  background: var(--ai-paper);
+  color: var(--ai-ink);
+  font-size: var(--ai-fs-3);
+  line-height: 1.5;
+  container-type: inline-size;
+}
+/* 浮起的面（输入框、卡片）在浅色里比底色白一点，在深色里亮一点 */
+@supports (color: light-dark(white, black)) {
+  .ai-panel {
+    --ai-raised: light-dark(
+      color-mix(in srgb, var(--background) 35%, white),
+      color-mix(in srgb, var(--foreground) 5%, var(--background))
+    );
+    --ai-warn: light-dark(#b35c00, #ffb454);
+    --ai-ok: light-dark(#2f9e44, #51cf66);
+    --ai-shadow:
+      light-dark(0 1px 2px rgb(0 0 0 / 0.05), 0 1px 2px rgb(0 0 0 / 0.4)),
+      light-dark(0 4px 14px rgb(0 0 0 / 0.06), 0 4px 14px rgb(0 0 0 / 0.3));
+  }
+}
+.ai-panel svg {
+  flex: none;
+}
+
+/* ---------- 通用小部件 ---------- */
+.ai-iconbtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ai-r1);
+  background: transparent;
+  color: var(--ai-muted);
+  cursor: pointer;
+  transition:
+    color var(--ai-ease),
+    background var(--ai-ease);
+}
+.ai-iconbtn svg {
+  width: 16px;
+  height: 16px;
+}
+.ai-iconbtn:hover:not(:disabled) {
+  background: var(--ai-tint-hover);
+  color: var(--ai-ink);
+}
+.ai-iconbtn:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.ai-iconbtn--sm {
+  width: 24px;
+  height: 24px;
+}
+.ai-iconbtn--sm svg {
+  width: 14px;
+  height: 14px;
+}
+.ai-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 var(--ai-s3);
+  border: 1px solid var(--ai-rule-strong);
+  border-radius: var(--ai-pill);
+  background: transparent;
+  color: var(--ai-ink);
+  font-size: var(--ai-fs-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--ai-ease),
+    border-color var(--ai-ease);
+}
+.ai-btn svg {
+  width: 14px;
+  height: 14px;
+}
+.ai-btn:hover:not(:disabled) {
+  border-color: var(--ai-muted);
+  background: var(--ai-tint-hover);
+}
+.ai-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.ai-btn--solid {
+  border-color: var(--ai-accent);
+  background: var(--ai-accent);
+  color: var(--ai-on-accent);
+}
+.ai-btn--solid:hover:not(:disabled) {
+  border-color: var(--ai-accent);
+  background: color-mix(in srgb, var(--ai-accent) 88%, black);
+}
+.ai-panel :focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ai-accent) 60%, transparent);
+  outline-offset: 2px;
+}
+.ai-eyebrow {
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-1);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+/* ---------- 标题栏 ---------- */
+.ai-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ai-s1);
+  height: 44px;
+  padding: 0 var(--ai-s2) 0 var(--ai-s3);
+  border-bottom: 1px solid var(--ai-rule);
+}
+.ai-head__where {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--ai-fs-3);
+}
+.ai-head__where svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ai-faint);
+}
+.ai-head__owner {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--ai-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-head__sep {
+  flex: none;
+  color: var(--ai-faint);
+}
+.ai-head__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 用哪个 AI：一个小胶囊，圆点说明能不能用 */
+.ai-source {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 40%;
+  height: 26px;
+  margin-right: var(--ai-s1);
+  padding: 0 var(--ai-s2) 0 10px;
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-pill);
+  background: var(--ai-raised);
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-2);
+  cursor: pointer;
+  transition:
+    color var(--ai-ease),
+    border-color var(--ai-ease);
+}
+.ai-source:hover:not(:disabled),
+.ai-source[data-state="open"] {
+  border-color: var(--ai-rule-strong);
+  color: var(--ai-ink);
+}
+.ai-source:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.ai-source svg {
+  width: 12px;
+  height: 12px;
+}
+.ai-source__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-source__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ai-faint);
+}
+.ai-source__dot[data-state="ok"] {
+  background: var(--ai-ok);
+}
+.ai-source__dot[data-state="warn"] {
+  background: var(--ai-warn);
+}
+
+/* ---------- 对话区 ---------- */
+.ai-feedwrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.ai-feed {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ai-feed__inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-s5);
+  min-height: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: var(--ai-s4) var(--ai-s4) var(--ai-s5);
+}
+.ai-feed__inner--empty {
+  justify-content: center;
+}
+.ai-msg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-s3);
+  min-width: 0;
+  animation: ai-rise 140ms ease;
+  cursor: text;
+  user-select: text;
+}
+/* 全局样式给每个元素都设了不可选中，要连子元素一起放开，回答里的字才能复制 */
+.ai-msg * {
+  user-select: text;
+}
+.ai-msg--user {
+  align-items: flex-end;
+}
+.ai-ubub {
+  max-width: min(88%, 34rem);
+  padding: var(--ai-s2) var(--ai-s3);
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-r3) var(--ai-r3) var(--ai-r0) var(--ai-r3);
+  background: var(--ai-sunk);
+  font-size: var(--ai-fs-4);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-ubub .ai-md {
+  white-space: normal;
+}
+.ai-ubub__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ai-s1);
+  margin-top: -6px;
+  color: var(--ai-faint);
+  font-size: var(--ai-fs-1);
+}
+.ai-ubub__chip svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* 回答下面那排按钮：最后一条一直在，别的鼠标移上去才出现 */
+.ai-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: calc(-1 * var(--ai-s1)) 0 0 -6px;
+  opacity: 0;
+  transition: opacity var(--ai-ease);
+}
+.ai-msg:hover .ai-acts,
+.ai-acts:focus-within,
+.ai-acts--shown {
+  opacity: 1;
+}
+
+/* ---------- 回答正文 ---------- */
+.ai-md {
+  min-width: 0;
+  font-size: var(--ai-fs-4);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.ai-md :is(p, ul, ol, blockquote, pre, table, hr) {
+  margin-top: 0;
+  margin-bottom: var(--ai-s3);
+}
+.ai-md > :last-child,
+.ai-md > :last-child > :last-child {
+  margin-bottom: 0;
+}
+.ai-md :is(h1, h2, h3, h4, h5, h6) {
+  margin: var(--ai-s4) 0 var(--ai-s2);
+  font-size: var(--ai-fs-4);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.ai-md :is(h1, h2) {
+  font-size: var(--ai-fs-5);
+}
+.ai-md :is(h5, h6) {
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-3);
+}
+.ai-md > :is(h1, h2, h3, h4):first-child,
+.ai-md > :first-child > :is(h1, h2, h3, h4):first-child {
+  margin-top: 0;
+}
+.ai-md strong {
+  font-weight: 600;
+}
+.ai-md :is(ul, ol) {
+  padding-left: 1.4em;
+}
+.ai-md ul {
+  list-style: disc;
+}
+.ai-md ol {
+  list-style: decimal;
+}
+.ai-md li {
+  margin: var(--ai-s1) 0;
+  padding-left: 2px;
+}
+.ai-md li::marker {
+  color: var(--ai-faint);
+}
+.ai-md li > :is(ul, ol, p) {
+  margin: var(--ai-s1) 0;
+}
+.ai-md a {
+  color: var(--ai-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--ai-accent) 35%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.ai-md a:hover {
+  text-decoration-color: var(--ai-accent);
+}
+.ai-md :not(pre) > code {
+  padding: 1px var(--ai-s1);
+  border-radius: var(--ai-r0);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  font: 0.88em var(--ai-mono);
+  overflow-wrap: normal;
+}
+.ai-md blockquote {
+  margin-left: 0;
+  padding-left: var(--ai-s3);
+  border-left: 2px solid var(--ai-rule-strong);
+  color: var(--ai-muted);
+  font-style: normal;
+}
+.ai-md hr {
+  border: 0;
+  border-top: 1px solid var(--ai-rule);
+}
+.ai-md img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--ai-r1);
+}
+.ai-md table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--ai-fs-3);
+}
+.ai-md :is(th, td) {
+  padding: 6px var(--ai-s3);
+  border: 0;
+  border-bottom: 1px solid var(--ai-rule);
+  text-align: left;
+  vertical-align: top;
+}
+.ai-md th {
+  background: var(--ai-sunk);
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ai-md tr:last-child td {
+  border-bottom: 0;
+}
+.ai-md pre {
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+/* ---------- 工具调用：收进一个浅底小框 ---------- */
+.ai-steps {
+  overflow: hidden;
+  border-radius: var(--ai-r2);
+  background: var(--ai-tint-box);
+}
+.ai-steps__head,
+.ai-step__row {
+  display: flex;
+  align-items: center;
+  gap: var(--ai-s2);
+  width: 100%;
+  min-height: 34px;
+  padding: 0 var(--ai-s3);
+  border: 0;
+  background: none;
+  color: var(--ai-ink);
+  font-size: var(--ai-fs-3);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ai-ease);
+}
+.ai-steps__head:hover,
+.ai-step__row:hover {
+  background: var(--ai-tint-hover);
+}
+.ai-steps__head > svg,
+.ai-step__row > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ai-muted);
+}
+.ai-steps__sum {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-steps__names {
+  color: var(--ai-muted);
+}
+.ai-steps__bad {
+  color: var(--ai-danger);
+}
+.ai-chev {
+  color: var(--ai-faint);
+  transition: transform 160ms ease;
+}
+[aria-expanded="true"] > .ai-chev {
+  transform: rotate(180deg);
+}
+.ai-steps__list {
+  border-top: 1px solid var(--ai-rule);
+}
+.ai-step__name {
+  flex: none;
+}
+.ai-step__target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ai-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-step__st {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--ai-faint);
+}
+.ai-step__st svg {
+  width: 14px;
+  height: 14px;
+}
+.ai-step__st--failed {
+  color: var(--ai-danger);
+}
+.ai-step__run {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--ai-accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ai-spin 0.9s linear infinite;
+}
+.ai-step__pre {
+  max-height: 220px;
+  margin: 0 var(--ai-s3) var(--ai-s3) 36px;
+  padding: var(--ai-s2) var(--ai-s3);
+  overflow: auto;
+  border-radius: var(--ai-r1);
+  background: var(--ai-raised);
+  color: var(--ai-muted);
+  font: var(--ai-fs-1) / 1.55 var(--ai-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 思考过程：一行小字，点开看全文 */
+.ai-thought__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-2);
+  cursor: pointer;
+}
+.ai-thought__head:hover {
+  color: var(--ai-ink);
+}
+.ai-thought__head svg {
+  width: 12px;
+  height: 12px;
+}
+.ai-thought__body {
+  margin-top: var(--ai-s2);
+  padding-left: var(--ai-s3);
+  border-left: 2px solid var(--ai-rule);
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-2);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- AI 在忙：3×3 小点阵加一句在做什么 ---------- */
+.ai-working {
+  display: flex;
+  align-items: center;
+  gap: var(--ai-s2);
+  min-height: 20px;
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-3);
+}
+.ai-dots {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 3px);
+  gap: 2px;
+}
+.ai-dots i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--ai-accent);
+  animation: ai-dot 1.2s ease-in-out infinite;
+  animation-delay: calc(var(--d) * 110ms);
+}
+
+/* ---------- 提示卡片：左边一道色条，出了什么事、怎么办、按钮 ---------- */
+.ai-notice {
+  display: flex;
+  gap: var(--ai-s3);
+  padding: var(--ai-s3);
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-r2);
+  background: var(--ai-raised);
+  box-shadow: inset 3px 0 0 var(--ai-accent);
+  line-height: 1.5;
+}
+.ai-notice--warn {
+  box-shadow: inset 3px 0 0 var(--ai-warn);
+}
+.ai-notice--error {
+  box-shadow: inset 3px 0 0 var(--ai-danger);
+}
+.ai-notice--compact {
+  padding: var(--ai-s2) var(--ai-s3);
+  font-size: var(--ai-fs-2);
+}
+.ai-notice__icon {
+  color: var(--ai-accent);
+}
+.ai-notice--warn .ai-notice__icon {
+  color: var(--ai-warn);
+}
+.ai-notice--error .ai-notice__icon {
+  color: var(--ai-danger);
+}
+.ai-notice__icon svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.ai-notice--compact .ai-notice__icon svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+.ai-notice__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ai-notice__title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ai-notice__hint {
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-2);
+}
+.ai-notice__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-s2);
+  margin-top: var(--ai-s2);
+}
+.ai-notice__raw {
+  display: -webkit-box;
+  margin-top: var(--ai-s2);
+  overflow: hidden;
+  color: var(--ai-faint);
+  font: var(--ai-fs-1) / 1.5 var(--ai-mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ---------- 空白时 ---------- */
+.ai-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ai-s5);
+  width: 100%;
+  max-width: 24rem;
+  margin: 0 auto;
+}
+.ai-empty__intro {
+  text-align: center;
+}
+.ai-empty__mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin: 0 auto var(--ai-s3);
+  border-radius: var(--ai-r2);
+  background: color-mix(in srgb, var(--ai-accent) 10%, transparent);
+  color: var(--ai-accent);
+}
+.ai-empty__mark svg {
+  width: 20px;
+  height: 20px;
+}
+.ai-empty__title {
+  margin: 0 0 var(--ai-s2);
+  font-size: var(--ai-fs-6);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.ai-empty__lead {
+  margin: 0;
+  color: var(--ai-muted);
+}
+.ai-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ai-s2);
+  width: 100%;
+}
+.ai-start__list {
+  overflow: hidden;
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-r2);
+  background: var(--ai-raised);
+}
+.ai-start__item {
+  display: flex;
+  align-items: center;
+  gap: var(--ai-s2);
+  width: 100%;
+  min-height: 40px;
+  padding: var(--ai-s2) var(--ai-s3);
+  border: 0;
+  border-top: 1px solid var(--ai-rule);
+  background: none;
+  color: var(--ai-ink);
+  font-size: var(--ai-fs-3);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ai-ease);
+}
+.ai-start__item:first-child {
+  border-top: 0;
+}
+.ai-start__item:hover:not(:disabled) {
+  background: var(--ai-tint-hover);
+}
+.ai-start__item:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.ai-start__item > span {
+  flex: 1;
+  min-width: 0;
+}
+.ai-start__item svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ai-faint);
+  opacity: 0;
+  transition: opacity var(--ai-ease);
+}
+.ai-start__item:hover svg {
+  opacity: 1;
+}
+.ai-empty__hint {
+  margin: 0;
+  color: var(--ai-faint);
+  font-size: var(--ai-fs-2);
+  text-align: center;
+}
+
+/* ---------- 输入框 ---------- */
+.ai-dock {
+  flex: none;
+  width: 100%;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 0 var(--ai-s3) var(--ai-s3);
+}
+.ai-composer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px var(--ai-s2) var(--ai-s2) 10px;
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-r3);
+  background: var(--ai-raised);
+  box-shadow: var(--ai-shadow);
+  transition: border-color var(--ai-ease);
+}
+.ai-composer:focus-within {
+  border-color: var(--ai-rule-strong);
+}
+.ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ai-s1);
+}
+.ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 var(--ai-s2);
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-pill);
+  background: var(--ai-paper);
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-2);
+}
+.ai-chip svg {
+  width: 12px;
+  height: 12px;
+}
+.ai-chip__label {
+  min-width: 0;
+  max-width: 13rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-chip--removable {
+  padding-right: 2px;
+}
+.ai-chip__x {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ai-faint);
+  cursor: pointer;
+}
+.ai-chip__x:hover {
+  background: var(--ai-tint-on);
+  color: var(--ai-ink);
+}
+.ai-chip--add {
+  border-style: dashed;
+  background: none;
+  cursor: pointer;
+}
+.ai-chip--add:hover {
+  border-color: var(--ai-rule-strong);
+  color: var(--ai-ink);
+}
+.ai-textarea {
+  min-height: 44px;
+  max-height: 160px;
+  padding: 2px var(--ai-s1);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--ai-fs-4);
+  line-height: 1.5;
+  resize: none;
+}
+.ai-textarea:focus,
+.ai-textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.ai-textarea::placeholder {
+  color: var(--ai-faint);
+}
+.ai-composer__bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.ai-composer__status {
+  flex: none;
+  padding: 0 var(--ai-s1);
+  overflow: hidden;
+  color: var(--ai-faint);
+  font-size: var(--ai-fs-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: var(--ai-s1);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ai-accent);
+  color: var(--ai-on-accent);
+  cursor: pointer;
+  transition:
+    background var(--ai-ease),
+    color var(--ai-ease);
+}
+.ai-send svg {
+  width: 16px;
+  height: 16px;
+}
+.ai-send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ai-accent) 88%, black);
+}
+.ai-send:disabled {
+  background: var(--ai-sunk);
+  color: var(--ai-faint);
+  cursor: default;
+}
+.ai-send--stop,
+.ai-send--stop:hover:not(:disabled) {
+  background: var(--ai-ink);
+  color: var(--ai-paper);
+}
+.ai-send--stop svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* 往上翻时出现的「回到底部」 */
+.ai-jump {
+  position: absolute;
+  bottom: var(--ai-s2);
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ai-s1);
+  height: 28px;
+  padding: 0 var(--ai-s3);
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-pill);
+  background: var(--ai-raised);
+  box-shadow: var(--ai-shadow);
+  color: var(--ai-muted);
+  font-size: var(--ai-fs-2);
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: ai-pop 140ms ease;
+}
+.ai-jump:hover {
+  border-color: var(--ai-rule-strong);
+  color: var(--ai-ink);
+}
+.ai-jump svg {
+  width: 12px;
+  height: 12px;
+}
+
+@keyframes ai-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes ai-pop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+}
+@keyframes ai-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ai-dot {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.7);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-msg,
+  .ai-jump {
+    animation: none;
+  }
+  .ai-dots i,
+  .ai-step__run {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+.ai-notice .ai-step__pre {
+  margin: var(--ai-s1) 0 0;
+  background: var(--ai-sunk);
+}
+.ai-dock > .ai-notice {
+  margin-bottom: var(--ai-s2);
+}
+/* 本机程序来问权限时给的几个选项：竖着排，字长了折行 */
+.ai-perm__opts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: var(--ai-s2);
+}
+.ai-perm__opts .ai-btn {
+  height: auto;
+  min-height: 28px;
+  padding: var(--ai-s1) var(--ai-s3);
+  text-align: left;
+  white-space: normal;
+}
+.ai-step__detail {
+  display: grid;
+  gap: var(--ai-s1);
+  padding: 2px var(--ai-s3) var(--ai-s3) 36px;
+}
+.ai-step__detail .ai-step__pre {
+  margin: 0 0 var(--ai-s1);
+}
+
+/* 回答里的表格：Streamdown 自带一个灰底框和一排按钮，改成细边框，按钮鼠标移上去才出现 */
+.ai-md [data-streamdown="table-wrapper"] {
+  position: relative;
+  display: block;
+  margin: 0 0 var(--ai-s3);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-r1);
+  background: none;
+}
+.ai-md [data-streamdown="table-wrapper"] > div:first-child {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  z-index: 1;
+  padding: 1px 2px;
+  border-radius: var(--ai-r1);
+  background: var(--ai-raised);
+  opacity: 0;
+  transition: opacity var(--ai-ease);
+}
+.ai-md [data-streamdown="table-wrapper"]:hover > div:first-child,
+.ai-md [data-streamdown="table-wrapper"] > div:first-child:focus-within {
+  opacity: 1;
+}
+.ai-md [data-streamdown="table-wrapper"] > div:last-child {
+  margin: 0;
+  overflow-x: auto;
+  border: 0;
+  border-radius: 0;
+}
+.ai-md [data-streamdown="table-wrapper"] table {
+  margin: 0;
+}
+
+/* 回答里的代码块：同样去掉 Streamdown 的双层框，只留一层浅底，语言名和按钮放在顶上一条细栏里 */
+.ai-md [data-streamdown="code-block"] {
+  margin: 0 0 var(--ai-s3);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ai-rule);
+  border-radius: var(--ai-r1);
+  background: var(--ai-sunk);
+  gap: 0;
+}
+.ai-md [data-streamdown="code-block-header"] {
+  height: 28px;
+  margin: 0;
+  padding: 0 var(--ai-s1) 0 var(--ai-s3);
+  border-bottom: 1px solid var(--ai-rule);
+  background: none;
+  color: var(--ai-muted);
+  font: var(--ai-fs-1) var(--ai-mono);
+}
+.ai-md [data-streamdown="code-block-actions"] {
+  opacity: 0;
+  transition: opacity var(--ai-ease);
+}
+.ai-md [data-streamdown="code-block"]:hover [data-streamdown="code-block-actions"],
+.ai-md [data-streamdown="code-block-actions"]:focus-within {
+  opacity: 1;
+}
+.ai-md [data-streamdown="code-block-body"] {
+  margin: 0;
+  padding: var(--ai-s2) var(--ai-s3);
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: var(--ai-fs-2) / 1.6 var(--ai-mono);
+}
+.ai-md [data-streamdown="code-block-body"] pre {
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+/* 代码高亮的深浅按程序自己的主题来：Streamdown 的深色配色跟着系统走，系统是深色、程序是浅色时
+ * 代码里一半的字是浅灰，几乎看不见 */
+@supports (color: light-dark(white, black)) {
+  .ai-md [data-streamdown="code-block-body"] span {
+    color: light-dark(var(--sdm-c, inherit), var(--shiki-dark, var(--sdm-c, inherit))) !important;
+  }
+}

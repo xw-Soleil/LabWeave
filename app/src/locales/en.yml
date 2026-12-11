@@ -3719,12 +3719,12 @@ research:
       selected: "{{count}} selected"
       selectedHint: This message includes the cards and connections selected on the board
       removeSelected: Leave the selection out of this message
-      source: Which AI to use
+      source: AI in use
+      sourceNotReady: Setup incomplete
       model: Model
       mode: Permission mode
       send: Send
       stop: Stop
-      thinking: Thinking
       loadingMemory: Loading memory
       switchFailed: "Could not switch: {{detail}}"
       contextUsed: "Context: {{used}} used of {{size}} ({{percent}})"
@@ -3741,8 +3741,8 @@ research:
       removeReading: Leave out the document you are reading
       quoteHint: This message includes the text you selected in the document
       removeQuote: Leave out the selected text
-      addReading: "+ Include “{{title}}”"
-      sentSelected: "Sent with {{count}} selected objects"
+      addReading: "Include “{{title}}”"
+      sentSelected: "Selected objects included: {{count}}"
     contextDialog:
       title: Context usage
       isolated: "Counted by running /{{command}} in a copy of this conversation, which is then deleted, so this conversation's context is untouched"
@@ -3764,10 +3764,25 @@ research:
     emptyHintFolder: Select text in a PDF before asking and the AI sees it too. Page numbers in answers link back to the source.
     folderChatLoading: Preparing the chat…
     folderChatFailed: "Couldn't prepare the chat: {{message}}"
+    startWith: Suggested questions
+    working:
+      thinking: Thinking
+      tool: "{{name}}…"
+      toolOther: "Running {{name}}"
+    steps:
+      summary: "Tools used: {{count}}"
+      separator: ", "
+      failed: "failed: {{count}}"
+      input: Input
+      output: Output
+      error: Error
     chat:
       history: Chat history
       new: New chat
       close: Close AI panel
+      ownerBoard: "Chats here are saved with the board “{{name}}”"
+      ownerFolder: "With no board open, chats are saved with the research folder “{{name}}”"
+      jumpToLatest: Jump to latest
       loadFailed: "Couldn't load the chats: {{message}}"
       loading: Loading chats…
       historyHint: Each chat keeps its own history and is saved with this board.
@@ -3788,14 +3803,14 @@ research:
       streaming: Thinking
       done: Reasoning
     tool:
-      asks: "The AI wants to: {{name}}"
+      asks: "The AI requests: {{name}}"
       deny: Deny
       allowOnce: Allow once
       approvalFailed: "Couldn't submit: {{message}}"
     toolState:
       input-streaming: Preparing
       input-available: Running
-      approval-requested: Waiting for you
+      approval-requested: Awaiting approval
       approval-responded: Approved
       output-available: Done
       output-error: Failed

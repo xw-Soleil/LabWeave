@@ -3934,12 +3934,12 @@ research:
       selected: 已选 {{count}} 个
       selectedHint: 这条消息会带上白板上选中的卡片和连线
       removeSelected: 这条消息不带选中的内容
-      source: 用哪个 AI
+      source: 使用的 AI
+      sourceNotReady: 设置未完成
       model: 模型
       mode: 权限模式
       send: 发送
       stop: 停止
-      thinking: 正在思考
       loadingMemory: 正在加载记忆
       switchFailed: "没切换成功：{{detail}}"
       contextUsed: "上下文：已用 {{used}} / 上限 {{size}}（{{percent}}）"
@@ -3956,8 +3956,8 @@ research:
       removeReading: 这条消息不带正在读的文档
       quoteHint: 这条消息会带上你在文档里选中的这段文字
       removeQuote: 这条消息不带选中的文字
-      addReading: "+ 带上「{{title}}」"
-      sentSelected: "带了 {{count}} 个选中的对象"
+      addReading: "附带「{{title}}」"
+      sentSelected: "已附带 {{count}} 个所选对象"
     contextDialog:
       title: 上下文用量
       isolated: "在这段对话的副本里跑 /{{command}} 统计，副本随后删掉，不占这段对话的上下文"
@@ -3978,11 +3978,26 @@ research:
     emptyHint: 先选中卡片，或在 PDF 里选中一段文字再问，AI 会一起看到。回答里的页码可以点回原文。
     emptyHintFolder: 在 PDF 里选中一段文字再问，AI 会一起看到。回答里的页码可以点回原文。
     folderChatLoading: 正在准备对话…
-    folderChatFailed: "对话没准备好：{{message}}"
+    folderChatFailed: "对话准备失败：{{message}}"
+    startWith: 常用问题
+    working:
+      thinking: 正在思考
+      tool: "正在{{name}}"
+      toolOther: "正在运行 {{name}}"
+    steps:
+      summary: "已调用 {{count}} 个工具"
+      separator: 、
+      failed: "{{count}} 个失败"
+      input: 参数
+      output: 结果
+      error: 错误信息
     chat:
       history: 会话历史
       new: 新建会话
       close: 关闭 AI 面板
+      ownerBoard: "对话保存在白板「{{name}}」中"
+      ownerFolder: "未打开白板时，对话保存在研究文件夹「{{name}}」中"
+      jumpToLatest: 回到底部
       loadFailed: "会话没加载出来：{{message}}"
       loading: 正在加载会话…
       historyHint: 每个会话各有自己的聊天记录，跟着这块白板保存。
@@ -4003,59 +4018,59 @@ research:
       streaming: 正在思考
       done: 思考过程
     tool:
-      asks: "AI 想要：{{name}}"
+      asks: "AI 请求执行：{{name}}"
       deny: 拒绝
-      allowOnce: 允许这一次
-      approvalFailed: "没提交上：{{message}}"
+      allowOnce: 允许本次
+      approvalFailed: "提交失败：{{message}}"
     toolState:
       input-streaming: 准备中
       input-available: 进行中
-      approval-requested: 等你批准
+      approval-requested: 等待批准
       approval-responded: 已批准
       output-available: 完成
-      output-error: 没成功
+      output-error: 失败
     tools:
-      get_all_nodes: 查看所有卡片
+      get_all_nodes: 查看全部卡片
       delete_node: 删除卡片
-      delete_nodes: 删除几张卡片
-      delete_selected_nodes: 删除选中的卡片
+      delete_nodes: 删除多张卡片
+      delete_selected_nodes: 删除所选卡片
       delete_all_nodes: 清空白板
-      edit_text_node: 修改卡片文字
-      edit_image_node: 修改图片卡片
-      auto_layout_dag: 自动排版
+      edit_text_node: 编辑卡片文字
+      edit_image_node: 编辑图片卡片
+      auto_layout_dag: 自动布局
       create_text_node: 新建卡片
-      generate_node_tree_by_text: 按文字生成一组卡片
-      expand_node_tree_from_node: 从卡片展开分支
-      search_text_nodes_by_regex: 在白板上查找文字
-      get_children: 查看下一级卡片
-      get_parents: 查看上一级卡片
-      batch_change_color: 改卡片颜色
+      generate_node_tree_by_text: 由文字生成卡片
+      expand_node_tree_from_node: 展开分支
+      search_text_nodes_by_regex: 在白板中查找
+      get_children: 查看下级卡片
+      get_parents: 查看上级卡片
+      batch_change_color: 更改卡片颜色
       get_object_details: 查看对象详情
       check_connections: 查看连线
-      create_edges: 连线
-      change_edge_text: 修改连线文字
-      select_objects: 选中对象
-      get_selected_nodes: 查看选中的卡片
-      get_nodes_in_viewport: 查看视野里的卡片
-      get_selected_refs: 查看选中的对象
-      breadth_expand_node: 横向展开卡片
-      depth_expand_node: 纵向展开卡片
-      sort_selected_nodes_by_y: 按上下位置排序
-      sort_selected_nodes_by_x: 按左右位置排序
-      search_and_add_image_node: 搜图放到白板
-      recognize_image: 识别图片内容
+      create_edges: 添加连线
+      change_edge_text: 编辑连线文字
+      select_objects: 选择对象
+      get_selected_nodes: 查看所选卡片
+      get_nodes_in_viewport: 查看视野内的卡片
+      get_selected_refs: 查看所选对象
+      breadth_expand_node: 横向展开
+      depth_expand_node: 纵向展开
+      sort_selected_nodes_by_y: 按纵向位置排序
+      sort_selected_nodes_by_x: 按横向位置排序
+      search_and_add_image_node: 搜索并插入图片
+      recognize_image: 识别图片
       dump_workspace: 读取整块白板
-      create_file_card: 放文件卡片
+      create_file_card: 新建文件卡片
       create_text_node_at: 在指定位置新建卡片
       create_section: 新建分组
       move_nodes: 移动卡片
-      read_pdf_text: 读 PDF 原文
-      search_pdf: 在 PDF 里查找
-      read_report_guide: 读汇报写法说明
-      read_activity_log: 读研究记录
+      read_pdf_text: 读取 PDF 原文
+      search_pdf: 在 PDF 中搜索
+      read_report_guide: 读取汇报写法说明
+      read_activity_log: 读取研究记录
       list_snapshots: 查看快照
-      compare_snapshots: 对比快照
-      read_annotations: 读 PDF 批注
+      compare_snapshots: 比较快照
+      read_annotations: 读取 PDF 批注
     usage:
       label: "上下文 {{summary}}"
       context: "上下文：{{summary}}"

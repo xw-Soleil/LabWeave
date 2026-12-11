@@ -8,7 +8,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -109,10 +108,11 @@ import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } f
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowRight,
   ArrowUp,
-  Bot,
   Check,
-  ChevronRight,
+  ChevronDown,
   Copy,
   FileText,
   FolderOpen,
@@ -125,13 +125,17 @@ import {
   Plus,
   RotateCcw,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Square,
+  SquarePlus,
   TextQuote,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Streamdown } from "streamdown";
@@ -211,23 +215,32 @@ setAIChatProjectOpenCheck((project) => store.get(tabsAtom).some((tab) => tab ===
 function AIConfigNotice({ problems }: { problems: AIConfigProblem[] }) {
   const { t } = useTranslation("research");
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-      <Settings2 className="text-muted-foreground size-10" />
-      <div className="text-foreground font-medium">{t("ai.setupTitle")}</div>
-      <div className="text-muted-foreground max-w-72 text-sm">
-        {t("ai.setupDescription", {
-          missing: problems.map((problem) => t(`ai.setupMissing.${problem}`)).join(t("ai.setupMissingSeparator")),
-        })}
+    <div className="ai-feed">
+      <div className="ai-feed__inner ai-feed__inner--empty">
+        <div className="ai-empty">
+          <div className="ai-empty__intro">
+            <div className="ai-empty__mark">
+              <Settings2 />
+            </div>
+            <h2 className="ai-empty__title">{t("ai.setupTitle")}</h2>
+            <p className="ai-empty__lead">
+              {t("ai.setupDescription", {
+                missing: problems.map((problem) => t(`ai.setupMissing.${problem}`)).join(t("ai.setupMissingSeparator")),
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            className="ai-btn ai-btn--solid"
+            onClick={() => {
+              setSettingsInitialPage("ai");
+              SettingsWindow.open("settings");
+            }}
+          >
+            {t("ai.openSettings")}
+          </button>
+        </div>
       </div>
-      <Button
-        size="sm"
-        onClick={() => {
-          setSettingsInitialPage("ai");
-          SettingsWindow.open("settings");
-        }}
-      >
-        {t("ai.openSettings")}
-      </Button>
     </div>
   );
 }
@@ -321,6 +334,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
   // 存储键换了但记录跟着搬过去时（草稿第一次存盘）viewKey 不变，不必重新载入
   const viewKey = getAIChatViewKey(project);
   const [model] = Settings.use("aiModel");
+  const [researchRoot] = Settings.use("researchFolderPath");
   const [sessionState, setSessionState] = useState<AIChatSessionProjectState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -475,53 +489,69 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
 
   const actionsDisabled = requesting || operationInProgress || !sessionState;
 
+  // 标题栏说清这段对话存在哪：开着白板时存在白板里，没开白板时存在研究文件夹里
+  const folderChat = isFolderChatProject(project);
+  const ownerName = folderChat
+    ? (researchRoot.split(/[\\/]/).filter(Boolean).pop() ?? researchRoot)
+    : project.uri.scheme === "file"
+      ? displayWorkspaceName(project.title)
+      : project.title;
+
   return (
-    <div className="from-background via-background to-muted/30 flex h-full flex-col bg-gradient-to-b">
-      <div data-pg-drag-region className="border-border/70 flex items-center gap-2 border-b px-3 py-2">
-        <div className="bg-primary/10 text-primary flex size-8 items-center justify-center rounded-xl">
-          <Sparkles className="size-4" />
+    <div className="ai-panel">
+      <div data-pg-drag-region className="ai-head">
+        <div
+          className="ai-head__where"
+          title={t(folderChat ? "ai.chat.ownerFolder" : "ai.chat.ownerBoard", { name: ownerName, ...RAW })}
+        >
+          {folderChat ? <FolderOpen /> : <LayoutDashboard />}
+          <span className="ai-head__owner">{ownerName}</span>
+          <span className="ai-head__sep">/</span>
+          <span className="ai-head__title">{sessionState?.activeSession.title ?? "LabWeave AI"}</span>
         </div>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold">{sessionState?.activeSession.title ?? "LabWeave AI"}</div>
-          <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
-        </div>
+        <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
+            <button
+              type="button"
+              className="ai-iconbtn"
               aria-label={t("ai.chat.history")}
               disabled={!sessionState}
               onClick={() => setHistoryOpen(true)}
             >
               <History />
-            </Button>
+            </button>
           </TooltipTrigger>
           <TooltipContent>{t("ai.chat.history")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
+            <button
+              type="button"
+              className="ai-iconbtn"
               aria-label={t("ai.chat.new")}
               disabled={actionsDisabled}
               onClick={handleCreateSession}
             >
               <Plus />
-            </Button>
+            </button>
           </TooltipTrigger>
           <TooltipContent>{t("ai.chat.new")}</TooltipContent>
         </Tooltip>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t("ai.chat.close")}
-          disabled={requesting || operationInProgress}
-          onClick={handleClose}
-        >
-          <X />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="ai-iconbtn"
+              aria-label={t("ai.chat.close")}
+              disabled={requesting || operationInProgress}
+              onClick={handleClose}
+            >
+              <X />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{t("ai.chat.close")}</TooltipContent>
+        </Tooltip>
       </div>
 
       {loadError ? (
@@ -795,9 +825,27 @@ function AIChatPanel({
     messagesRef.current = messages;
   }, [messages]);
 
-  useEffect(() => {
-    messagesElRef.current?.scrollTo({ top: messagesElRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages]);
+  // 停在底部时新内容出来就跟着往下走；往上翻看过去的内容时不再拽回去，改成显示「回到底部」
+  const followRef = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
+  function handleFeedScroll() {
+    const el = messagesElRef.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    followRef.current = near;
+    setAtBottom(near);
+  }
+  function jumpToLatest() {
+    const el = messagesElRef.current;
+    if (!el) return;
+    followRef.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }
+  useLayoutEffect(() => {
+    const el = messagesElRef.current;
+    // 一帧一帧跟着长，不用平滑滚动：平滑滚到一半又来新字，会被当成用户往上翻了
+    if (el && followRef.current) el.scrollTop = el.scrollHeight;
+  }, [messages, requesting, error]);
 
   useEffect(() => {
     let cancelled = false;
@@ -949,11 +997,13 @@ function AIChatPanel({
     const messageText = prefix + text;
     project.aiEngine.getRequestTraceBuffer().capturePendingInput(session.id, messageText);
     clearError();
+    followRef.current = true;
     sendMessage({ text: messageText });
     return true;
   }
 
   function retry() {
+    followRef.current = true;
     clearError();
     void regenerate();
   }
@@ -1063,9 +1113,8 @@ function AIChatPanel({
     ? t("ai.composer.loadingMemory")
     : agentStatus?.kind === "starting"
       ? t("ai.localAgent.starting", { name: agentInfo?.name ?? agentId })
-      : requesting
-        ? t("ai.composer.thinking")
-        : null;
+      : null;
+  const working = requesting ? workingLabel(messages, t) : null;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -1082,63 +1131,92 @@ function AIChatPanel({
           }}
         />
       )}
-      <div ref={messagesElRef} className="flex-1 overflow-y-auto px-3 py-4">
-        {messages.length === 0 ? (
-          <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center">
-            <Bot className="size-10" />
-            <div className="text-foreground font-medium">{t(noBoard ? "ai.emptyTitleFolder" : "ai.emptyTitle")}</div>
-            <div className="max-w-72 text-sm">
-              {noBoard
-                ? t(localAgent ? "ai.emptyDescriptionFolderLocal" : "ai.emptyDescriptionFolder", { name: agentName })
-                : localAgent
-                  ? t("ai.emptyDescriptionLocal", { name: agentName })
-                  : t("ai.emptyDescription")}
-            </div>
-            <div className="flex max-w-80 flex-col items-stretch gap-1.5">
-              {quickPrompts.map((prompt) => (
-                <Button
-                  key={prompt}
-                  size="sm"
-                  variant="outline"
-                  className="h-auto justify-start py-1.5 text-left whitespace-normal"
-                  disabled={requesting || !sessionLoaded}
-                  onClick={() => sendText(prompt)}
-                >
-                  {prompt}
-                </Button>
-              ))}
-            </div>
-            <div className="max-w-72 text-xs opacity-80">{t(noBoard ? "ai.emptyHintFolder" : "ai.emptyHint")}</div>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            {messages.map((message, index) => (
-              <MessageBubble
-                key={message.id}
-                message={message as any}
-                components={markdownComponents}
-                project={project}
-                question={index > 0 ? userMessageText(messages[index - 1]) : ""}
-                isLast={index === messages.length - 1}
-                requesting={requesting}
-                onToolApproval={async (id, approved) => {
-                  await addToolApprovalResponse({ id, approved });
-                }}
-              />
-            ))}
-            {localAgent && permission && (
-              <LocalAgentPermissionCard
-                request={permission}
-                agentName={agentInfo?.name ?? permission.agentId}
-                onRespond={(optionId) => localAgent.respondPermission(permission.requestId, optionId)}
-              />
+      <div className="ai-feedwrap">
+        <div ref={messagesElRef} className="ai-feed" onScroll={handleFeedScroll}>
+          <div className={cn("ai-feed__inner", messages.length === 0 && "ai-feed__inner--empty")}>
+            {messages.length === 0 ? (
+              <div className="ai-empty">
+                <div className="ai-empty__intro">
+                  <div className="ai-empty__mark">
+                    <Sparkles />
+                  </div>
+                  <h2 className="ai-empty__title">{t(noBoard ? "ai.emptyTitleFolder" : "ai.emptyTitle")}</h2>
+                  <p className="ai-empty__lead">
+                    {noBoard
+                      ? t(localAgent ? "ai.emptyDescriptionFolderLocal" : "ai.emptyDescriptionFolder", {
+                          name: agentName,
+                        })
+                      : localAgent
+                        ? t("ai.emptyDescriptionLocal", { name: agentName })
+                        : t("ai.emptyDescription")}
+                  </p>
+                </div>
+                <div className="ai-start">
+                  <div className="ai-eyebrow">{t("ai.startWith")}</div>
+                  <div className="ai-start__list">
+                    {quickPrompts.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        className="ai-start__item"
+                        disabled={requesting || !sessionLoaded}
+                        onClick={() => sendText(prompt)}
+                      >
+                        <span>{prompt}</span>
+                        <ArrowRight />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="ai-empty__hint">{t(noBoard ? "ai.emptyHintFolder" : "ai.emptyHint")}</p>
+              </div>
+            ) : (
+              <>
+                {messages.map((message, index) => (
+                  <MessageBubble
+                    key={message.id}
+                    message={message as any}
+                    components={markdownComponents}
+                    project={project}
+                    question={index > 0 ? userMessageText(messages[index - 1]) : ""}
+                    isLast={index === messages.length - 1}
+                    requesting={requesting}
+                    onToolApproval={async (id, approved) => {
+                      await addToolApprovalResponse({ id, approved });
+                    }}
+                  />
+                ))}
+                {working && (
+                  <div className="ai-working" role="status">
+                    <span className="ai-dots" aria-hidden>
+                      {[0, 1, 2, 1, 2, 3, 2, 3, 4].map((delay, index) => (
+                        <i key={index} style={{ "--d": delay } as React.CSSProperties} />
+                      ))}
+                    </span>
+                    {working}
+                  </div>
+                )}
+                {localAgent && permission && (
+                  <LocalAgentPermissionCard
+                    request={permission}
+                    agentName={agentInfo?.name ?? permission.agentId}
+                    onRespond={(optionId) => localAgent.respondPermission(permission.requestId, optionId)}
+                  />
+                )}
+                {requestError && !requesting && <AIRequestErrorCard error={requestError} onRetry={retry} />}
+              </>
             )}
-            {requestError && !requesting && <AIRequestErrorCard error={requestError} onRetry={retry} />}
           </div>
+        </div>
+        {!atBottom && messages.length > 0 && (
+          <button type="button" className="ai-jump" onClick={jumpToLatest}>
+            <ArrowDown />
+            {t("ai.chat.jumpToLatest")}
+          </button>
         )}
       </div>
 
-      <div className="px-3 pt-1 pb-3">
+      <div className="ai-dock">
         {localAgent && !requesting && (
           <LocalAgentNotice
             status={agentStatus}
@@ -1150,8 +1228,8 @@ function AIChatPanel({
             onAcknowledge={() => localAgent.acknowledgeRecovery(session.id)}
           />
         )}
-        {/* 输入框照两个 VS Code 插件的样子：一个圆角框，从上到下是上下文小标签、打字区、底栏 */}
-        <div className="bg-background border-border focus-within:border-ring/60 relative flex flex-col rounded-xl border shadow-xs transition-colors">
+        {/* 一个圆角框，从上到下是这条消息会带上的东西（小胶囊）、打字区、底栏 */}
+        <div className="ai-composer">
           {commandMenuOpen && (
             <div
               ref={commandListRef}
@@ -1185,7 +1263,7 @@ function AIChatPanel({
               ))}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-1 px-2 pt-2">
+          <div className="ai-chips">
             {noBoard ? (
               <ContextChip icon={<FolderOpen />} label={t("ai.composer.folder")} title={t("ai.composer.folderHint")} />
             ) : (
@@ -1227,12 +1305,9 @@ function AIChatPanel({
               />
             )}
             {reading && !includedReading && (
-              <button
-                type="button"
-                className="text-muted-foreground hover:text-foreground h-6 cursor-pointer rounded-md px-1.5 text-xs"
-                onClick={() => setReadingExclusion({})}
-              >
-                {t("ai.composer.addReading", { title: reading.title, ...RAW })}
+              <button type="button" className="ai-chip ai-chip--add" onClick={() => setReadingExclusion({})}>
+                <Plus />
+                <span className="ai-chip__label">{t("ai.composer.addReading", { title: reading.title, ...RAW })}</span>
               </button>
             )}
           </div>
@@ -1245,7 +1320,7 @@ function AIChatPanel({
                   ? t("ai.inputPlaceholderCommands")
                   : t("ai.inputPlaceholder")
             }
-            className="max-h-40 min-h-14 resize-none border-0 bg-transparent px-3 py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
+            className="ai-textarea focus-visible:ring-0 dark:bg-transparent"
             onChange={(e) => setInputValue(e.target.value)}
             onKeyDown={handleKeyDown}
             onFocus={() => setCommandMenuDismissed(false)}
@@ -1256,7 +1331,7 @@ function AIChatPanel({
             value={inputValue}
             disabled={requesting || !sessionLoaded}
           />
-          <div className="flex min-w-0 items-center gap-0.5 px-1.5 pb-1.5">
+          <div className="ai-composer__bar">
             {localAgent && agentControls.commands.length > 0 && (
               <button
                 type="button"
@@ -1290,7 +1365,7 @@ function AIChatPanel({
               </>
             )}
             <div className="min-w-0 flex-1" />
-            {statusText && <span className="text-muted-foreground shrink-0 truncate px-1 text-xs">{statusText}</span>}
+            {statusText && <span className="ai-composer__status">{statusText}</span>}
             {localAgent ? (
               <LocalAgentContextUsage
                 usage={agentUsage}
@@ -1308,27 +1383,26 @@ function AIChatPanel({
               />
             )}
             {requesting ? (
-              <Button
-                size="icon"
-                variant="secondary"
-                className="size-7 shrink-0 cursor-pointer rounded-full"
+              <button
+                type="button"
+                className="ai-send ai-send--stop"
                 aria-label={t("ai.composer.stop")}
                 title={t("ai.composer.stop")}
                 onClick={stop}
               >
-                <Square className="size-3 fill-current" />
-              </Button>
+                <Square className="fill-current" />
+              </button>
             ) : (
-              <Button
-                size="icon"
-                className="size-7 shrink-0 cursor-pointer rounded-full"
+              <button
+                type="button"
+                className="ai-send"
                 aria-label={t("ai.composer.send")}
                 title={t("ai.composer.send")}
                 onClick={handleUserSend}
                 disabled={!sessionLoaded || !inputValue.trim()}
               >
-                <ArrowUp className="size-4" />
-              </Button>
+                <ArrowUp />
+              </button>
             )}
           </div>
         </div>
@@ -1364,21 +1438,12 @@ function ContextChip({
   onRemove?: () => void;
 }) {
   return (
-    <span
-      title={title}
-      className="bg-muted text-muted-foreground inline-flex h-6 max-w-48 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs [&>svg]:size-3.5 [&>svg]:shrink-0"
-    >
+    <span title={title} className={cn("ai-chip", onRemove && "ai-chip--removable")}>
       {icon}
-      <span className="truncate">{label}</span>
+      <span className="ai-chip__label">{label}</span>
       {onRemove && (
-        <button
-          type="button"
-          aria-label={removeLabel}
-          title={removeLabel}
-          className="hover:text-foreground -mr-0.5 cursor-pointer rounded-sm p-0.5"
-          onClick={onRemove}
-        >
-          <X className="size-3" />
+        <button type="button" aria-label={removeLabel} title={removeLabel} className="ai-chip__x" onClick={onRemove}>
+          <X />
         </button>
       )}
     </span>
@@ -1542,6 +1607,8 @@ function ContextWindowUsage({
         : t("ai.usage.sourceManual")
       : t("ai.usage.sourceUnknown");
   const none = t("ai.usage.none");
+  // 还没用量时一个空圈看着像在转圈加载，先不放
+  if (!usage && !showTokenCount) return null;
 
   return (
     <Tooltip>
@@ -1626,54 +1693,71 @@ function MessageBubble({
     }
   }
 
-  // 照插件的样子：你的消息是浅底圆角块，AI 的回答不套气泡，直接排文字，工具调用折成一行。
-  // 全局样式给每个元素都设了不可选中，只给外框设 select-text 管不到里面的段落，要连子元素一起放开。
-  return (
-    <div
-      className={cn(
-        "group flex min-w-0 cursor-text flex-col gap-2 text-sm select-text [&_*]:select-text",
-        isUser && "bg-muted/70 text-foreground rounded-lg px-3 py-2",
-      )}
+  const fallbackText = (
+    <Streamdown
+      className="pg-ai-markdown ai-md"
+      plugins={{ code }}
+      rehypePlugins={reportLinkRehypePlugins}
+      components={components}
+      animated={!isUser}
+      isAnimating={!isUser && requesting}
+      caret={!isUser && isLast ? "circle" : undefined}
     >
-      {parts.length > 0 ? (
-        parts.map((part: any, index: number) => (
-          <MessagePart
-            key={part.toolCallId ?? `${part.type}-${index}`}
-            part={part}
-            components={components}
-            isAnimating={!isUser && requesting}
-            showCaret={!isUser && isLast}
-            onToolApproval={onToolApproval}
-          />
-        ))
-      ) : (
-        <Streamdown
-          className="pg-ai-markdown"
-          plugins={{ code }}
-          rehypePlugins={reportLinkRehypePlugins}
-          components={components}
-          animated={!isUser}
-          isAnimating={!isUser && requesting}
-          caret={!isUser && isLast ? "circle" : undefined}
-        >
-          {String(message.content ?? "")}
-        </Streamdown>
-      )}
-      {selectionRefs.length > 0 && (
-        <span
-          className="text-muted-foreground inline-flex items-center gap-1 self-start text-xs"
-          title={selectionRefs.join(" ")}
-        >
-          <MousePointerClick className="size-3" />
-          {t("ai.composer.sentSelected", { count: selectionRefs.length })}
-        </span>
-      )}
+      {String(message.content ?? "")}
+    </Streamdown>
+  );
+
+  // 你的消息：靠右的小气泡，带了选中对象时下面一行小字说明
+  if (isUser) {
+    return (
+      <div className="ai-msg ai-msg--user">
+        <div className="ai-ubub">
+          {parts.length > 0
+            ? parts.map((part: any, index: number) => (
+                <MessagePart
+                  key={`${part.type}-${index}`}
+                  part={part}
+                  components={components}
+                  onToolApproval={onToolApproval}
+                />
+              ))
+            : fallbackText}
+        </div>
+        {selectionRefs.length > 0 && (
+          <span className="ai-ubub__chip" title={selectionRefs.join(" ")}>
+            <MousePointerClick />
+            {t("ai.composer.sentSelected", { count: selectionRefs.length })}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // AI 的回答不套气泡，直接排文字；接连的几次工具调用收进一个小框
+  return (
+    <div className="ai-msg">
+      {parts.length > 0
+        ? groupParts(parts).map((segment, index) =>
+            segment.kind === "tools" ? (
+              <ToolGroup key={`tools-${segment.parts[0].toolCallId ?? index}`} parts={segment.parts} />
+            ) : (
+              <MessagePart
+                key={segment.part.toolCallId ?? `${segment.part.type}-${index}`}
+                part={segment.part}
+                components={components}
+                isAnimating={requesting}
+                showCaret={isLast}
+                onToolApproval={onToolApproval}
+              />
+            ),
+          )
+        : fallbackText}
       {finished && copyText && (
-        <div className="flex items-center justify-end gap-2">
+        <div className={cn("ai-acts", isLast && "ai-acts--shown")}>
           <CopyReplyButton text={copyText} />
           {ResearchFolder.getRoot() && (
             <AnswerAction
-              icon={<NotebookPen className="size-3.5" />}
+              icon={<NotebookPen />}
               label={t("ai.answer.saveNote")}
               disabled={saving}
               onClick={() => void saveNote()}
@@ -1681,7 +1765,7 @@ function MessageBubble({
           )}
           {!isFolderChatProject(project) && (
             <AnswerAction
-              icon={<Plus className="size-3.5" />}
+              icon={<SquarePlus />}
               label={t("ai.answer.placeOnBoard")}
               onClick={() => placeAnswerOnBoard(copyText, project)}
             />
@@ -1692,7 +1776,24 @@ function MessageBubble({
   );
 }
 
-/** 回答下面那排小按钮：平时藏着，鼠标移到这条回答上才出现，和「复制」一样 */
+type PartSegment = { kind: "part"; part: any } | { kind: "tools"; parts: any[] };
+
+/** 接连的工具调用归成一组；等你批准的那一个单独显示成卡片 */
+function groupParts(parts: any[]): PartSegment[] {
+  const segments: PartSegment[] = [];
+  for (const part of parts) {
+    const last = segments.at(-1);
+    if (isAIToolPart(part) && part.state !== "approval-requested") {
+      if (last?.kind === "tools") last.parts.push(part);
+      else segments.push({ kind: "tools", parts: [part] });
+    } else {
+      segments.push({ kind: "part", part });
+    }
+  }
+  return segments;
+}
+
+/** 回答下面那排小按钮：最后一条回答一直显示，别的鼠标移上去才出现 */
 function AnswerAction({
   icon,
   label,
@@ -1705,16 +1806,20 @@ function AnswerAction({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-default disabled:opacity-50"
-      title={label}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {icon}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className="ai-iconbtn ai-iconbtn--sm"
+          aria-label={label}
+          disabled={disabled}
+          onClick={onClick}
+        >
+          {icon}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -1733,21 +1838,22 @@ function AIRequestErrorCard({ error, onRetry }: { error: Error; onRetry: () => v
   const { t } = useTranslation("research");
   const kind = classifyAIError(error.message);
   return (
-    <Alert variant="destructive">
-      <AlertCircle />
-      <AlertTitle>{t(`ai.errors.${kind}.title`)}</AlertTitle>
-      <AlertDescription>
-        <p>{t(`ai.errors.${kind}.fix`)}</p>
-        <div className="mt-1 flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" className="h-7" onClick={onRetry}>
+    <div className="ai-notice ai-notice--error" role="alert">
+      <span className="ai-notice__icon">
+        <AlertCircle />
+      </span>
+      <div className="ai-notice__body">
+        <div className="ai-notice__title">{t(`ai.errors.${kind}.title`)}</div>
+        <div className="ai-notice__hint">{t(`ai.errors.${kind}.fix`)}</div>
+        <div className="ai-notice__acts">
+          <button type="button" className="ai-btn" onClick={onRetry}>
             <RotateCcw />
             {t("ai.errors.retry")}
-          </Button>
+          </button>
           {aiErrorNeedsSettings(kind) && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7"
+            <button
+              type="button"
+              className="ai-btn"
               onClick={() => {
                 setSettingsInitialPage("ai");
                 SettingsWindow.open("settings");
@@ -1755,14 +1861,14 @@ function AIRequestErrorCard({ error, onRetry }: { error: Error; onRetry: () => v
             >
               <Settings2 />
               {t("ai.openSettings")}
-            </Button>
+            </button>
           )}
         </div>
-        <p className="mt-1 line-clamp-3 text-xs opacity-70 select-text" title={error.message}>
+        <p className="ai-notice__raw" title={error.message}>
           {error.message}
         </p>
-      </AlertDescription>
-    </Alert>
+      </div>
+    </div>
   );
 }
 
@@ -1780,20 +1886,22 @@ function CopyReplyButton({ text }: { text: string }) {
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <button
-      className={cn(
-        "text-muted-foreground hover:text-foreground flex cursor-pointer items-center transition-opacity focus-visible:opacity-100",
-        copied ? "opacity-100" : "opacity-0 group-hover:opacity-100",
-      )}
-      title={t(copied ? "ai.composer.copied" : "ai.composer.copy")}
-      aria-label={t("ai.composer.copy")}
-      onClick={async () => {
-        await writeText(text);
-        setCopied(true);
-      }}
-    >
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          className="ai-iconbtn ai-iconbtn--sm"
+          aria-label={t("ai.composer.copy")}
+          onClick={async () => {
+            await writeText(text);
+            setCopied(true);
+          }}
+        >
+          {copied ? <Check /> : <Copy />}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{t(copied ? "ai.composer.copied" : "ai.composer.copy")}</TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -1813,7 +1921,7 @@ function MessagePart({
   if (part.type === "text") {
     return (
       <Streamdown
-        className="pg-ai-markdown"
+        className="pg-ai-markdown ai-md"
         plugins={{ code }}
         rehypePlugins={reportLinkRehypePlugins}
         components={components}
@@ -1829,7 +1937,11 @@ function MessagePart({
     return <ReasoningPart part={part} />;
   }
   if (isAIToolPart(part)) {
-    return <ToolPart part={part} onToolApproval={onToolApproval} />;
+    return part.state === "approval-requested" ? (
+      <ToolApprovalPart part={part} onToolApproval={onToolApproval} />
+    ) : (
+      <ToolGroup parts={[part]} />
+    );
   }
   return (
     <pre className="text-muted-foreground overflow-auto text-xs">unknown part: {JSON.stringify(part, null, 2)}</pre>
@@ -1856,80 +1968,135 @@ function ReasoningPart({ part }: { part: any }) {
         userToggled.current = true;
         setOpen(next);
       }}
-      className="group/reasoning min-w-0 self-stretch"
+      className="min-w-0 self-stretch"
     >
-      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
-        <ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]/reasoning:rotate-90" />
+      <CollapsibleTrigger className="ai-thought__head">
         <span>{t(streaming ? "ai.reasoning.streaming" : "ai.reasoning.done")}</span>
+        <ChevronDown className="ai-chev" />
       </CollapsibleTrigger>
       <CollapsibleContent className="animate-none!">
-        <div className="text-muted-foreground mt-1.5 border-l-2 pl-2 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
-          {part.text ?? part.reasoning ?? ""}
-        </div>
+        <div className="ai-thought__body">{part.text ?? part.reasoning ?? ""}</div>
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
-function ToolPart({
-  part,
-  onToolApproval,
-}: {
-  part: any;
-  onToolApproval: (id: string, approved: boolean) => Promise<void>;
-}) {
-  const { t } = useTranslation("research");
+const SETTLED_TOOL_STATES = new Set(["output-available", "output-error", "output-denied"]);
+
+/** 工具的白话名字：白板工具查文案（「读取 PDF 原文」），本机程序自带的工具照它报的名字 */
+function toolLabel(part: any, t: TFunction<"research">): { name: string; known: boolean } {
   const rawName = getAIToolPartName(part);
-  // 白板工具照白话说「读 PDF 原文」，别的工具（程序自带的读文件、跑命令）照它报的名字显示
   const base = baseToolName(rawName);
   // 程序报的名字可能带冒号、点（「Bash: ls」），那些不拿去查文案，免得被当成命名空间
-  const name = /^\w+$/.test(base) ? t(`ai.tools.${base}`, { defaultValue: rawName }) : rawName;
-  const target = summarizeToolInput(part.input);
-  const done = part.state === "output-available";
-  const failed = part.state === "output-error";
+  const name = /^\w+$/.test(base) ? t(`ai.tools.${base}`, { defaultValue: "" }) : "";
+  return name ? { name, known: true } : { name: rawName, known: false };
+}
 
-  if (part.state === "approval-requested") {
-    return <ToolApprovalPart name={name} part={part} onToolApproval={onToolApproval} />;
+/** 回答还没出来时那一行在说什么：在想、在用哪个工具；正在出字、在等你批准时不显示 */
+function workingLabel(messages: UIMessage[], t: TFunction<"research">): string | null {
+  const last = messages.at(-1);
+  if (!last || last.role !== "assistant") return t("ai.working.thinking");
+  const tail = last.parts.filter((part) => part.type !== "step-start").at(-1) as any;
+  if (!tail) return t("ai.working.thinking");
+  if (isAIToolPart(tail)) {
+    if (tail.state === "approval-requested") return null;
+    if (SETTLED_TOOL_STATES.has(tail.state)) return t("ai.working.thinking");
+    const { name, known } = toolLabel(tail, t);
+    return t(known ? "ai.working.tool" : "ai.working.toolOther", { name, ...RAW });
   }
+  if (tail.type === "reasoning") return null;
+  if (tail.type === "text") return tail.state === "done" ? t("ai.working.thinking") : null;
+  return t("ai.working.thinking");
+}
 
-  // 一行小字：状态圆点、做什么、对谁，跑着或失败时再带一句状态；点开看参数和结果
+/** 接连的几次工具调用收进一个浅底小框：平时一行「已调用 N 个工具」，点开看每一步，再点一步看参数和结果 */
+function ToolGroup({ parts }: { parts: any[] }) {
+  const { t } = useTranslation("research");
+  const [open, setOpen] = useState(false);
+  const running = parts.some((part) => !SETTLED_TOOL_STATES.has(part.state));
+  const failed = parts.filter((part) => part.state === "output-error").length;
+  const names = [...new Set(parts.map((part) => toolLabel(part, t).name))];
   return (
-    <Collapsible className="group/collapsible min-w-0">
-      <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex max-w-full cursor-pointer items-center gap-1.5 text-xs">
-        <span
-          className={cn(
-            "size-1.5 shrink-0 rounded-full",
-            done ? "bg-muted-foreground/50" : failed ? "bg-destructive" : "bg-primary animate-pulse",
-          )}
-        />
-        <span className="shrink-0 font-medium">{name}</span>
-        {target && <span className="min-w-0 truncate">{target}</span>}
-        {!done && (
-          <span className={cn("shrink-0", failed && "text-destructive")}>
-            {t(`ai.toolState.${part.state}`, { defaultValue: part.state ?? "" })}
+    <div className="ai-steps">
+      <button type="button" className="ai-steps__head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {running ? (
+          <span className="ai-step__st">
+            <span className="ai-step__run" />
           </span>
+        ) : (
+          <Wrench />
         )}
-        <ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]/collapsible:rotate-90" />
-      </CollapsibleTrigger>
-      <CollapsibleContent className="bg-muted/60 mt-1.5 animate-none! rounded-md px-2.5 py-2">
-        <Streamdown className="pg-ai-markdown" plugins={{ code }}>
-          {`\`\`\`json\n${JSON.stringify({ input: part.input, output: part.output, error: part.errorText }, null, 2)}\n\`\`\``}
-        </Streamdown>
-      </CollapsibleContent>
-    </Collapsible>
+        <span className="ai-steps__sum">
+          {t("ai.steps.summary", { count: parts.length })}
+          <span className="ai-steps__names"> · {names.join(t("ai.steps.separator"))}</span>
+          {failed > 0 && <span className="ai-steps__bad"> · {t("ai.steps.failed", { count: failed })}</span>}
+        </span>
+        <ChevronDown className="ai-chev" />
+      </button>
+      {open && (
+        <div className="ai-steps__list">
+          {parts.map((part, index) => (
+            <ToolStep key={part.toolCallId ?? index} part={part} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const TOOL_DETAIL_MAX_CHARS = 20_000;
+
+/** 参数和结果原样摆出来：结果本来就是一段文字时照它的换行排，不再转成带 \n 的 JSON */
+function toolDetailText(value: unknown): string {
+  const text = typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? "");
+  return text.length > TOOL_DETAIL_MAX_CHARS ? `${text.slice(0, TOOL_DETAIL_MAX_CHARS)}\n…` : text;
+}
+
+function ToolStep({ part }: { part: any }) {
+  const { t } = useTranslation("research");
+  const [open, setOpen] = useState(false);
+  const { name } = toolLabel(part, t);
+  const target = summarizeToolInput(part.input);
+  const failed = part.state === "output-error" || part.state === "output-denied";
+  const settled = SETTLED_TOOL_STATES.has(part.state);
+  const result = part.errorText ?? part.output;
+  return (
+    <div>
+      <button type="button" className="ai-step__row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className={cn("ai-step__st", failed && "ai-step__st--failed")}>
+          {failed ? <X /> : settled ? <Check /> : <span className="ai-step__run" />}
+        </span>
+        <span className="ai-step__name">{name}</span>
+        <span className="ai-step__target">
+          {failed ? t(`ai.toolState.${part.state}`, { defaultValue: part.state ?? "" }) : target}
+        </span>
+        <ChevronDown className="ai-chev" />
+      </button>
+      {open && (
+        <div className="ai-step__detail">
+          <div className="ai-eyebrow">{t("ai.steps.input")}</div>
+          <pre className="ai-step__pre">{toolDetailText(part.input ?? {})}</pre>
+          {result !== undefined && (
+            <>
+              <div className="ai-eyebrow">{t(part.errorText ? "ai.steps.error" : "ai.steps.output")}</div>
+              <pre className="ai-step__pre">{toolDetailText(result)}</pre>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
 function ToolApprovalPart({
-  name,
   part,
   onToolApproval,
 }: {
-  name: string;
   part: any;
   onToolApproval: (id: string, approved: boolean) => Promise<void>;
 }) {
   const { t } = useTranslation("research");
+  const { name } = toolLabel(part, t);
   const [submitting, setSubmitting] = useState(false);
   const respond = async (approved: boolean) => {
     if (submitting) return;
@@ -1943,24 +2110,26 @@ function ToolApprovalPart({
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="text-muted-foreground text-xs">{t("ai.tool.asks", { name, ...RAW })}</div>
-      <pre className="bg-muted max-h-48 overflow-auto rounded-md p-2 font-mono text-xs select-text">
-        {JSON.stringify(part.input, null, 2)}
-      </pre>
-      <div className="flex justify-end gap-2">
-        <Button
-          size="sm"
-          className="h-7 px-2"
-          variant="outline"
-          disabled={submitting}
-          onClick={() => void respond(false)}
-        >
-          {t("ai.tool.deny")}
-        </Button>
-        <Button size="sm" className="h-7 px-2" disabled={submitting} onClick={() => void respond(true)}>
-          {t("ai.tool.allowOnce")}
-        </Button>
+    <div className="ai-notice ai-notice--warn">
+      <span className="ai-notice__icon">
+        <ShieldCheck />
+      </span>
+      <div className="ai-notice__body">
+        <div className="ai-notice__title">{t("ai.tool.asks", { name, ...RAW })}</div>
+        <pre className="ai-step__pre">{JSON.stringify(part.input, null, 2)}</pre>
+        <div className="ai-notice__acts">
+          <button
+            type="button"
+            className="ai-btn ai-btn--solid"
+            disabled={submitting}
+            onClick={() => void respond(true)}
+          >
+            {t("ai.tool.allowOnce")}
+          </button>
+          <button type="button" className="ai-btn" disabled={submitting} onClick={() => void respond(false)}>
+            {t("ai.tool.deny")}
+          </button>
+        </div>
       </div>
     </div>
   );

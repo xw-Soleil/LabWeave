@@ -4,6 +4,7 @@
 @plugin "@tailwindcss/typography";
 @import "tw-animate-css";
 @import "./reading.css";
+@import "./ai-panel.css";
 
 @font-face {
   font-family: "Project Graph Canvas";

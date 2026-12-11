@@ -1,4 +1,3 @@
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,6 +23,7 @@ import type {
   LocalAgentStatus,
   LocalAgentTransport,
 } from "@/core/service/dataManageService/aiEngine/LocalAgentTransport";
+import { getAIConfigProblems } from "@/core/service/dataManageService/aiEngine/AIProvider";
 import { Settings } from "@/core/service/Settings";
 import SettingsWindow from "@/sub/SettingsWindow";
 import { setSettingsInitialPage, type SettingsSubPageId } from "@/sub/SettingsWindow/settings";
@@ -48,7 +48,7 @@ import { toast } from "sonner";
 
 /** 输入框底栏里各个小下拉共用的样子：平时只是一行灰字，悬停或展开时才有底色 */
 export const composerMenuTriggerClass =
-  "text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground flex h-7 max-w-36 min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+  "text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground flex h-7 max-w-36 min-w-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
 
 const emptyControls: LocalAgentSessionControls = {
   modes: [],
@@ -122,16 +122,26 @@ export function AISourceMenu({
   // 选中的程序就算没找到也列出来，免得下拉里没有勾选项
   const agents = (catalog ?? []).filter((agent) => isLocalAgentReady(agent, paths[agent.id]) || agent.id === agentId);
   const label = backend === "api" ? model || t("ai.localAgent.api") : (current?.name ?? agentId);
+  const [apiFormat] = Settings.use("aiApiFormat");
+  const [apiBaseUrl] = Settings.use("aiApiBaseUrl");
+  const [apiKey] = Settings.use("aiApiKey");
+  // 小圆点：绿的是设置齐了、程序找到了；橙的是还要去设置里补
+  const ready =
+    backend === "api"
+      ? getAIConfigProblems({ aiApiFormat: apiFormat, aiApiBaseUrl: apiBaseUrl, aiApiKey: apiKey, aiModel: model })
+          .length === 0
+      : catalog === null || (current !== undefined && isLocalAgentReady(current, paths[current.id]));
 
   return (
     <DropdownMenu onOpenChange={(open) => open && onOpen()}>
       <DropdownMenuTrigger
         disabled={disabled}
-        title={t("ai.composer.source")}
-        className="text-muted-foreground hover:text-foreground flex max-w-full cursor-pointer items-center gap-0.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
+        title={`${t("ai.composer.source")}${ready ? "" : ` · ${t("ai.composer.sourceNotReady")}`}`}
+        className="ai-source"
       >
-        <span className="truncate">{label}</span>
-        <ChevronDown className="size-3 shrink-0" />
+        <span className="ai-source__dot" data-state={ready ? "ok" : "warn"} />
+        <span className="ai-source__label">{label}</span>
+        <ChevronDown />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-60">
         <DropdownMenuRadioGroup
@@ -310,22 +320,28 @@ export function LocalAgentNotice({
   if (status?.kind === "ready" && status.recovery) {
     const recovery = status.recovery;
     return (
-      <Alert className="mb-2">
-        <AlertCircle />
-        <AlertTitle>{t("ai.localAgent.resumeFailed")}</AlertTitle>
-        <AlertDescription>
-          <p>{t("ai.localAgent.openedFallback", { name })}</p>
-          <p>{t(`ai.localAgent.resumeReasons.${recovery.reason}`)}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void onAcknowledge().catch(() => toast.error(t("ai.localAgent.acknowledgeFailed")))}
-          >
-            {t("ai.localAgent.acknowledge")}
-          </Button>
-          {!status.whiteboardTools && !noBoard && <p>{t("ai.localAgent.noWhiteboardTools", { name })}</p>}
-        </AlertDescription>
-      </Alert>
+      <div className="ai-notice ai-notice--warn" role="alert">
+        <span className="ai-notice__icon">
+          <AlertCircle />
+        </span>
+        <div className="ai-notice__body">
+          <div className="ai-notice__title">{t("ai.localAgent.resumeFailed")}</div>
+          <div className="ai-notice__hint">{t("ai.localAgent.openedFallback", { name })}</div>
+          <div className="ai-notice__hint">{t(`ai.localAgent.resumeReasons.${recovery.reason}`)}</div>
+          {!status.whiteboardTools && !noBoard && (
+            <div className="ai-notice__hint">{t("ai.localAgent.noWhiteboardTools", { name })}</div>
+          )}
+          <div className="ai-notice__acts">
+            <button
+              type="button"
+              className="ai-btn"
+              onClick={() => void onAcknowledge().catch(() => toast.error(t("ai.localAgent.acknowledgeFailed")))}
+            >
+              {t("ai.localAgent.acknowledge")}
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -362,28 +378,28 @@ export function LocalAgentNotice({
 
   const Icon = tone === "info" ? Info : status?.kind === "needs-login" ? LogIn : AlertCircle;
   return (
-    <div className="bg-muted/60 mb-2 flex items-start gap-2 rounded-md px-2.5 py-2 text-xs">
-      <Icon className={tone === "error" ? "text-destructive mt-px size-3.5 shrink-0" : "mt-px size-3.5 shrink-0"} />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="leading-relaxed">{text}</span>
+    <div className={cn("ai-notice ai-notice--compact", tone === "error" && "ai-notice--error")} role="status">
+      <span className="ai-notice__icon">
+        <Icon />
+      </span>
+      <div className="ai-notice__body">
+        <span>{text}</span>
         {details.length > 0 && (
-          <Collapsible className="group/details">
-            <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1">
-              <ChevronRight className="size-3 transition-transform group-data-[state=open]/details:rotate-90" />
+          <Collapsible>
+            <CollapsibleTrigger className="ai-thought__head">
               {t("ai.localAgent.details")}
+              <ChevronDown className="ai-chev" />
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <pre className="bg-background mt-1 max-h-40 overflow-auto rounded p-1.5 font-mono text-[11px] whitespace-pre-wrap select-text">
-                {details.join("\n")}
-              </pre>
+              <pre className="ai-step__pre">{details.join("\n")}</pre>
             </CollapsibleContent>
           </Collapsible>
         )}
       </div>
       {action && (
-        <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 text-xs" onClick={action.run}>
+        <button type="button" className="ai-btn self-center" onClick={action.run}>
           {action.label}
-        </Button>
+        </button>
       )}
     </div>
   );
@@ -410,47 +426,44 @@ export function LocalAgentPermissionCard({
   const command = commandOf(request.rawInput);
 
   return (
-    <div className="bg-card border-border flex min-w-0 flex-col gap-2 rounded-lg border px-3 py-2.5 text-sm shadow-xs">
-      <div className="flex items-center gap-1.5 text-xs font-medium">
-        <ShieldQuestion className="text-primary size-3.5 shrink-0" />
-        {t("ai.localAgent.permissionTitle", { name: agentName })}
-      </div>
-      <div className="wrap-anywhere select-text">{request.title}</div>
-      {command ? (
-        <pre className="bg-muted max-h-32 overflow-auto rounded-md px-2 py-1.5 font-mono text-xs whitespace-pre-wrap select-text">
-          {command}
-        </pre>
-      ) : (
-        request.rawInput !== undefined && (
-          <Collapsible className="group/input">
-            <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1 text-xs">
-              <ChevronRight className="size-3 transition-transform group-data-[state=open]/input:rotate-90" />
-              {t("ai.localAgent.permissionInput")}
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <pre className="bg-muted mt-1 max-h-48 overflow-auto rounded-md p-2 font-mono text-xs select-text">
-                {JSON.stringify(request.rawInput, null, 2)}
-              </pre>
-            </CollapsibleContent>
-          </Collapsible>
-        )
-      )}
-      <div className="flex flex-col gap-1">
-        {options.map((option, index) => (
-          <Button
-            key={option.optionId}
-            size="sm"
-            className="h-auto min-h-7 justify-start px-2.5 py-1 text-left whitespace-normal"
-            variant={isReject(option.kind) ? "ghost" : index === 0 ? "default" : "outline"}
-            disabled={submitted}
-            onClick={() => {
-              setSubmitted(true);
-              onRespond(option.optionId);
-            }}
-          >
-            {option.name}
-          </Button>
-        ))}
+    <div className="ai-notice ai-notice--warn">
+      <span className="ai-notice__icon">
+        <ShieldQuestion />
+      </span>
+      <div className="ai-notice__body">
+        <div className="ai-notice__hint">{t("ai.localAgent.permissionTitle", { name: agentName })}</div>
+        <div className="ai-notice__title select-text">{request.title}</div>
+        {command ? (
+          <pre className="ai-step__pre">{command}</pre>
+        ) : (
+          request.rawInput !== undefined && (
+            <Collapsible>
+              <CollapsibleTrigger className="ai-thought__head">
+                {t("ai.localAgent.permissionInput")}
+                <ChevronDown className="ai-chev" />
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <pre className="ai-step__pre">{JSON.stringify(request.rawInput, null, 2)}</pre>
+              </CollapsibleContent>
+            </Collapsible>
+          )
+        )}
+        <div className="ai-perm__opts">
+          {options.map((option, index) => (
+            <button
+              key={option.optionId}
+              type="button"
+              className={cn("ai-btn", !isReject(option.kind) && index === 0 && "ai-btn--solid")}
+              disabled={submitted}
+              onClick={() => {
+                setSubmitted(true);
+                onRespond(option.optionId);
+              }}
+            >
+              {option.name}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
