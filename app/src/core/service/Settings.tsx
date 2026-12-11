@@ -555,10 +555,7 @@ export const settingsSchema = z.object({
         type: "topMenu",
         id: "ai",
         icon: "Bot",
-        children: [
-          { type: "item", id: "openAIPanel", icon: "ExternalLink" },
-          { type: "item", id: "openAITools", icon: "Wrench" },
-        ],
+        children: [{ type: "item", id: "openAIPanel", icon: "ExternalLink" }],
       },
       {
         type: "topMenu",

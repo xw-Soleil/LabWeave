@@ -2838,9 +2838,6 @@ keyBinds:
   openAIPanel:
     title: 打開AI面板
     description: 打開AI助手面板
-  openAITools:
-    title: 打開AI工具
-    description: 打開AI工具窗口
   openAboutWindow:
     title: 關於窗口
     description: 打開「關於 LabWeave」頁面

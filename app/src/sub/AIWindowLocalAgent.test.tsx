@@ -32,7 +32,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function show(status: LocalAgentStatus, language = "zh_CN", onAcknowledge = vi.fn(async () => {})) {
+async function show(
+  status: LocalAgentStatus,
+  language = "zh_CN",
+  onAcknowledge = vi.fn(async () => {}),
+  noBoard = false,
+) {
   const i18n = createInstance();
   const locale = parse(readFileSync(path.resolve(`app/src/locales/${language}.yml`), "utf8"));
   await i18n.init({ lng: language, resources: { [language]: { research: locale.research } } });
@@ -44,6 +49,7 @@ async function show(status: LocalAgentStatus, language = "zh_CN", onAcknowledge 
           agent={undefined}
           agentId="Claude Code"
           missing={false}
+          noBoard={noBoard}
           onRetry={vi.fn()}
           onAcknowledge={onAcknowledge}
         />
@@ -92,7 +98,17 @@ describe("local agent restoration notice", () => {
       },
     });
     expect(container.textContent).toContain("没有声明支持载入已有会话");
-    expect(container.textContent).toContain("还不能让 Claude Code 直接读改白板");
+    expect(container.textContent).toContain("Claude Code 现在读改不了白板");
+  });
+
+  it("does not mention board tools when no board is open", async () => {
+    await show(
+      { kind: "ready", whiteboardTools: false },
+      "zh_CN",
+      vi.fn(async () => {}),
+      true,
+    );
+    expect(container.textContent).toBe("");
   });
 
   it("does not claim failure for a successfully restored or fresh conversation", async () => {

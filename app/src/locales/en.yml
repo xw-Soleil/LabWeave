@@ -2618,9 +2618,6 @@ controlSettingsGroup:
   openAIPanel:
     title: Open AI Panel
     description: Open the AI assistant panel
-  openAITools:
-    title: Open AI Tools
-    description: Open the AI tools window
   openAboutWindow:
     title: About Window
     description: Open the About LabWeave page
