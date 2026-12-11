@@ -447,6 +447,27 @@ export const ResearchFolder = {
     notifyResearchFilesChanged();
     return absPath;
   },
+
+  /**
+   * 把一段 Markdown 存成研究文件夹最外层的一篇笔记（AI 面板的「存为笔记」），返回绝对路径。
+   * 名字里不能用的字换成空格；已经有同名的就在后面加数字，不覆盖。没选研究文件夹时抛错。
+   */
+  async saveNote(name: string, content: string): Promise<string> {
+    const root = ResearchFolder.getRoot();
+    if (!root) throw new Error(t("files.noRoot"));
+    const check = checkEntryName(name.replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/^\.+/, ""), ".md");
+    const stem = check.ok ? check.name : "AI";
+    await ResearchFolder.ensureRootRegistered();
+    const data = new TextEncoder().encode(content);
+    for (let n = 1; n < 100; n++) {
+      const path = joinPath(root, `${n === 1 ? stem : `${stem} ${n}`}.md`);
+      if (await exists(path)) continue;
+      await writeFile(path, data, { createNew: true });
+      notifyResearchFilesChanged();
+      return path;
+    }
+    throw new Error(t("files.entryName.exists", { name: `${stem}.md` }));
+  },
 };
 
 /** 没选研究文件夹时不限制路径；打开权限由入口另外判断。 */

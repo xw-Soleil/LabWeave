@@ -642,7 +642,7 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "read_pdf_text",
     description:
-      "读取 PDF 指定页的原文，用于阅读当前论文、核对引文或理解当前页。path 必须是绝对路径；pages 为 3 或 3-5，一次最多 10 页、20000 字符，截断时返回 stoppedAt（页码及该页已返回的字符数）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板以使用阅读器；不做 OCR。",
+      "读取 PDF 指定页的原文，用于阅读当前论文、核对引文或理解当前页。path 必须是绝对路径；pages 为 3 或 3-5，一次最多 10 页、20000 字符，截断时返回 stoppedAt（页码及该页已返回的字符数）。每页带 link：回答里引用这一页时写成 Markdown 链接，例如 [第 5 页](link)；想让用户点开后高亮原句，在 link 末尾加 &quote= 和原句里连续的十来个字（空格写成 %20）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板以使用阅读器；不做 OCR。",
     inputSchema: z.object({
       path: z.string().min(1),
       pages: z.string().min(1).describe("从 1 开始的页码或连续页段，例如 3、3-5；最多 10 页"),
@@ -656,7 +656,7 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "search_pdf",
     description:
-      "在 PDF 全文中定位术语或引文，返回命中页码和前后短文，最多 50 条；需要更多上下文时再用 read_pdf_text 读相应页。path 为绝对路径，query 是不区分大小写的普通文本（非正则）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板；扫描件不做 OCR。",
+      "在 PDF 全文中定位术语或引文，返回命中页码、前后短文和能点回那一页的 link（引用时写法同 read_pdf_text），最多 50 条；需要更多上下文时再用 read_pdf_text 读相应页。path 为绝对路径，query 是不区分大小写的普通文本（非正则）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板；扫描件不做 OCR。",
     inputSchema: z.object({ path: z.string().min(1), query: z.string().trim().min(1).max(200) }),
     capabilities: ["project", "pdf-reader", "abort-signal"],
     projectReferences: { reads: false, allocates: false },

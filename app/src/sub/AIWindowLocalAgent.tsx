@@ -291,6 +291,7 @@ export function LocalAgentNotice({
   agent,
   agentId,
   missing,
+  noBoard = false,
   onRetry,
   onAcknowledge,
 }: {
@@ -298,6 +299,8 @@ export function LocalAgentNotice({
   agent: LocalAgentInfo | undefined;
   agentId: string;
   missing: boolean;
+  /** 没开白板，对话归研究文件夹：本来就没有白板工具，不用提示 */
+  noBoard?: boolean;
   onRetry: () => void;
   onAcknowledge: () => Promise<void>;
 }) {
@@ -320,7 +323,7 @@ export function LocalAgentNotice({
           >
             {t("ai.localAgent.acknowledge")}
           </Button>
-          {!status.whiteboardTools && <p>{t("ai.localAgent.noWhiteboardTools", { name })}</p>}
+          {!status.whiteboardTools && !noBoard && <p>{t("ai.localAgent.noWhiteboardTools", { name })}</p>}
         </AlertDescription>
       </Alert>
     );
@@ -350,7 +353,7 @@ export function LocalAgentNotice({
     text = t(`ai.localAgent.errors.${status.reason}`, { name });
     details = [status.detail, ...status.stderrTail].filter(Boolean);
     action = { label: t("ai.localAgent.retry"), run: onRetry };
-  } else if (status?.kind === "ready" && !status.whiteboardTools) {
+  } else if (status?.kind === "ready" && !status.whiteboardTools && !noBoard) {
     tone = "info";
     text = t("ai.localAgent.noWhiteboardTools", { name });
   } else {

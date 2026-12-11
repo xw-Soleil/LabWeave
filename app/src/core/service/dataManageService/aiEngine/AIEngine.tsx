@@ -1,6 +1,7 @@
 import { Project, service } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { formatReadingContext } from "@/core/research/ReadingContext";
+import { isFolderChatProject } from "@/core/research/FolderChatProject";
 import { AIChatSessionStore, getAIChatProjectKey } from "@/core/service/dataManageService/aiEngine/AIChatSessionStore";
 import { composeAgentSystemPrompt } from "@/core/service/dataManageService/aiEngine/AIAgentRuntime";
 import {
@@ -39,11 +40,11 @@ import {
 
 export const RESEARCH_ASSISTANT_GUIDE = [
   "你是「科研工作台」里的研究助手。用户把论文、图片和笔记做成卡片放在白板上，用连线和分组表达自己的思路。",
-  "下面的 <whiteboard> 是当前白板的文字版（卡片、连线、分组、标签，以及文件卡片里抽出的文字摘要），<research-files> 是研究文件夹里的文件清单。用户消息开头的 [selected: n1 ...] 是用户当前选中的对象。",
+  "下面的 <whiteboard> 是当前白板的文字版（卡片、连线、分组、标签，以及文件卡片里抽出的文字摘要），<research-files> 是研究文件夹里的文件清单。用户消息开头的 [selected: n1 ...] 是用户当前选中的对象，紧跟着的 <selected-cards> 是它们的内容。",
   "回答时：",
   "1. 根据白板上的卡片、连线、分组和文件摘要，概括用户的思路；",
   "2. 指出缺的证据、没连上的论文、逻辑跳跃，以及下一步可以做什么；",
-  "3. 提到具体内容时引用卡片标题和文件路径；",
+  "3. 提到具体内容时引用卡片标题和文件路径；引用论文原文时，把 read_pdf_text、search_pdf 给的 link 写成 Markdown 链接，例如 [第 5 页](link)，用户点了能跳回原文；",
   "4. 不编造没出现在材料里的内容，材料不够就直接说还缺什么；",
   "5. 用户问别的问题也照常回答。",
   REPORT_GUIDE_HINT,
@@ -242,7 +243,7 @@ export class AIEngine {
         workingMessages = compactionPlan.retainedMessages;
       }
 
-      const tools = createBuiltInToolAgentTools(project, references);
+      const tools = createBuiltInToolAgentTools(project, references, { board: !isFolderChatProject(project) });
       const memoryContext = sessionMemory
         ? `以下是当前会话的压缩记忆，仅用于保持对话连续性。当前用户消息和工具读取到的项目状态优先。\n${sessionMemory.summary}`
         : undefined;

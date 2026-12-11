@@ -14,7 +14,9 @@ import {
   askAiAboutSelection,
   clearReadingContext,
   formatReadingContext,
+  includedReadingContextAtom,
   readingContextAtom,
+  readingExclusionAtom,
   subscribeReadingAiDraft,
   updateReadingContext,
   SELECTION_SETTLE_MS,
@@ -151,5 +153,25 @@ describe("selection drafts", () => {
     const again = vi.fn();
     subscribeReadingAiDraft(again)();
     expect(again).not.toHaveBeenCalled();
+  });
+});
+
+describe("leaving the reading context out of a message", () => {
+  afterEach(() => store.set(readingExclusionAtom, {}));
+
+  it("drops the document or just the selected text until the user reads or selects something else", () => {
+    updateReadingContext(pdf, { page: 2, selection: { text: "摘录甲", page: 2 } });
+    store.set(readingExclusionAtom, { selection: "摘录甲" });
+    expect(store.get(includedReadingContextAtom)).toMatchObject({ path: pdf.path, selection: undefined });
+    expect(formatReadingContext()).not.toContain("摘录甲");
+    updateReadingContext(pdf, { selection: { text: "another", page: 2 } });
+    expect(store.get(includedReadingContextAtom)?.selection?.text).toBe("another");
+
+    store.set(readingExclusionAtom, { path: pdf.path });
+    expect(store.get(includedReadingContextAtom)).toBeNull();
+    expect(formatReadingContext()).toBe("");
+    store.set(activeTabAtom, markdown);
+    store.set(activeResourceTabAtom, markdown);
+    expect(store.get(includedReadingContextAtom)).toMatchObject({ path: markdown.path });
   });
 });

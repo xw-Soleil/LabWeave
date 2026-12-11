@@ -27,6 +27,7 @@ import {
   DEFAULT_RESEARCH_CONTEXT_CHARS,
   estimateResearchContextTokens,
   formatResearchFiles,
+  formatSelectedObjects,
   getResearchContextCharBudget,
   truncateToBudget,
 } from "./ResearchContext";
@@ -186,5 +187,80 @@ describe("buildResearchContext", () => {
     expect(context).toContain("研究文件夹现在读不了");
     expect(context).toContain("无法打开研究文件夹");
     mocks.listError = null;
+  });
+});
+
+describe("formatSelectedObjects", () => {
+  const rect = { x: 0, y: 0, w: 1, h: 1 };
+  const card = (id: string, title: string, text = title, extra = {}) => ({
+    id,
+    type: "TextNode",
+    title,
+    text,
+    notes: "",
+    rect,
+    color: null,
+    ...extra,
+  });
+  const refs: Record<string, string> = { a: "n1", s: "n2", ab: "e1" };
+  const refOf = (uuid: string) => refs[uuid];
+
+  it("lists the selected cards, groups and links with their contents", () => {
+    const text = formatSelectedObjects(
+      {
+        cards: [
+          card("a", "注意力机制", "注意力机制\n用加权求和代替循环", { notes: "和 b 对比" }),
+          card("b", "Transformer", "Transformer", {
+            file: { path: "论文/t.pdf", kind: "pdf", pages: 10, page: 3 },
+          }),
+        ],
+        sections: [{ id: "s", title: "方法", children: ["a", "b"], notes: "", rect, color: null }],
+        edges: [{ id: "ab", type: "LineEdge", from: "a", to: "b", label: "改进" }],
+      },
+      refOf,
+    );
+    expect(text).toBe(
+      [
+        "<selected-cards>",
+        "- n1 「注意力机制」",
+        "  注意力机制\n用加权求和代替循环",
+        "  备注：和 b 对比",
+        "- n2 分组「方法」，里面有 2 个对象",
+        "- e1 连线 「注意力机制」 → 「Transformer」：改进",
+        "</selected-cards>",
+      ].join("\n"),
+    );
+  });
+
+  it("names the file of a file card and leaves out cards that were not selected", () => {
+    const text = formatSelectedObjects(
+      {
+        cards: [card("b", "T", "T", { file: { path: "论文/t.pdf", kind: "pdf", pages: 10, page: 3 } })],
+        sections: [],
+        edges: [],
+      },
+      (uuid) => (uuid === "b" ? "n4" : undefined),
+    );
+    expect(text).toContain("- n4 「T」 文件 论文/t.pdf 第 3 页");
+    expect(formatSelectedObjects({ cards: [card("x", "X")], sections: [], edges: [] }, () => undefined)).toBe("");
+  });
+
+  it("lists only the refs of what does not fit", () => {
+    const text = formatSelectedObjects(
+      { cards: [card("a", "A", "长".repeat(100)), card("s", "B", "长".repeat(100))], sections: [], edges: [] },
+      refOf,
+      120,
+    );
+    expect(text).toContain("- n1 「A」");
+    expect(text).not.toContain("- n2");
+    expect(text).toContain("n2 的内容太长没有放进来");
+  });
+});
+
+describe("composeResearchContext without a board", () => {
+  it("says no board is open instead of calling it empty", () => {
+    const text = composeResearchContext({ whiteboardMarkdown: "", filesText: "- a.pdf", budget: 1000, noBoard: true });
+    expect(text).toContain("现在没有打开白板");
+    expect(text).not.toContain("白板是空的");
   });
 });

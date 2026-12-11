@@ -158,6 +158,9 @@ describe("PDF tool access", () => {
   });
 });
 
+// 研究文件夹 /research 里的 a.pdf：回答里引用的页码链接，点了能打开这一页
+const pageLink = (page: number) => `rwb://open?project=research&path=a.pdf&page=${page}`;
+
 describe("PDF tools", () => {
   it("returns page-labelled text for at most ten pages and releases its worker", async () => {
     const result = await readPdfText({ path: "/research/a.pdf", pages: "3-5" });
@@ -165,9 +168,9 @@ describe("PDF tools", () => {
       path: "/research/a.pdf",
       pageCount: 20,
       pages: [
-        { page: 3, text: "Page 3" },
-        { page: 4, text: "Page 4" },
-        { page: 5, text: "Page 5" },
+        { page: 3, text: "Page 3", link: pageLink(3) },
+        { page: 4, text: "Page 4", link: pageLink(4) },
+        { page: 5, text: "Page 5", link: pageLink(5) },
       ],
       truncated: false,
     });
@@ -195,14 +198,16 @@ describe("PDF tools", () => {
     TestWorker.total = 70;
     const result = await searchPdf({ path: "/research/a.pdf", query: "term" });
     expect(result.matches).toHaveLength(50);
-    expect(result.matches[0]).toEqual({ page: 1, text: "before term after" });
+    expect(result.matches[0]).toEqual({ page: 1, text: "before term after", link: pageLink(1) });
     expect(result.truncated).toBe(true);
     await expect(searchPdf({ path: "/research/a.pdf", query: " " })).rejects.toThrow("pdf.invalidQuery");
     await expect(searchPdf({ path: "/research/a.pdf", query: "x".repeat(201) })).rejects.toThrow("pdf.invalidQuery");
   });
   it("handles scanned pages and no search hits without inventing text", async () => {
     TestWorker.text = () => "";
-    expect((await readPdfText({ path: "/research/a.pdf", pages: "1" })).pages).toEqual([{ page: 1, text: "" }]);
+    expect((await readPdfText({ path: "/research/a.pdf", pages: "1" })).pages).toEqual([
+      { page: 1, text: "", link: pageLink(1) },
+    ]);
     expect((await searchPdf({ path: "/research/a.pdf", query: "missing" })).matches).toEqual([]);
   });
   it("enforces PDF copy permissions and exposes only stable error codes", async () => {
@@ -250,7 +255,7 @@ describe("PDF tools", () => {
         "A Needle in the paper",
       );
       expect((await searchPdf({ path: "/research/a.pdf", query: "needle" })).matches).toEqual([
-        { page: 1, text: "A Needle in the paper" },
+        { page: 1, text: "A Needle in the paper", link: pageLink(1) },
       ]);
       expect(network).not.toHaveBeenCalled();
     } finally {

@@ -279,6 +279,8 @@ const opening = new Map<string, Promise<DocumentTab>>();
 export interface PdfTarget {
   page: number;
   annotationId?: string;
+  /** AI 回答里的引用带过来的原句：打开后用阅读器的查找把它标出来 */
+  quote?: string;
 }
 
 export async function openDocumentFile(

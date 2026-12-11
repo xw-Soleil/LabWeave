@@ -1,5 +1,6 @@
 import type { Project } from "@/core/Project";
 import { buildAiSidecar, type ResearchSidecar } from "@/core/research/AiSidecarBuilder";
+import { isFolderChatProject } from "@/core/research/FolderChatProject";
 import { ResearchFolder, type ResearchFileEntry } from "@/core/research/ResearchFolder";
 import { serialize } from "@graphif/serializer";
 
@@ -42,17 +43,21 @@ export function composeResearchContext({
   whiteboardMarkdown,
   filesText,
   budget,
+  noBoard = false,
 }: {
   whiteboardMarkdown: string;
   filesText: string;
   budget: number;
+  /** 没开白板，对话归研究文件夹（FolderChatProject） */
+  noBoard?: boolean;
 }): string {
   const whiteboardShare = Math.floor(budget * WHITEBOARD_SHARE);
   const filesBudget = Math.max(budget - Math.min(whiteboardMarkdown.length, whiteboardShare), 0);
   const files = truncateToBudget(filesText, filesBudget);
   const whiteboard = truncateToBudget(whiteboardMarkdown, Math.max(budget - files.length, 0));
+  const emptyBoard = noBoard ? "（现在没有打开白板，这段对话归研究文件夹，白板工具用不了）" : "（白板是空的）";
   return [
-    `<whiteboard>\n${whiteboard || "（白板是空的）"}\n</whiteboard>`,
+    `<whiteboard>\n${whiteboard || emptyBoard}\n</whiteboard>`,
     `<research-files>\n${files || "（还没有选研究文件夹，或文件夹里没有文件）"}\n</research-files>`,
   ].join("\n\n");
 }
@@ -105,18 +110,100 @@ function getWorkspaceFileName(project: Project): string {
   return project.uri.scheme === "file" ? (project.uri.path.split("/").pop() ?? "") : "";
 }
 
-/** 读当前（含未保存改动的）白板和研究文件夹，拼成放进系统提示的上下文 */
-export async function buildResearchContext(project: Project, contextWindowTokens?: number): Promise<string> {
-  const { markdown } = buildAiSidecar({
+/** 白板（含未保存改动）的文字版；没开白板（对话归研究文件夹）时是空的 */
+export function buildWhiteboardMarkdown(project: Project): string {
+  if (isFolderChatProject(project)) return "";
+  return buildAiSidecar({
     serializedStage: serialize(project.stage),
     tags: project.tags,
     metadata: project.metadata,
     workspaceFile: getWorkspaceFileName(project),
+  }).markdown;
+}
+
+const SELECTED_TEXT_CHARS = 1500;
+const SELECTED_NOTES_CHARS = 500;
+export const SELECTED_CONTEXT_MAX_CHARS = 12_000;
+
+function clipText(text: string, max: number): string {
+  const flat = text.trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/**
+ * 选中对象的内容，跟在用户消息开头的 [selected: …] 后面：AI 不用再调工具就知道选的是什么。
+ * 每张卡片的文字截到 1500 字、备注 500 字；总长超出上限时后面的只列编号。
+ */
+export function formatSelectedObjects(
+  sidecar: Pick<ResearchSidecar, "cards" | "sections" | "edges">,
+  refOf: (uuid: string) => string | undefined,
+  maxChars = SELECTED_CONTEXT_MAX_CHARS,
+): string {
+  const titles = new Map<string, string>();
+  for (const card of sidecar.cards) titles.set(card.id, card.title || clipText(card.text, 30));
+  for (const section of sidecar.sections) titles.set(section.id, section.title);
+  const name = (id: string) => `「${titles.get(id) || refOf(id) || "?"}」`;
+  const entries: { ref: string; text: string }[] = [];
+  for (const card of sidecar.cards) {
+    const ref = refOf(card.id);
+    if (!ref) continue;
+    const file = card.file
+      ? ` 文件 ${card.file.path}${card.file.page ? ` 第 ${card.file.page} 页` : ""}`
+      : card.url
+        ? ` 链接 ${card.url}`
+        : "";
+    const body = card.text && card.text !== card.title ? `\n  ${clipText(card.text, SELECTED_TEXT_CHARS)}` : "";
+    const notes = card.notes ? `\n  备注：${clipText(card.notes, SELECTED_NOTES_CHARS)}` : "";
+    entries.push({ ref, text: `- ${ref} ${name(card.id)}${file}${body}${notes}` });
+  }
+  for (const section of sidecar.sections) {
+    const ref = refOf(section.id);
+    if (!ref) continue;
+    const notes = section.notes ? `\n  备注：${clipText(section.notes, SELECTED_NOTES_CHARS)}` : "";
+    entries.push({ ref, text: `- ${ref} 分组${name(section.id)}，里面有 ${section.children.length} 个对象${notes}` });
+  }
+  for (const edge of sidecar.edges) {
+    const ref = refOf(edge.id);
+    if (!ref) continue;
+    const label = edge.label ? `：${clipText(edge.label, SELECTED_NOTES_CHARS)}` : "";
+    entries.push({ ref, text: `- ${ref} 连线 ${name(edge.from)} → ${name(edge.to)}${label}` });
+  }
+  if (entries.length === 0) return "";
+  const lines: string[] = [];
+  let used = 0;
+  const omitted: string[] = [];
+  for (const entry of entries) {
+    if (used + entry.text.length > maxChars) omitted.push(entry.ref);
+    else {
+      lines.push(entry.text);
+      used += entry.text.length + 1;
+    }
+  }
+  if (omitted.length > 0) lines.push(`…（${omitted.join(" ")} 的内容太长没有放进来，需要时用工具查看）`);
+  return `<selected-cards>\n${lines.join("\n")}\n</selected-cards>`;
+}
+
+/** 用户选中的那些对象的内容；只把选中的对象拿去生成文字版，不用整块白板 */
+export function buildSelectedContext(
+  project: Project,
+  objects: readonly { uuid: string }[],
+  refOf: (uuid: string) => string | undefined,
+): string {
+  if (objects.length === 0 || isFolderChatProject(project)) return "";
+  const { json } = buildAiSidecar({
+    serializedStage: serialize(objects),
+    workspaceFile: getWorkspaceFileName(project),
   });
+  const selected = new Set(objects.map((object) => object.uuid));
+  return formatSelectedObjects(json, (uuid) => (selected.has(uuid) ? refOf(uuid) : undefined));
+}
+
+export async function buildResearchContext(project: Project, contextWindowTokens?: number): Promise<string> {
   return composeResearchContext({
-    whiteboardMarkdown: markdown,
+    whiteboardMarkdown: buildWhiteboardMarkdown(project),
     filesText: await readResearchFilesText(),
     budget: getResearchContextCharBudget(contextWindowTokens),
+    noBoard: isFolderChatProject(project),
   });
 }
 

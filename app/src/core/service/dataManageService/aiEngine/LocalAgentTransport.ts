@@ -9,7 +9,13 @@ import { AIChatSessionStore, getAIChatProjectKey, getStoredLocalAgentSession } f
 import { RESEARCH_ASSISTANT_GUIDE, type AIMessageMetadata } from "./AIEngine";
 import type { AIObjectReferenceRegistry } from "./AIObjectReferenceRegistry";
 import { openLocalAgentWhiteboardTools, type LocalAgentWhiteboardTools } from "./LocalAgentMcpHost";
-import { buildResearchContext } from "./ResearchContext";
+import { isFolderChatProject } from "@/core/research/FolderChatProject";
+import {
+  buildResearchContext,
+  buildWhiteboardMarkdown,
+  DEFAULT_RESEARCH_CONTEXT_CHARS,
+  truncateToBudget,
+} from "./ResearchContext";
 import {
   buildLocalAgentMcpServers,
   createLocalAgentStream,
@@ -47,10 +53,29 @@ export type LocalAgentTransportOptions = {
 export type LocalAgentPromptContext = {
   firstPrompt: boolean;
   workspace?: string;
+  /**
+   * board：程序自己开的地址，工具直接作用于这块白板；workspace：开发版的命令行，工具要填 workspace；
+   * none：没有白板工具（草稿、程序连不上）。不填按 workspace 有没有来定（老的调用方式）
+   */
+  tools?: "board" | "workspace" | "none";
+  /** 没开白板，对话归研究文件夹 */
+  noBoard?: boolean;
   researchContext?: string;
   readingContext?: string;
   recentHistory?: string;
+  /** 上一条消息之后白板改过：有工具时只提醒一句，没工具时是新的白板文字版 */
+  boardUpdate?: string;
 };
+
+function describeWorkspace(context: LocalAgentPromptContext): string {
+  if (context.noBoard)
+    return "现在没有打开白板，这段对话归研究文件夹，白板工具用不了。用户正在读的文档见 <reading-context>；需要时直接读研究文件夹里的文件。";
+  const tools = context.tools ?? (context.workspace ? "workspace" : "none");
+  if (tools === "board") return "research-workbench 的白板工具直接作用于用户正在看的这块白板，不用填 workspace。";
+  if (tools === "workspace" && context.workspace)
+    return `当前工作区相对研究文件夹的路径：${JSON.stringify(context.workspace)}。调用白板工具时 workspace 填这个路径。`;
+  return "白板工具现在用不了（白板还没保存，或这个程序连不上），只能根据下面的白板文字版回答。";
+}
 
 function messageText(message: UIMessage<AIMessageMetadata>): string {
   return message.parts
@@ -66,19 +91,16 @@ export function buildLocalAgentPrompt(
   const text = messageText(message);
   // 前面拼了工作区说明，程序就把命令当普通文字交给模型
   if (isLocalAgentCommand(text)) return [{ type: "text", text: text.trim() }];
-  const workspace = context.workspace
-    ? `当前工作区相对研究文件夹的路径：${JSON.stringify(context.workspace)}。调用白板工具时 workspace 填这个路径。`
-    : "当前是未保存的草稿，白板工具用不了，只能根据下面的白板文字版回答。";
+  const guide = context.noBoard
+    ? RESEARCH_ASSISTANT_GUIDE
+    : `${RESEARCH_ASSISTANT_GUIDE}\n需要更细的信息时可以调用工具查看白板对象；提到 n1、e1 这样的对象引用时用反引号包裹，方便用户点击定位。可以通过 research-workbench 的工具修改白板，改之前先说明要做什么。`;
   return [
     {
       type: "text",
       text: [
-        ...(context.firstPrompt
-          ? [
-              `${RESEARCH_ASSISTANT_GUIDE}\n需要更细的信息时可以调用工具查看白板对象；提到 n1、e1 这样的对象引用时用反引号包裹，方便用户点击定位。可以通过 research-workbench 的工具修改白板，改之前先说明要做什么。`,
-            ]
-          : []),
-        workspace,
+        ...(context.firstPrompt ? [guide] : []),
+        describeWorkspace(context),
+        context.boardUpdate ? `<board-changed>\n${context.boardUpdate}\n</board-changed>` : "",
         context.readingContext,
         ...(context.firstPrompt
           ? [
@@ -109,7 +131,13 @@ export function formatLocalAgentHistory(messages: UIMessage<AIMessageMetadata>[]
 }
 
 type SendOptions = Parameters<ChatTransport<UIMessage<AIMessageMetadata>>["sendMessages"]>[0];
-type ChatSession = LocalAgentSession & { firstPrompt: boolean; cwd: string; mcpServers: McpServer[] };
+type ChatSession = LocalAgentSession & {
+  firstPrompt: boolean;
+  cwd: string;
+  mcpServers: McpServer[];
+  /** 上一次发给程序时白板的文字版，用来看这之后白板改没改 */
+  boardText?: string;
+};
 /** 看上下文用量的命令和它原样的回复（Markdown），由界面解析成弹窗 */
 export type LocalAgentContextReport = { command: string; text: string };
 
@@ -256,14 +284,27 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       // 命令单独发，白板说明和历史留给下一条普通消息
       const command = isLocalAgentCommand(messageText(message));
       const firstPrompt = session.firstPrompt && !command;
+      const noBoard = isFolderChatProject(project);
+      const server = session.mcpServers[0];
+      const tools = !server ? "none" : "type" in server && server.type === "http" ? "board" : "workspace";
+      const boardText = command || noBoard ? undefined : buildWhiteboardMarkdown(project);
+      const boardChanged = !firstPrompt && boardText !== undefined && boardText !== session.boardText;
       const blocks = buildLocalAgentPrompt(message, {
         firstPrompt,
         readingContext,
+        noBoard,
+        tools,
         workspace: project.uri.scheme === "file" ? ResearchFolder.toRelative(project.uri.fsPath) : undefined,
         researchContext: firstPrompt ? await buildResearchContext(project) : undefined,
         recentHistory:
           firstPrompt && !session.loaded ? formatLocalAgentHistory(options.messages.slice(0, messageIndex)) : undefined,
+        boardUpdate: boardChanged
+          ? tools === "none"
+            ? truncateToBudget(boardText || "（白板现在是空的）", DEFAULT_RESEARCH_CONTEXT_CHARS)
+            : "白板在上一条消息之后改过，需要时先用 dump_workspace 看最新内容。"
+          : undefined,
       });
+      if (boardText !== undefined) session.boardText = boardText;
       signal.throwIfAborted();
       this.update = (update) => {
         const mapped = mapSessionUpdate(update, state);

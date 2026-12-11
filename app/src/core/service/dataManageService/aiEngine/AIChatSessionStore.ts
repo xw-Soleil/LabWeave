@@ -2,6 +2,7 @@ import type { AIMessageMetadata } from "@/core/service/dataManageService/aiEngin
 import type { AIChatSessionMemory } from "@/core/service/dataManageService/aiEngine/AIChatSessionMemory";
 import type { LocalAgentSessionRecovery } from "./LocalAgent";
 import { isActivatedSkillSnapshot } from "./AISkillSession";
+import { splitSelectionContext } from "./AIToolUIPart";
 import type { ActivatedSkillSnapshot } from "./AISkills";
 import { LazyStore } from "@tauri-apps/plugin-store";
 import type { UIMessage } from "ai";
@@ -320,10 +321,7 @@ function extractText(message: UIMessage<AIMessageMetadata>): string {
 function createAutomaticTitle(messages: UIMessage<AIMessageMetadata>[]): string | undefined {
   const firstUserMessage = messages.find((message) => message.role === "user");
   if (!firstUserMessage) return undefined;
-  const title = extractText(firstUserMessage)
-    .replace(/^\[selected:\s+(?:[ne]\d+\s*)+\]\s*/i, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  const title = splitSelectionContext(extractText(firstUserMessage)).body.replace(/\s+/g, " ").trim();
   if (!title) return undefined;
   return title.length > 36 ? `${title.slice(0, 36)}…` : title;
 }

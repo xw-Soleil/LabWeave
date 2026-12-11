@@ -620,16 +620,14 @@ export default function DockedArea({
   const commitSideWidth = (edge: FixedSideEdge, width: number) =>
     localStorage.setItem(SIDE_PANEL_WIDTH_STORAGE_KEY[edge], String(width));
 
-  // 没有工作区时 AI 对话用不上，先藏起来
-  const hasWorkspace = tabs.some((tab) => tab instanceof Project && !tab.closing);
+  // 没开白板时 AI 对话照样显示，对话归研究文件夹（FolderChatProject）
   const aiTab = findResearchPanelTab("ai", tabs);
-  const hiddenTabId = hasWorkspace ? undefined : aiTab?.id;
   const { main, sides } = separateFixedSideGroups(root);
 
   const groupTabsOf = (group: TabGroup) =>
     group.tabIds.flatMap((id) => {
       const tab = tabs.find((candidate) => candidate.id === id && candidate.layout === "docked");
-      return tab && tab.id !== hiddenTabId ? [tab] : [];
+      return tab ? [tab] : [];
     });
   const shownTabOf = (group: TabGroup, groupTabs: Tab[]) =>
     groupTabs.find((tab) => tab.id === group.activeTabId) ?? groupTabs.at(-1);

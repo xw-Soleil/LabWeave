@@ -535,6 +535,14 @@ export function PdfReaderContent({
     };
   }, [query, searchOpen, search, onError]);
 
+  // 从 AI 回答里的引用点过来时带着原句：打开查找把它标出来。每次点都是新的目标，同一句也重新查
+  const quotedTarget = tab.pdfTarget?.quote ? tab.pdfTarget : undefined;
+  useEffect(() => {
+    if (!quotedTarget?.quote) return;
+    setQuery(quotedTarget.quote);
+    setSearchOpen(true);
+  }, [quotedTarget]);
+
   const activeResult = searchState.results[searchState.activeResultIndex];
   useEffect(() => {
     if (!searchOpen || !activeResult || !scroll) return;

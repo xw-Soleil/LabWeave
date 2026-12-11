@@ -14,10 +14,11 @@ import {
 import { PdfReaderEngine, pdfReaderError, readPdfBuffer } from "./PdfReader";
 import { pdfWithTimeout } from "./PdfDocument";
 
+/** link 是能点回这一页的 rwb:// 链接，AI 在回答里引用时照原样写成 Markdown 链接 */
 export interface PdfReadResult {
   path: string;
   pageCount: number;
-  pages: { page: number; text: string }[];
+  pages: { page: number; text: string; link?: string }[];
   truncated: boolean;
   stoppedAt?: { page: number; character: number };
 }
@@ -25,8 +26,23 @@ export interface PdfReadResult {
 export interface PdfSearchResult {
   path: string;
   pageCount: number;
-  matches: { page: number; text: string }[];
+  matches: { page: number; text: string; link?: string }[];
   truncated: boolean;
+}
+
+/** 这篇 PDF 每一页的链接：文献库里的按文献库记，项目里的按相对路径记，别处的记完整路径 */
+async function pageLinker(path: string): Promise<(page: number) => string | undefined> {
+  const [{ recordLink }, { Settings }] = await Promise.all([
+    import("./ReportTools"),
+    import("@/core/service/Settings"),
+  ]);
+  const root = ResearchFolder.getRoot();
+  const library = Settings.literatureLibraryPath;
+  const where: Record<string, string> =
+    library && ResearchFolder.isInside(path, library)
+      ? { library: ResearchFolder.toRelative(path, library) }
+      : { file: root && ResearchFolder.isInside(path, root) ? ResearchFolder.toRelative(path, root) : path };
+  return (page) => recordLink(root, { ...where, page });
 }
 
 export async function resolveReadablePdfPath(input: string): Promise<string> {
@@ -147,11 +163,12 @@ export async function readPdfText(
   return withPdf(input.path, options.signal, async (engine, pdf, path) => {
     if (end > pdf.pageCount) throw new Error("pdf.invalidPages");
     const result: PdfReadResult = { path, pageCount: pdf.pageCount, pages: [], truncated: false };
+    const link = await pageLinker(path);
     let remaining = 20000;
     for (let page = start; page <= end; page++) {
       const text = await engine.extractText(pdf, [page - 1]).toPromise();
       const kept = text.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, "");
-      result.pages.push({ page, text: kept });
+      result.pages.push({ page, text: kept, link: link(page) });
       remaining -= kept.length;
       if (kept.length < text.length || (!remaining && page < end)) {
         result.truncated = true;
@@ -208,12 +225,14 @@ export async function searchPdf(
           )
           .toPromise()
       : [];
+    const link = await pageLinker(path);
     return {
       path,
       pageCount: pdf.pageCount,
       matches: matches.map((match, index) => ({
         page: match.pageIndex + 1,
         text: (snippets[index] ?? "").slice(0, 400),
+        link: link(match.pageIndex + 1),
       })),
       truncated: found.total > matches.length,
     };

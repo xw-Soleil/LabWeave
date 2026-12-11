@@ -3238,7 +3238,6 @@ research:
     rail:
       workspace: 白板
       ai: AI 对话
-      aiNeedsWorkspace: AI 对话（打开白板后可用）
       files: 文件
       library: 文献库
       summary: 阶段总结
@@ -3909,8 +3908,8 @@ research:
       autoSaveFailed: "自动保存失败，改动还没有写进文件：{{error}}。稍后会自动再试，也可以手动保存。"
   ai:
     title: AI 助手
-    noWorkspace: 先打开一个白板
-    noWorkspaceHint: AI 会读当前白板上的卡片、连线和分组，打开白板后就能问它了。
+    noWorkspace: 先选一个研究文件夹
+    noWorkspaceHint: AI 的对话跟着研究文件夹保存。选好研究文件夹后，不开白板也能问它。
     setupTitle: 先在设置里填 AI 接口
     setupDescription: 还没有填：{{missing}}。填好后就可以问 AI 了。
     setupMissingSeparator: 、
@@ -3924,8 +3923,13 @@ research:
     quickPrompts:
       lineOfThought: 我的思路是什么？
       whatIsMissing: 还缺什么？
+      explainSelected: 解释一下我选中的这几张卡片
+      summarizeReading: "总结一下我正在读的「{{title}}」"
+      folderOverview: 研究文件夹里都有哪些材料？
+      readingList: 按研究文件夹里的材料，帮我排一个阅读顺序
     inputPlaceholder: 问问白板上的内容，例如：这几篇论文之间是什么关系？
     inputPlaceholderCommands: 问问白板上的内容；输入 / 可以用命令，比如 /compact
+    inputPlaceholderFolder: 问问研究文件夹里的材料，例如：这几篇论文讲的是什么？
     link:
       confirm: 用浏览器打开这个链接？
     composer:
@@ -3948,6 +3952,15 @@ research:
       copy: 复制这条回答
       copied: 已复制
       contextOpen: 点开看明细
+      folder: 研究文件夹
+      folderHint: 没打开白板，AI 看研究文件夹里的文件清单
+      readingPage: "{{title}} · 第 {{page}} 页"
+      readingHint: 这条消息会带上你正在读的文档和页码
+      removeReading: 这条消息不带正在读的文档
+      quoteHint: 这条消息会带上你在文档里选中的这段文字
+      removeQuote: 这条消息不带选中的文字
+      addReading: "+ 带上「{{title}}」"
+      sentSelected: "带了 {{count}} 个选中的对象"
     contextDialog:
       title: 上下文用量
       isolated: "在这段对话的副本里跑 /{{command}} 统计，副本随后删掉，不占这段对话的上下文"
@@ -3962,6 +3975,143 @@ research:
       deferred: 灰色的几项按需加载，还没算进已用量
       memoryFiles: 记忆文件
     emptyDescriptionLocal: "{{name}} 会读当前白板上的卡片、连线、分组和文件摘要，也能按你的要求改白板，改之前会先说明要做什么。"
+    emptyTitleFolder: 问问研究文件夹里的材料
+    emptyDescriptionFolder: 现在没有打开白板。AI 会看研究文件夹里的文件清单和你正在读的文档；打开白板后，换成那块白板的对话。
+    emptyDescriptionFolderLocal: "现在没有打开白板。{{name}} 会看研究文件夹里的文件和你正在读的文档；打开白板后，换成那块白板的对话。"
+    emptyHint: 先选中卡片，或在 PDF 里选中一段文字再问，AI 会一起看到。回答里的页码可以点回原文。
+    emptyHintFolder: 在 PDF 里选中一段文字再问，AI 会一起看到。回答里的页码可以点回原文。
+    folderChatLoading: 正在准备对话…
+    folderChatFailed: "对话没准备好：{{message}}"
+    chat:
+      history: 会话历史
+      new: 新建会话
+      close: 关闭 AI 面板
+      loadFailed: "会话没加载出来：{{message}}"
+      loading: 正在加载会话…
+      historyHint: 每个会话各有自己的聊天记录，跟着这块白板保存。
+      historyHintFolder: 没打开白板时的会话跟着研究文件夹保存；打开白板后换成那块白板的会话。
+      titleLabel: 会话标题
+      saveTitle: 保存标题
+      messageCount: "{{count}} 条消息"
+      actions: "「{{title}}」的操作"
+      rename: 重命名
+      delete: 删除
+      deleteTitle: 删除这个会话？
+      deleteDescription: "「{{title}}」的聊天记录会从本机删除。AI 在这个会话里对白板做的修改不会撤销。"
+      cancel: 取消
+      referencesSaveFailed: "卡片编号没保存上：{{message}}"
+      operationFailed: "操作没成功：{{message}}"
+      saveFailed: "会话没保存上：{{message}}"
+    reasoning:
+      streaming: 正在思考
+      done: 思考过程
+    tool:
+      asks: "AI 想要：{{name}}"
+      deny: 拒绝
+      allowOnce: 允许这一次
+      approvalFailed: "没提交上：{{message}}"
+    toolState:
+      input-streaming: 准备中
+      input-available: 进行中
+      approval-requested: 等你批准
+      approval-responded: 已批准
+      output-available: 完成
+      output-error: 没成功
+    tools:
+      get_all_nodes: 查看所有卡片
+      delete_node: 删除卡片
+      delete_nodes: 删除几张卡片
+      delete_selected_nodes: 删除选中的卡片
+      delete_all_nodes: 清空白板
+      edit_text_node: 修改卡片文字
+      edit_image_node: 修改图片卡片
+      auto_layout_dag: 自动排版
+      create_text_node: 新建卡片
+      generate_node_tree_by_text: 按文字生成一组卡片
+      expand_node_tree_from_node: 从卡片展开分支
+      search_text_nodes_by_regex: 在白板上查找文字
+      get_children: 查看下一级卡片
+      get_parents: 查看上一级卡片
+      batch_change_color: 改卡片颜色
+      get_object_details: 查看对象详情
+      check_connections: 查看连线
+      create_edges: 连线
+      change_edge_text: 修改连线文字
+      select_objects: 选中对象
+      get_selected_nodes: 查看选中的卡片
+      get_nodes_in_viewport: 查看视野里的卡片
+      get_selected_refs: 查看选中的对象
+      breadth_expand_node: 横向展开卡片
+      depth_expand_node: 纵向展开卡片
+      sort_selected_nodes_by_y: 按上下位置排序
+      sort_selected_nodes_by_x: 按左右位置排序
+      search_and_add_image_node: 搜图放到白板
+      recognize_image: 识别图片内容
+      dump_workspace: 读取整块白板
+      create_file_card: 放文件卡片
+      create_text_node_at: 在指定位置新建卡片
+      create_section: 新建分组
+      move_nodes: 移动卡片
+      read_pdf_text: 读 PDF 原文
+      search_pdf: 在 PDF 里查找
+      read_report_guide: 读汇报写法说明
+      read_activity_log: 读研究记录
+      list_snapshots: 查看快照
+      compare_snapshots: 对比快照
+      read_annotations: 读 PDF 批注
+    usage:
+      label: "上下文 {{summary}}"
+      context: "上下文：{{summary}}"
+      basis: 用量按最后一步模型的输入和输出算
+      lastInput: "最后输入：{{value}}"
+      lastOutput: "最后输出：{{value}}"
+      sessionTotal: "这个会话累计：{{value}}"
+      limitSource: "上限来源：{{source}}"
+      limitLoading: 正在获取上限
+      limitFailed: 上限没获取到
+      limitUnknown: 上限未知
+      sourceManual: 手动设置
+      sourceUnknown: 未知
+      none: 暂无
+      error: "出错：{{message}}"
+      setManually: 可以在 AI 设置里手动填上下文窗口大小
+    answer:
+      saveNote: 存为笔记
+      placeOnBoard: 放到白板（选中一张卡片时连到它）
+      noteSaved: "已存为 {{name}}"
+      noteFailed: "没存上：{{message}}"
+    errors:
+      retry: 重试
+      auth:
+        title: AI 服务不认这个密钥
+        fix: 到 AI 设置里检查 API 密钥：有没有填错、多了空格，或者已经作废。
+      quota:
+        title: 这个账号的额度用完了
+        fix: 到服务商的网站充值，或换一个还有额度的密钥，再点重试。
+      rateLimit:
+        title: 请求太频繁，服务商要你稍等
+        fix: 等几十秒再点重试；经常这样的话，换一个用的人少些的模型。
+      model:
+        title: 服务商那里没有这个模型
+        fix: 到 AI 设置里核对模型名，大小写和版本号都要和服务商写的一致，也可以从模型列表里选。
+      context:
+        title: 对话太长，超出了模型一次能看的量
+        fix: 新建一个会话再问，或者在 AI 设置里换一个上下文更大的模型。
+      notFound:
+        title: 接口地址不对
+        fix: 到 AI 设置里核对接口地址，和服务商文档里写的保持一致；也可以直接选一个服务商预设。
+      network:
+        title: 连不上 AI 服务
+        fix: 检查网络和代理；用的是本机服务（比如 Ollama）时，确认那个程序开着。
+      timeout:
+        title: AI 服务太久没有回应
+        fix: 稍后点重试；一直这样的话，检查网络或换一个模型。
+      server:
+        title: AI 服务那边出错了
+        fix: 这是服务商的问题，等一会儿再点重试。
+      unknown:
+        title: 这次请求没成功
+        fix: 看下面的原始报错；改好设置或等一会儿后点重试。
     localAgent:
       api: AI 接口
       localGroup: 本机 AI 程序

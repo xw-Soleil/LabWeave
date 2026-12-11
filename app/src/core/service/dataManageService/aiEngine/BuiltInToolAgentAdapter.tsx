@@ -29,10 +29,18 @@ export function getAgentBuiltInToolCatalog(): readonly BuiltInToolDefinition[] {
   return getListedBuiltInToolCatalog().filter(isReadOnlyBuiltInTool);
 }
 
-export function createBuiltInToolAgentTools(project: Project, references: AIObjectReferenceRegistry): ToolSet {
+/** board 为 false（没开白板，对话归研究文件夹）时去掉看白板卡片的工具，只留读 PDF、读记录这类 */
+export function createBuiltInToolAgentTools(
+  project: Project,
+  references: AIObjectReferenceRegistry,
+  { board = true }: { board?: boolean } = {},
+): ToolSet {
   const host = createLiveProjectBuiltInToolRuntimeHost(project, references);
+  const catalog = getAgentBuiltInToolCatalog().filter(
+    (definition) => board || (!definition.projectReferences.reads && !definition.projectReferences.allocates),
+  );
   return Object.fromEntries(
-    getAgentBuiltInToolCatalog().map((definition) => [
+    catalog.map((definition) => [
       definition.name,
       tool({
         description: definition.description,

@@ -289,7 +289,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
     const edge = sideEdgeOfGroup(group?.id);
     return !edge || (isSidePanelShown(sideStates[edge]) && group?.activeTabId === tab.id);
   };
-  // 没打开工作区时 AI 对话收起（见 DockedArea），按钮也变灰
+  // 没打开工作区时阶段小结的按钮变灰；AI 对话照样能开
   const hasWorkspace = tabs.some((tab) => tab instanceof Project && !tab.closing);
   const activeTab = useAtomValue(activeTabAtom);
   const docked = useAtomValue(dockedChromeAtom);
@@ -364,7 +364,6 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
           label={t("shell.rail.ai")}
           keyBindId="researchToggleAIChat"
           active={panelShown("ai")}
-          unavailableHint={hasWorkspace ? undefined : t("shell.rail.aiNeedsWorkspace")}
           onClick={() => emitResearchEvent("toggleAI")}
         >
           <MessageSquareText />

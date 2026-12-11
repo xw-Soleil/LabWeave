@@ -78,7 +78,22 @@ export function watchMarkdownReadingSelection(tab: DocumentTab, host: HTMLElemen
   };
 }
 
-export function formatReadingContext(context: ReadingContext | null = store.get(readingContextAtom)): string {
+/**
+ * 输入框上方阅读小标签上点了 ×：这篇文档、这段选中的文字先不发给 AI。
+ * 记的是文档路径和选中的那段字，换了文档、重新选了别的字自动恢复。
+ */
+export const readingExclusionAtom = atom<{ path?: string; selection?: string }>({});
+
+/** 去掉用户点 × 拿掉的部分之后，真正要发给 AI 的阅读上下文 */
+export const includedReadingContextAtom = atom<ReadingContext | null>((get) => {
+  const context = get(readingContextAtom);
+  const excluded = get(readingExclusionAtom);
+  if (!context || excluded.path === context.path) return null;
+  if (context.selection && excluded.selection === context.selection.text) return { ...context, selection: undefined };
+  return context;
+});
+
+export function formatReadingContext(context: ReadingContext | null = store.get(includedReadingContextAtom)): string {
   if (!context) return "";
   const { selection, ...document } = context;
   return [

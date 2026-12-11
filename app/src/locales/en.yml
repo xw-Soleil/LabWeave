@@ -3023,7 +3023,6 @@ research:
     rail:
       workspace: Boards
       ai: AI chat
-      aiNeedsWorkspace: AI chat (open a board first)
       files: Files
       library: Library
       summary: Stage summary
@@ -3694,8 +3693,8 @@ research:
       autoSaveFailed: "Autosave failed, so your changes are not in the file yet: {{error}}. It will try again later, or you can save manually."
   ai:
     title: AI assistant
-    noWorkspace: Open a board first
-    noWorkspaceHint: The AI reads the cards, links and groups on the current board. Open a board and start asking.
+    noWorkspace: Choose a research folder first
+    noWorkspaceHint: AI chats are saved with the research folder. Once you choose one, you can ask even with no board open.
     setupTitle: Set up the AI API in Settings first
     setupDescription: "Still missing: {{missing}}. Fill these in and you can start asking."
     setupMissingSeparator: ", "
@@ -3709,8 +3708,13 @@ research:
     quickPrompts:
       lineOfThought: What is my line of thought?
       whatIsMissing: What is missing?
+      explainSelected: Explain the cards I selected
+      summarizeReading: "Summarize “{{title}}”, which I'm reading"
+      folderOverview: What materials are in my research folder?
+      readingList: Suggest a reading order for the materials in my research folder
     inputPlaceholder: "Ask about the board, e.g. how are these papers related?"
     inputPlaceholderCommands: "Ask about the board; type / for commands such as /compact"
+    inputPlaceholderFolder: "Ask about your research folder, e.g. what are these papers about?"
     link:
       confirm: Open this link in your browser?
     composer:
@@ -3733,6 +3737,15 @@ research:
       copy: Copy this reply
       copied: Copied
       contextOpen: Click for details
+      folder: Research folder
+      folderHint: No board is open; the AI sees the file list of your research folder
+      readingPage: "{{title}} · p. {{page}}"
+      readingHint: This message includes the document you are reading and the page
+      removeReading: Leave out the document you are reading
+      quoteHint: This message includes the text you selected in the document
+      removeQuote: Leave out the selected text
+      addReading: "+ Include “{{title}}”"
+      sentSelected: "Sent with {{count}} selected objects"
     contextDialog:
       title: Context usage
       isolated: "Counted by running /{{command}} in a copy of this conversation, which is then deleted, so this conversation's context is untouched"
@@ -3747,6 +3760,143 @@ research:
       deferred: Grey rows load on demand and are not counted as used yet
       memoryFiles: Memory files
     emptyDescriptionLocal: "{{name}} reads the cards, links, groups and file excerpts on the current board, and can edit the board when you ask. It says what it will change first."
+    emptyTitleFolder: Ask about your research folder
+    emptyDescriptionFolder: No board is open. The AI sees the file list of your research folder and the document you are reading. Open a board to switch to that board's chats.
+    emptyDescriptionFolderLocal: "No board is open. {{name}} sees the files in your research folder and the document you are reading. Open a board to switch to that board's chats."
+    emptyHint: Select cards, or select text in a PDF, before asking and the AI sees them too. Page numbers in answers link back to the source.
+    emptyHintFolder: Select text in a PDF before asking and the AI sees it too. Page numbers in answers link back to the source.
+    folderChatLoading: Preparing the chat…
+    folderChatFailed: "Couldn't prepare the chat: {{message}}"
+    chat:
+      history: Chat history
+      new: New chat
+      close: Close AI panel
+      loadFailed: "Couldn't load the chats: {{message}}"
+      loading: Loading chats…
+      historyHint: Each chat keeps its own history and is saved with this board.
+      historyHintFolder: Chats started with no board open are saved with the research folder. Open a board to switch to that board's chats.
+      titleLabel: Chat title
+      saveTitle: Save title
+      messageCount: "{{count}} messages"
+      actions: "Actions for “{{title}}”"
+      rename: Rename
+      delete: Delete
+      deleteTitle: Delete this chat?
+      deleteDescription: "The history of “{{title}}” is deleted from this computer. Changes the AI made to the board in this chat are not undone."
+      cancel: Cancel
+      referencesSaveFailed: "Couldn't save the card references: {{message}}"
+      operationFailed: "That didn't work: {{message}}"
+      saveFailed: "Couldn't save the chat: {{message}}"
+    reasoning:
+      streaming: Thinking
+      done: Reasoning
+    tool:
+      asks: "The AI wants to: {{name}}"
+      deny: Deny
+      allowOnce: Allow once
+      approvalFailed: "Couldn't submit: {{message}}"
+    toolState:
+      input-streaming: Preparing
+      input-available: Running
+      approval-requested: Waiting for you
+      approval-responded: Approved
+      output-available: Done
+      output-error: Failed
+    tools:
+      get_all_nodes: List all cards
+      delete_node: Delete a card
+      delete_nodes: Delete cards
+      delete_selected_nodes: Delete selected cards
+      delete_all_nodes: Clear the board
+      edit_text_node: Edit card text
+      edit_image_node: Edit an image card
+      auto_layout_dag: Auto layout
+      create_text_node: New card
+      generate_node_tree_by_text: Build cards from text
+      expand_node_tree_from_node: Expand from a card
+      search_text_nodes_by_regex: Search the board
+      get_children: Look at child cards
+      get_parents: Look at parent cards
+      batch_change_color: Change card colors
+      get_object_details: Look at details
+      check_connections: Look at links
+      create_edges: Link cards
+      change_edge_text: Edit link text
+      select_objects: Select objects
+      get_selected_nodes: Look at selected cards
+      get_nodes_in_viewport: Look at cards in view
+      get_selected_refs: Look at the selection
+      breadth_expand_node: Expand sideways
+      depth_expand_node: Expand downwards
+      sort_selected_nodes_by_y: Sort top to bottom
+      sort_selected_nodes_by_x: Sort left to right
+      search_and_add_image_node: Find an image for the board
+      recognize_image: Describe an image
+      dump_workspace: Read the whole board
+      create_file_card: Add a file card
+      create_text_node_at: New card at a position
+      create_section: New group
+      move_nodes: Move cards
+      read_pdf_text: Read PDF text
+      search_pdf: Search a PDF
+      read_report_guide: Read the report guide
+      read_activity_log: Read the research log
+      list_snapshots: List snapshots
+      compare_snapshots: Compare snapshots
+      read_annotations: Read PDF annotations
+    usage:
+      label: "Context {{summary}}"
+      context: "Context: {{summary}}"
+      basis: Counted from the model's last input and output
+      lastInput: "Last input: {{value}}"
+      lastOutput: "Last output: {{value}}"
+      sessionTotal: "This chat in total: {{value}}"
+      limitSource: "Limit from: {{source}}"
+      limitLoading: loading the limit
+      limitFailed: limit unavailable
+      limitUnknown: limit unknown
+      sourceManual: your setting
+      sourceUnknown: unknown
+      none: none yet
+      error: "Error: {{message}}"
+      setManually: You can enter the context window size in the AI settings
+    answer:
+      saveNote: Save as note
+      placeOnBoard: Put on the board (linked to the selected card, if one is selected)
+      noteSaved: "Saved as {{name}}"
+      noteFailed: "Couldn't save: {{message}}"
+    errors:
+      retry: Retry
+      auth:
+        title: The AI service rejected the API key
+        fix: Check the API key in the AI settings. It may be mistyped, have extra spaces, or be revoked.
+      quota:
+        title: This account is out of credit
+        fix: Top up on the provider's website or use a key that still has credit, then retry.
+      rateLimit:
+        title: Too many requests; the provider asks you to wait
+        fix: Wait a few seconds and retry. If it keeps happening, pick a less busy model.
+      model:
+        title: The provider doesn't have this model
+        fix: Check the model name in the AI settings. Case and version must match the provider's, or pick one from the model list.
+      context:
+        title: The chat is too long for the model
+        fix: Start a new chat, or pick a model with a larger context window in the AI settings.
+      notFound:
+        title: The API address is wrong
+        fix: Check the API address in the AI settings against the provider's docs, or pick a provider preset.
+      network:
+        title: Can't reach the AI service
+        fix: Check your network and proxy. For a local service such as Ollama, make sure it is running.
+      timeout:
+        title: The AI service took too long to answer
+        fix: Retry in a moment. If it keeps happening, check your network or pick another model.
+      server:
+        title: The AI service had an error
+        fix: The problem is on the provider's side. Wait a moment and retry.
+      unknown:
+        title: The request didn't go through
+        fix: See the original error below. Fix the settings or wait a moment, then retry.
     localAgent:
       api: AI API
       localGroup: Local AI apps

@@ -70,7 +70,12 @@ vi.mock("@/core/service/Settings", () => ({
 vi.mock("@/core/research/ResearchFolder", () => ({
   ResearchFolder: { getRoot: vi.fn(() => "/research"), toRelative: vi.fn(() => "notes/board.prg") },
 }));
-vi.mock("./ResearchContext", () => ({ buildResearchContext: vi.fn(async () => "<whiteboard>n1 paper</whiteboard>") }));
+vi.mock("./ResearchContext", () => ({
+  buildResearchContext: vi.fn(async () => "<whiteboard>n1 paper</whiteboard>"),
+  buildWhiteboardMarkdown: vi.fn(() => "n1 paper"),
+  truncateToBudget: (text: string) => text,
+  DEFAULT_RESEARCH_CONTEXT_CHARS: 60_000,
+}));
 vi.mock("@/core/research/ReadingContext", () => ({ formatReadingContext: vi.fn(() => "") }));
 vi.mock("./AIChatSessionStore", async (original) => {
   const actual = await original<typeof import("./AIChatSessionStore")>();
@@ -681,7 +686,9 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
           expect.objectContaining({ params: expect.objectContaining({ mcpServers: [] }) }),
         );
       if (mode === "draft") {
-        expect(promptText(f.prompts[0])).toContain("当前是未保存的草稿，白板工具用不了，只能根据下面的白板文字版回答");
+        expect(promptText(f.prompts[0])).toContain(
+          "白板工具现在用不了（白板还没保存，或这个程序连不上），只能根据下面的白板文字版回答",
+        );
         expect(ResearchFolder.toRelative).not.toHaveBeenCalled();
       }
     }
@@ -1083,6 +1090,32 @@ describe("prompt history limits", () => {
       { type: "text", text: expect.stringContaining("board.prg") },
     ]);
   });
+
+  it("按白板工具怎么连上的说明 workspace 要不要填", () => {
+    const text = (context: Parameters<typeof buildLocalAgentPrompt>[1]) =>
+      (buildLocalAgentPrompt(user("q"), context)[0] as { text: string }).text;
+    expect(text({ firstPrompt: false, workspace: "board.prg", tools: "board" })).toContain("不用填 workspace");
+    expect(text({ firstPrompt: false, workspace: "board.prg", tools: "workspace" })).toContain("workspace 填这个路径");
+    expect(text({ firstPrompt: false, workspace: "board.prg", tools: "none" })).toContain("白板工具现在用不了");
+  });
+
+  it("没开白板时不提白板工具，只说对话归研究文件夹", () => {
+    const text = (buildLocalAgentPrompt(user("q"), { firstPrompt: true, noBoard: true })[0] as { text: string }).text;
+    expect(text).toContain("现在没有打开白板");
+    expect(text).not.toContain("research-workbench 的工具修改白板");
+  });
+
+  it("白板在上一条之后改过时附上提醒", () => {
+    const text = (
+      buildLocalAgentPrompt(user("q"), { firstPrompt: false, tools: "board", boardUpdate: "白板改过" })[0] as {
+        text: string;
+      }
+    ).text;
+    expect(text).toContain("<board-changed>\n白板改过\n</board-changed>");
+    expect(
+      (buildLocalAgentPrompt(user("q"), { firstPrompt: false, tools: "board" })[0] as { text: string }).text,
+    ).not.toContain("board-changed");
+  });
 });
 
 describe("local agent session persistence", () => {
@@ -1236,11 +1269,11 @@ describe("AIEngine backend selection and settings", () => {
     expect(RESEARCH_SYSTEM_PROMPT).toBe(
       [
         "你是「科研工作台」里的研究助手。用户把论文、图片和笔记做成卡片放在白板上，用连线和分组表达自己的思路。",
-        "下面的 <whiteboard> 是当前白板的文字版（卡片、连线、分组、标签，以及文件卡片里抽出的文字摘要），<research-files> 是研究文件夹里的文件清单。用户消息开头的 [selected: n1 ...] 是用户当前选中的对象。",
+        "下面的 <whiteboard> 是当前白板的文字版（卡片、连线、分组、标签，以及文件卡片里抽出的文字摘要），<research-files> 是研究文件夹里的文件清单。用户消息开头的 [selected: n1 ...] 是用户当前选中的对象，紧跟着的 <selected-cards> 是它们的内容。",
         "回答时：",
         "1. 根据白板上的卡片、连线、分组和文件摘要，概括用户的思路；",
         "2. 指出缺的证据、没连上的论文、逻辑跳跃，以及下一步可以做什么；",
-        "3. 提到具体内容时引用卡片标题和文件路径；",
+        "3. 提到具体内容时引用卡片标题和文件路径；引用论文原文时，把 read_pdf_text、search_pdf 给的 link 写成 Markdown 链接，例如 [第 5 页](link)，用户点了能跳回原文；",
         "4. 不编造没出现在材料里的内容，材料不够就直接说还缺什么；",
         "5. 用户问别的问题也照常回答。",
         "用户要写阶段总结、周报、汇报，或者问「这段时间我做了什么」时，先调用 read_report_guide，照里面的步骤取材料再写。",

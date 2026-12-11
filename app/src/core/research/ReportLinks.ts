@@ -28,6 +28,8 @@ export interface ReportLink {
   target?: string;
   page?: number;
   annotation?: string;
+  /** PDF 里要标出来的原句（AI 引用时加的） */
+  quote?: string;
 }
 
 const isAbsolute = (path: string) => /^(?:[\\/]|[a-zA-Z]:)/.test(path);
@@ -53,6 +55,8 @@ export function parseReportLink(url: string): ReportLink | undefined {
   // 老写法只有白板、只带 path；笔记和 PDF 老写法打不开，也归这里
   if (!project && !library && kind !== "markdown" && kind !== "pdf") return undefined;
   const page = Number(params.get("page"));
+  // 阅读器的查找只认一行里的字，换行、多个空格都并成一个空格；太长的只取开头
+  const quote = params.get("quote")?.replace(/\s+/g, " ").trim().slice(0, 80);
   return {
     ...(project && { project }),
     library,
@@ -60,6 +64,7 @@ export function parseReportLink(url: string): ReportLink | undefined {
     ...(params.get("target") && { target: params.get("target")! }),
     ...(Number.isInteger(page) && page > 0 && { page }),
     ...(params.get("annotation") && { annotation: params.get("annotation")! }),
+    ...(quote && { quote }),
   };
 }
 
@@ -136,7 +141,9 @@ export async function openReportLink(url: string): Promise<boolean> {
   const { openDocumentFile } = await import("./DocumentTab");
   await openDocumentFile(
     path,
-    kind === "pdf" && link.page ? { pdf: { page: link.page, annotationId: link.annotation } } : undefined,
+    kind === "pdf" && link.page
+      ? { pdf: { page: link.page, annotationId: link.annotation, ...(link.quote && { quote: link.quote }) } }
+      : undefined,
   );
   return true;
 }

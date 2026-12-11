@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -44,7 +45,18 @@ import {
 } from "@/core/service/dataManageService/aiEngine/AIModelContextWindow";
 import { AIObjectReferenceRegistry } from "@/core/service/dataManageService/aiEngine/AIObjectReferenceRegistry";
 import { AIProjectReferenceStore } from "@/core/service/dataManageService/aiEngine/AIProjectReferenceStore";
-import { getAIToolPartName, isAIToolPart } from "@/core/service/dataManageService/aiEngine/AIToolUIPart";
+import {
+  aiErrorNeedsSettings,
+  baseToolName,
+  classifyAIError,
+  getAIToolPartName,
+  isAIToolPart,
+  splitSelectionContext,
+  summarizeToolInput,
+} from "@/core/service/dataManageService/aiEngine/AIToolUIPart";
+import { buildSelectedContext } from "@/core/service/dataManageService/aiEngine/ResearchContext";
+import { ResearchFolder } from "@/core/research/ResearchFolder";
+import { openDocumentFile } from "@/core/research/DocumentTab";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
@@ -54,7 +66,13 @@ import { createSubWindow } from "@/core/subWindowOpen";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { activeResourceTabAtom, store, tabsAtom } from "@/state";
 import { remoteImageUrl } from "@/core/research/DocumentFile";
-import { subscribeReadingAiDraft } from "@/core/research/ReadingContext";
+import {
+  includedReadingContextAtom,
+  readingContextAtom,
+  readingExclusionAtom,
+  subscribeReadingAiDraft,
+} from "@/core/research/ReadingContext";
+import { getFolderChatProject, isFolderChatProject } from "@/core/research/FolderChatProject";
 import { ReportLinkAnchor, reportLinkRehypePlugins } from "@/core/research/ReportLinkMarkdown";
 import { cn } from "@/utils/cn";
 import { AIRequestTraceView } from "@/sub/AIRequestTraceView";
@@ -88,23 +106,28 @@ import { Rectangle } from "@graphif/shapes";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@radix-ui/react-collapsible";
 import { code } from "@streamdown/code";
 import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
+  AlertCircle,
   ArrowUp,
   Bot,
   Check,
   ChevronRight,
   Copy,
+  FileText,
   FolderOpen,
   History,
   LayoutDashboard,
   MoreHorizontal,
   MousePointerClick,
+  NotebookPen,
   Pencil,
   Plus,
+  RotateCcw,
   Settings2,
   Sparkles,
   Square,
+  TextQuote,
   Trash2,
   X,
 } from "lucide-react";
@@ -149,18 +172,37 @@ export default function AIWindow({ tabId }: { tabId: string }) {
             .sort((a, b) => b.zIndex - a.zIndex)[0];
   lastProject.current = project;
   const { t } = useTranslation("research");
+  const [root] = Settings.use("researchFolderPath");
+  // 没开白板时对话归研究文件夹：背后放一块不显示的空白板承载对话
+  const [folderChat, setFolderChat] = useState<{ root: string; project?: Project; error?: string }>();
+  const needsFolderChat = !project && root !== "";
+  useEffect(() => {
+    if (!needsFolderChat) return;
+    let cancelled = false;
+    getFolderChatProject().then(
+      (value) => !cancelled && setFolderChat({ root, project: value }),
+      (error) => !cancelled && setFolderChat({ root, error: error instanceof Error ? error.message : String(error) }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [needsFolderChat, root]);
 
-  if (!project) {
+  const shown = project ?? (folderChat?.root === root ? folderChat.project : undefined);
+  if (!shown) {
+    const failed = !project && folderChat?.root === root ? folderChat.error : undefined;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
         <FolderOpen className="text-muted-foreground size-10" />
-        <div className="font-medium">{t("ai.noWorkspace")}</div>
-        <div className="text-muted-foreground max-w-64 text-sm">{t("ai.noWorkspaceHint")}</div>
+        <div className="font-medium">{t(root ? "ai.folderChatLoading" : "ai.noWorkspace")}</div>
+        <div className="text-muted-foreground max-w-64 text-sm">
+          {failed ? t("ai.folderChatFailed", { message: failed }) : root ? "" : t("ai.noWorkspaceHint")}
+        </div>
       </div>
     );
   }
 
-  return <AIChatWorkspace key={getAIChatViewKey(project)} project={project} tabId={tabId} />;
+  return <AIChatWorkspace key={getAIChatViewKey(shown)} project={shown} tabId={tabId} />;
 }
 
 // 判断两个工作区是否撞了 id 时，只和还开着的工程比
@@ -215,38 +257,44 @@ type ContextWindowState =
   | { status: "unknown" }
   | { status: "error"; message: string };
 
-function createAnswerNode(message: UIMessage, project: Project) {
-  const answerText = (Array.isArray(message.parts) ? message.parts : [])
-    .filter((p: any) => p.type === "text")
-    .map((p: any) => p.text ?? "")
-    .join("\n")
-    .trim();
-  if (!answerText) {
-    toast.error("该消息没有可落盘的文本");
-    return;
-  }
+/**
+ * 「放到白板」：选中了一张卡片或一个分组时，放在它右边并连上线；没选或选了好几个时放在视野正中。
+ */
+function placeAnswerOnBoard(answerText: string, project: Project) {
   const selected = project.stageManager.getSelectedEntities();
-  const source = selected.find((e) => e instanceof Section) ?? selected.find((e) => e instanceof ConnectableEntity);
-  if (!source) {
-    toast.error("请先选中要指向的分组框或节点");
-    return;
-  }
-  const sourceRect = source.collisionBox.getRectangle();
+  const source =
+    selected.length === 1
+      ? (selected.find((e) => e instanceof Section) ?? selected.find((e) => e instanceof ConnectableEntity))
+      : undefined;
+  const sourceRect = source?.collisionBox.getRectangle();
+  const location = sourceRect
+    ? new Vector(sourceRect.location.x + sourceRect.size.x + 100, sourceRect.location.y)
+    : project.camera.location.subtract(new Vector(150, 40));
   const node = new TextNode(project, {
     text: answerText,
     color: new Color(0, 0, 0, 0),
-    collisionBox: new CollisionBox([
-      new Rectangle(
-        new Vector(sourceRect.location.x + sourceRect.size.x + 100, sourceRect.location.y),
-        new Vector(100, 50),
-      ),
-    ]),
+    collisionBox: new CollisionBox([new Rectangle(location, new Vector(100, 50))]),
     sizeAdjust: "auto",
   });
   project.stageManager.add(node);
-  project.nodeConnector.connectConnectableEntity(source, node);
+  if (source) project.nodeConnector.connectConnectableEntity(source, node);
   project.historyManager.recordStep();
   project.camera.bombMove(node.geometryCenter);
+}
+
+/** 「存为笔记」：问题当标题，回答当正文，存进研究文件夹最外层，存好就打开 */
+async function saveAnswerAsNote(question: string, answerText: string): Promise<string> {
+  const title = question.replace(/\s+/g, " ").trim().slice(0, 40) || "AI";
+  const path = await ResearchFolder.saveNote(title, `# ${title}\n\n${answerText}\n`);
+  await openDocumentFile(path);
+  return path;
+}
+
+// 文案里带的标题、报错原文是给 React 显示的，不要再转义一遍
+const RAW = { interpolation: { escapeValue: false } };
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** 输入法正在组字（拼音、假名选词）时按的回车、Esc 是给输入法的；WKWebView 里这时 keyCode 是 229 */
@@ -282,6 +330,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [deletingSession, setDeletingSession] = useState<AIChatSessionSummary | null>(null);
+  const { t } = useTranslation("research");
   const activeChatController = useRef<ActiveChatController | null>(null);
   const references = useMemo(() => project.aiEngine.getProjectReferences(project), [project]);
   const [backend] = Settings.use("aiBackend");
@@ -307,7 +356,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
     () =>
       references.subscribe((snapshot) => {
         void AIProjectReferenceStore.save(project, snapshot).catch((saveError) => {
-          toast.error(`AI 项目引用保存失败: ${saveError instanceof Error ? saveError.message : String(saveError)}`);
+          toast.error(t("ai.chat.referencesSaveFailed", { message: errorText(saveError), ...RAW }));
         });
       }),
     [project, references],
@@ -345,7 +394,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
     try {
       await operation();
     } catch (error) {
-      toast.error(`AI 会话操作失败: ${error instanceof Error ? error.message : String(error)}`);
+      toast.error(t("ai.chat.operationFailed", { message: errorText(error), ...RAW }));
     } finally {
       operationInProgressRef.current = false;
       setOperationInProgress(false);
@@ -441,33 +490,33 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
             <Button
               variant="ghost"
               size="icon"
-              aria-label="会话历史"
+              aria-label={t("ai.chat.history")}
               disabled={!sessionState}
               onClick={() => setHistoryOpen(true)}
             >
               <History />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>会话历史</TooltipContent>
+          <TooltipContent>{t("ai.chat.history")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              aria-label="新建会话"
+              aria-label={t("ai.chat.new")}
               disabled={actionsDisabled}
               onClick={handleCreateSession}
             >
               <Plus />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>新建会话</TooltipContent>
+          <TooltipContent>{t("ai.chat.new")}</TooltipContent>
         </Tooltip>
         <Button
           variant="ghost"
           size="icon"
-          aria-label="关闭 AI 窗口"
+          aria-label={t("ai.chat.close")}
           disabled={requesting || operationInProgress}
           onClick={handleClose}
         >
@@ -477,10 +526,12 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
 
       {loadError ? (
         <div className="text-destructive flex flex-1 items-center justify-center p-6 text-center text-sm">
-          AI 会话加载失败：{loadError}
+          {t("ai.chat.loadFailed", { message: loadError, ...RAW })}
         </div>
       ) : !sessionState || !conversation ? (
-        <div className="text-muted-foreground flex flex-1 items-center justify-center text-sm">正在加载 AI 记忆…</div>
+        <div className="text-muted-foreground flex flex-1 items-center justify-center text-sm">
+          {t("ai.chat.loading")}
+        </div>
       ) : (
         <AIChatPanel
           key={`${sessionState.activeSession.id}:${conversation.id}`}
@@ -501,8 +552,10 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
       <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
         <SheetContent side="left" className="w-72 sm:max-w-72">
           <SheetHeader>
-            <SheetTitle>会话历史</SheetTitle>
-            <SheetDescription>每个会话保留独立的聊天上下文，共享当前项目的节点引用。</SheetDescription>
+            <SheetTitle>{t("ai.chat.history")}</SheetTitle>
+            <SheetDescription>
+              {t(isFolderChatProject(project) ? "ai.chat.historyHintFolder" : "ai.chat.historyHint")}
+            </SheetDescription>
           </SheetHeader>
           <ScrollArea className="min-h-0 flex-1 px-3 pb-4">
             <div className="flex flex-col gap-1">
@@ -518,7 +571,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
                       <div className="flex min-w-0 flex-1 items-center gap-1 p-1">
                         <Input
                           autoFocus
-                          aria-label="会话标题"
+                          aria-label={t("ai.chat.titleLabel")}
                           value={renameDraft}
                           disabled={operationInProgress}
                           onChange={(event) => setRenameDraft(event.target.value)}
@@ -531,7 +584,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
                         <Button
                           variant="ghost"
                           size="icon"
-                          aria-label="保存标题"
+                          aria-label={t("ai.chat.saveTitle")}
                           disabled={!renameDraft.trim() || operationInProgress}
                           onClick={handleRenameSession}
                         >
@@ -547,7 +600,8 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
                       >
                         <span className="w-full truncate text-sm font-medium">{session.title}</span>
                         <span className="text-muted-foreground text-xs">
-                          {formatSessionUpdatedAt(session.updatedAt)} · {session.messageCount} 条消息
+                          {formatSessionUpdatedAt(session.updatedAt)} ·{" "}
+                          {t("ai.chat.messageCount", { count: session.messageCount })}
                         </span>
                       </button>
                     )}
@@ -557,7 +611,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
                           <Button
                             variant="ghost"
                             size="icon"
-                            aria-label={`${session.title} 的操作`}
+                            aria-label={t("ai.chat.actions", { title: session.title, ...RAW })}
                             disabled={actionsDisabled}
                           >
                             <MoreHorizontal />
@@ -567,11 +621,11 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
                           <DropdownMenuGroup>
                             <DropdownMenuItem onSelect={() => startRenaming(session)}>
                               <Pencil />
-                              重命名
+                              {t("ai.chat.rename")}
                             </DropdownMenuItem>
                             <DropdownMenuItem variant="destructive" onSelect={() => handleDeleteRequest(session)}>
                               <Trash2 />
-                              删除
+                              {t("ai.chat.delete")}
                             </DropdownMenuItem>
                           </DropdownMenuGroup>
                         </DropdownMenuContent>
@@ -588,18 +642,18 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
       <AlertDialog open={!!deletingSession} onOpenChange={(open) => !open && setDeletingSession(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>删除会话？</AlertDialogTitle>
+            <AlertDialogTitle>{t("ai.chat.deleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              “{deletingSession?.title}”中的聊天记录会从本地删除，但该会话已经修改的画布内容不会撤销。
+              {t("ai.chat.deleteDescription", { title: deletingSession?.title ?? "", ...RAW })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogCancel>{t("ai.chat.cancel")}</AlertDialogCancel>
             <AlertDialogAction
               disabled={operationInProgress}
               onClick={() => deletingSession && deleteSession(deletingSession.id)}
             >
-              删除
+              {t("ai.chat.delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -659,6 +713,11 @@ function AIChatPanel({
   // 点了「已选」小标签上的 ×，这一组选中就不随消息发；换了选中内容自动恢复
   const [excludedSelectionKey, setExcludedSelectionKey] = useState<string | null>(null);
   const includeSelection = selection.count > 0 && selection.key !== excludedSelectionKey;
+  const noBoard = isFolderChatProject(project);
+  // 正在读的文档和选中的那段字：显示成小标签，点 × 这条消息就不带
+  const reading = useAtomValue(readingContextAtom);
+  const includedReading = useAtomValue(includedReadingContextAtom);
+  const setReadingExclusion = useSetAtom(readingExclusionAtom);
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [contextWindowState, setContextWindowState] = useState<ContextWindowState>({ status: "loading" });
   const projectUri = getAIChatProjectKey(project);
@@ -675,19 +734,16 @@ function AIChatPanel({
     [onSessionSaved, project, projectUri, references, session.id],
   );
 
-  const { messages, setMessages, sendMessage, regenerate, stop, status, addToolApprovalResponse } = useChat<
-    UIMessage<AIMessageMetadata>
-  >({
-    id: session.id,
-    transport: conversation.transport,
-    experimental_throttle: 50,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onError: (err) => {
-      // 本机程序的错误由输入框上方的提示说明，不再弹一遍
-      if (localAgent && err.message.startsWith("local-agent:")) return;
-      toast.error(`AI 请求失败: ${err.message || err.toString() || JSON.stringify(err)}`);
-    },
-  });
+  // 出错时在对话末尾显示一张说明卡片（出了什么事、为什么、怎么办），不再弹一闪而过的提示
+  const { messages, setMessages, sendMessage, regenerate, stop, status, error, clearError, addToolApprovalResponse } =
+    useChat<UIMessage<AIMessageMetadata>>({
+      id: session.id,
+      transport: conversation.transport,
+      experimental_throttle: 50,
+      sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+    });
+  // 本机程序的错误由输入框上方的提示说明，不再显示一遍
+  const requestError = error && !(localAgent && error.message.startsWith("local-agent:")) ? error : undefined;
   const requesting = status === "submitted" || status === "streaming";
   const tokenUsage = useMemo(() => getTokenUsage(messages), [messages]);
   const contextUsage = useMemo(() => getCurrentContextUsage(messages), [messages]);
@@ -799,7 +855,7 @@ function AIChatPanel({
     if (!sessionLoaded || requesting || messages === lastSavedMessagesRef.current) return;
     const timeout = window.setTimeout(() => {
       void persistMessages(messages).catch((saveError) => {
-        toast.error(`AI 会话保存失败: ${saveError instanceof Error ? saveError.message : String(saveError)}`);
+        toast.error(t("ai.chat.saveFailed", { message: errorText(saveError), ...RAW }));
       });
     }, 250);
     return () => window.clearTimeout(timeout);
@@ -883,15 +939,23 @@ function AIChatPanel({
     // 斜杠命令必须在提示词最前面程序才认，不加选中内容的前缀
     const isCommand = localAgent !== undefined && isLocalAgentCommand(text);
     const selectedObjects =
-      !withSelection || isCommand || selectionKey(project) === excludedSelectionKey
+      !withSelection || isCommand || noBoard || selectionKey(project) === excludedSelectionKey
         ? []
         : [...project.stageManager.getSelectedEntities(), ...project.stageManager.getSelectedAssociations()];
-    const selectedRefs = selectedObjects.map((object) => references.getOrCreateRef(object));
-    const prefix = selectedRefs.length > 0 ? `[selected: ${selectedRefs.join(" ")}]\n` : "";
+    const refs = new Map(selectedObjects.map((object) => [object.uuid, references.getOrCreateRef(object)]));
+    // 编号之外再带上选中对象的内容，AI 不用先调工具就知道选的是什么
+    const cards = buildSelectedContext(project, selectedObjects, (uuid) => refs.get(uuid));
+    const prefix = refs.size > 0 ? `[selected: ${[...refs.values()].join(" ")}]\n${cards ? `${cards}\n` : ""}` : "";
     const messageText = prefix + text;
     project.aiEngine.getRequestTraceBuffer().capturePendingInput(session.id, messageText);
+    clearError();
     sendMessage({ text: messageText });
     return true;
+  }
+
+  function retry() {
+    clearError();
+    void regenerate();
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -979,8 +1043,22 @@ function AIChatPanel({
     return <AIConfigNotice problems={configProblems} />;
   }
 
-  const quickPrompts = [t("ai.quickPrompts.lineOfThought"), t("ai.quickPrompts.whatIsMissing")];
+  // 开头的几个常用问题按眼下有什么来给：开着白板、选了卡片、正在读文档
+  const readingPrompt = includedReading
+    ? [t("ai.quickPrompts.summarizeReading", { title: includedReading.title, ...RAW })]
+    : [];
+  const quickPrompts = (
+    noBoard
+      ? [...readingPrompt, t("ai.quickPrompts.folderOverview"), t("ai.quickPrompts.readingList")]
+      : [
+          t("ai.quickPrompts.lineOfThought"),
+          t("ai.quickPrompts.whatIsMissing"),
+          ...(includeSelection ? [t("ai.quickPrompts.explainSelected")] : []),
+          ...readingPrompt,
+        ]
+  ).slice(0, 4);
   const boardName = project.uri.scheme === "file" ? displayWorkspaceName(project.title) : project.title;
+  const agentName = agentInfo?.name ?? agentId;
   const statusText = !sessionLoaded
     ? t("ai.composer.loadingMemory")
     : agentStatus?.kind === "starting"
@@ -1008,18 +1086,21 @@ function AIChatPanel({
         {messages.length === 0 ? (
           <div className="text-muted-foreground flex h-full flex-col items-center justify-center gap-3 text-center">
             <Bot className="size-10" />
-            <div className="text-foreground font-medium">{t("ai.emptyTitle")}</div>
+            <div className="text-foreground font-medium">{t(noBoard ? "ai.emptyTitleFolder" : "ai.emptyTitle")}</div>
             <div className="max-w-72 text-sm">
-              {localAgent
-                ? t("ai.emptyDescriptionLocal", { name: agentInfo?.name ?? agentId })
-                : t("ai.emptyDescription")}
+              {noBoard
+                ? t(localAgent ? "ai.emptyDescriptionFolderLocal" : "ai.emptyDescriptionFolder", { name: agentName })
+                : localAgent
+                  ? t("ai.emptyDescriptionLocal", { name: agentName })
+                  : t("ai.emptyDescription")}
             </div>
-            <div className="flex flex-wrap justify-center gap-2">
+            <div className="flex max-w-80 flex-col items-stretch gap-1.5">
               {quickPrompts.map((prompt) => (
                 <Button
                   key={prompt}
                   size="sm"
                   variant="outline"
+                  className="h-auto justify-start py-1.5 text-left whitespace-normal"
                   disabled={requesting || !sessionLoaded}
                   onClick={() => sendText(prompt)}
                 >
@@ -1027,6 +1108,7 @@ function AIChatPanel({
                 </Button>
               ))}
             </div>
+            <div className="max-w-72 text-xs opacity-80">{t(noBoard ? "ai.emptyHintFolder" : "ai.emptyHint")}</div>
           </div>
         ) : (
           <div className="flex flex-col gap-4">
@@ -1036,7 +1118,7 @@ function AIChatPanel({
                 message={message as any}
                 components={markdownComponents}
                 project={project}
-                selectedCount={selection.entityCount}
+                question={index > 0 ? userMessageText(messages[index - 1]) : ""}
                 isLast={index === messages.length - 1}
                 requesting={requesting}
                 onToolApproval={async (id, approved) => {
@@ -1051,6 +1133,7 @@ function AIChatPanel({
                 onRespond={(optionId) => localAgent.respondPermission(permission.requestId, optionId)}
               />
             )}
+            {requestError && !requesting && <AIRequestErrorCard error={requestError} onRetry={retry} />}
           </div>
         )}
       </div>
@@ -1062,7 +1145,8 @@ function AIChatPanel({
             agent={agentInfo}
             agentId={agentId}
             missing={catalog !== null && !isLocalAgentReady(agentInfo, agentPaths[agentId])}
-            onRetry={() => void regenerate()}
+            noBoard={noBoard}
+            onRetry={retry}
             onAcknowledge={() => localAgent.acknowledgeRecovery(session.id)}
           />
         )}
@@ -1102,12 +1186,16 @@ function AIChatPanel({
             </div>
           )}
           <div className="flex flex-wrap items-center gap-1 px-2 pt-2">
-            <ContextChip
-              icon={<LayoutDashboard />}
-              label={boardName}
-              title={t("ai.composer.board", { name: boardName, interpolation: { escapeValue: false } })}
-            />
-            {includeSelection && (
+            {noBoard ? (
+              <ContextChip icon={<FolderOpen />} label={t("ai.composer.folder")} title={t("ai.composer.folderHint")} />
+            ) : (
+              <ContextChip
+                icon={<LayoutDashboard />}
+                label={boardName}
+                title={t("ai.composer.board", { name: boardName, ...RAW })}
+              />
+            )}
+            {includeSelection && !noBoard && (
               <ContextChip
                 icon={<MousePointerClick />}
                 label={t("ai.composer.selected", { count: selection.count })}
@@ -1116,13 +1204,46 @@ function AIChatPanel({
                 onRemove={() => setExcludedSelectionKey(selection.key)}
               />
             )}
+            {includedReading && (
+              <ContextChip
+                icon={<FileText />}
+                label={
+                  includedReading.page
+                    ? t("ai.composer.readingPage", { title: includedReading.title, page: includedReading.page, ...RAW })
+                    : includedReading.title
+                }
+                title={t("ai.composer.readingHint")}
+                removeLabel={t("ai.composer.removeReading")}
+                onRemove={() => setReadingExclusion({ path: includedReading.path })}
+              />
+            )}
+            {includedReading?.selection && (
+              <ContextChip
+                icon={<TextQuote />}
+                label={includedReading.selection.text.replace(/\s+/g, " ")}
+                title={t("ai.composer.quoteHint")}
+                removeLabel={t("ai.composer.removeQuote")}
+                onRemove={() => setReadingExclusion({ selection: includedReading.selection?.text })}
+              />
+            )}
+            {reading && !includedReading && (
+              <button
+                type="button"
+                className="text-muted-foreground hover:text-foreground h-6 cursor-pointer rounded-md px-1.5 text-xs"
+                onClick={() => setReadingExclusion({})}
+              >
+                {t("ai.composer.addReading", { title: reading.title, ...RAW })}
+              </button>
+            )}
           </div>
           <Textarea
             ref={textareaRef}
             placeholder={
-              localAgent && agentControls.commands.length > 0
-                ? t("ai.inputPlaceholderCommands")
-                : t("ai.inputPlaceholder")
+              noBoard
+                ? t("ai.inputPlaceholderFolder")
+                : localAgent && agentControls.commands.length > 0
+                  ? t("ai.inputPlaceholderCommands")
+                  : t("ai.inputPlaceholder")
             }
             className="max-h-40 min-h-14 resize-none border-0 bg-transparent px-3 py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
             onChange={(e) => setInputValue(e.target.value)}
@@ -1403,16 +1524,24 @@ function ContextWindowUsage({
 }) {
   const tokenLimit = state.status === "ready" ? state.info.tokenLimit : undefined;
   const percentage = tokenLimit && usage ? Math.min(100, (usage.usedTokens / tokenLimit) * 100) : 0;
+  const { t } = useTranslation("research");
   const usedText = usage ? formatCompactTokenCount(usage.usedTokens) : "--";
-  const summary =
+  const limitText =
     state.status === "loading"
-      ? `${usedText} / 正在获取上限`
+      ? t("ai.usage.limitLoading")
       : state.status === "ready"
-        ? `${usedText} / ${formatCompactTokenCount(state.info.tokenLimit)} · ${usage ? `${((usage.usedTokens / state.info.tokenLimit) * 100).toFixed(1)}%` : "--"}`
+        ? `${formatCompactTokenCount(state.info.tokenLimit)} · ${usage ? `${((usage.usedTokens / state.info.tokenLimit) * 100).toFixed(1)}%` : "--"}`
         : state.status === "error"
-          ? `${usedText} / 获取失败`
-          : `${usedText} / 上限未知`;
-  const source = state.status === "ready" ? (state.info.source === "openrouter" ? "OpenRouter" : "手动设置") : "未知";
+          ? t("ai.usage.limitFailed")
+          : t("ai.usage.limitUnknown");
+  const summary = `${usedText} / ${limitText}`;
+  const source =
+    state.status === "ready"
+      ? state.info.source === "openrouter"
+        ? "OpenRouter"
+        : t("ai.usage.sourceManual")
+      : t("ai.usage.sourceUnknown");
+  const none = t("ai.usage.none");
 
   return (
     <Tooltip>
@@ -1421,7 +1550,7 @@ function ContextWindowUsage({
           className="text-muted-foreground flex h-7 shrink-0 items-center gap-1 rounded-md px-1 text-xs outline-none focus-visible:ring-2"
           tabIndex={0}
           role="status"
-          aria-label={`上下文窗口 ${summary}`}
+          aria-label={t("ai.usage.label", { summary })}
         >
           {showTokenCount && (
             <span>
@@ -1433,14 +1562,14 @@ function ContextWindowUsage({
       </TooltipTrigger>
       <TooltipContent>
         <div className="flex min-w-56 flex-col gap-1">
-          <div>上下文：{summary}</div>
-          <div>占用量按最后一步模型输入与输出计算</div>
-          <div>最后输入：{usage ? formatTokenCount(usage.inputTokens) : "暂无"}</div>
-          <div>最后输出：{usage ? formatTokenCount(usage.outputTokens) : "暂无"}</div>
-          <div>会话累计计费：{formatTokenCount(sessionTotalTokens)}</div>
-          <div>上下文上限来源：{source}</div>
-          {state.status === "error" && <div>错误：{state.message}</div>}
-          {state.status === "unknown" && <div>可在 AI 设置中手动填写上下文窗口大小</div>}
+          <div>{t("ai.usage.context", { summary })}</div>
+          <div>{t("ai.usage.basis")}</div>
+          <div>{t("ai.usage.lastInput", { value: usage ? formatTokenCount(usage.inputTokens) : none })}</div>
+          <div>{t("ai.usage.lastOutput", { value: usage ? formatTokenCount(usage.outputTokens) : none })}</div>
+          <div>{t("ai.usage.sessionTotal", { value: formatTokenCount(sessionTotalTokens) })}</div>
+          <div>{t("ai.usage.limitSource", { source })}</div>
+          {state.status === "error" && <div>{t("ai.usage.error", { message: state.message, ...RAW })}</div>}
+          {state.status === "unknown" && <div>{t("ai.usage.setManually")}</div>}
         </div>
       </TooltipContent>
     </Tooltip>
@@ -1451,7 +1580,7 @@ function MessageBubble({
   message,
   components,
   project,
-  selectedCount,
+  question,
   isLast,
   requesting,
   onToolApproval,
@@ -1459,16 +1588,43 @@ function MessageBubble({
   message: any;
   components?: Record<string, React.ComponentType<any>>;
   project: Project;
-  selectedCount: number;
+  /** 这条回答前面那个问题，「存为笔记」拿它当标题 */
+  question: string;
   isLast: boolean;
   requesting: boolean;
   onToolApproval: (id: string, approved: boolean) => Promise<void>;
 }) {
+  const { t } = useTranslation("research");
   const isUser = message.role === "user";
-  const parts = (Array.isArray(message.parts) ? message.parts : []).filter((part: any) => part.type !== "step-start");
+  const rawParts = (Array.isArray(message.parts) ? message.parts : []).filter(
+    (part: any) => part.type !== "step-start",
+  );
+  // 你的消息开头带着选中对象的编号和内容，显示时收成一个小标签
+  const selectionRefs: string[] = [];
+  const parts = isUser
+    ? rawParts.map((part: any) => {
+        if (part.type !== "text") return part;
+        const { refs, body } = splitSelectionContext(String(part.text ?? ""));
+        selectionRefs.push(...refs);
+        return { ...part, text: body };
+      })
+    : rawParts;
   const finished = !isUser && (!isLast || !requesting);
-  const hasText = parts.some((part: any) => part.type === "text");
   const copyText = finished ? replyText(message, parts) : "";
+  const [saving, setSaving] = useState(false);
+
+  async function saveNote() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const path = await saveAnswerAsNote(question, copyText);
+      toast.success(t("ai.answer.noteSaved", { name: ResearchFolder.toRelative(path), ...RAW }));
+    } catch (error) {
+      toast.error(t("ai.answer.noteFailed", { message: errorText(error), ...RAW }));
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // 照插件的样子：你的消息是浅底圆角块，AI 的回答不套气泡，直接排文字，工具调用折成一行。
   // 全局样式给每个元素都设了不可选中，只给外框设 select-text 管不到里面的段落，要连子元素一起放开。
@@ -1503,20 +1659,110 @@ function MessageBubble({
           {String(message.content ?? "")}
         </Streamdown>
       )}
-      {finished && (copyText || (selectedCount === 1 && hasText)) && (
+      {selectionRefs.length > 0 && (
+        <span
+          className="text-muted-foreground inline-flex items-center gap-1 self-start text-xs"
+          title={selectionRefs.join(" ")}
+        >
+          <MousePointerClick className="size-3" />
+          {t("ai.composer.sentSelected", { count: selectionRefs.length })}
+        </span>
+      )}
+      {finished && copyText && (
         <div className="flex items-center justify-end gap-2">
-          {copyText && <CopyReplyButton text={copyText} />}
-          {selectedCount === 1 && hasText && (
-            <button
-              className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center"
-              onClick={() => createAnswerNode(message, project)}
-            >
-              <Plus className="size-3.5" />
-            </button>
+          <CopyReplyButton text={copyText} />
+          {ResearchFolder.getRoot() && (
+            <AnswerAction
+              icon={<NotebookPen className="size-3.5" />}
+              label={t("ai.answer.saveNote")}
+              disabled={saving}
+              onClick={() => void saveNote()}
+            />
+          )}
+          {!isFolderChatProject(project) && (
+            <AnswerAction
+              icon={<Plus className="size-3.5" />}
+              label={t("ai.answer.placeOnBoard")}
+              onClick={() => placeAnswerOnBoard(copyText, project)}
+            />
           )}
         </div>
       )}
     </div>
+  );
+}
+
+/** 回答下面那排小按钮：平时藏着，鼠标移到这条回答上才出现，和「复制」一样 */
+function AnswerAction({
+  icon,
+  label,
+  disabled,
+  onClick,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 disabled:cursor-default disabled:opacity-50"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {icon}
+    </button>
+  );
+}
+
+/** 用户消息去掉开头选中对象之后的正文 */
+function userMessageText(message: UIMessage): string {
+  if (message.role !== "user") return "";
+  const text = message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("\n");
+  return splitSelectionContext(text).body.trim();
+}
+
+/** 接口出错：照「出了什么事 → 为什么 → 怎么办」写，再给重试和打开设置两个按钮，原始报错收在最后一行 */
+function AIRequestErrorCard({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  const { t } = useTranslation("research");
+  const kind = classifyAIError(error.message);
+  return (
+    <Alert variant="destructive">
+      <AlertCircle />
+      <AlertTitle>{t(`ai.errors.${kind}.title`)}</AlertTitle>
+      <AlertDescription>
+        <p>{t(`ai.errors.${kind}.fix`)}</p>
+        <div className="mt-1 flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" className="h-7" onClick={onRetry}>
+            <RotateCcw />
+            {t("ai.errors.retry")}
+          </Button>
+          {aiErrorNeedsSettings(kind) && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7"
+              onClick={() => {
+                setSettingsInitialPage("ai");
+                SettingsWindow.open("settings");
+              }}
+            >
+              <Settings2 />
+              {t("ai.openSettings")}
+            </Button>
+          )}
+        </div>
+        <p className="mt-1 line-clamp-3 text-xs opacity-70 select-text" title={error.message}>
+          {error.message}
+        </p>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -1591,6 +1837,7 @@ function MessagePart({
 }
 
 function ReasoningPart({ part }: { part: any }) {
+  const { t } = useTranslation("research");
   const streaming = part.state === "streaming";
   const [open, setOpen] = useState(streaming);
   const userToggled = useRef(false);
@@ -1613,7 +1860,7 @@ function ReasoningPart({ part }: { part: any }) {
     >
       <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex cursor-pointer items-center gap-1.5 text-xs">
         <ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]/reasoning:rotate-90" />
-        <span>{streaming ? "思考中" : "思考过程"}</span>
+        <span>{t(streaming ? "ai.reasoning.streaming" : "ai.reasoning.done")}</span>
       </CollapsibleTrigger>
       <CollapsibleContent className="animate-none!">
         <div className="text-muted-foreground mt-1.5 border-l-2 pl-2 text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
@@ -1631,7 +1878,13 @@ function ToolPart({
   part: any;
   onToolApproval: (id: string, approved: boolean) => Promise<void>;
 }) {
-  const name = getAIToolPartName(part);
+  const { t } = useTranslation("research");
+  const rawName = getAIToolPartName(part);
+  // 白板工具照白话说「读 PDF 原文」，别的工具（程序自带的读文件、跑命令）照它报的名字显示
+  const base = baseToolName(rawName);
+  // 程序报的名字可能带冒号、点（「Bash: ls」），那些不拿去查文案，免得被当成命名空间
+  const name = /^\w+$/.test(base) ? t(`ai.tools.${base}`, { defaultValue: rawName }) : rawName;
+  const target = summarizeToolInput(part.input);
   const done = part.state === "output-available";
   const failed = part.state === "output-error";
 
@@ -1639,7 +1892,7 @@ function ToolPart({
     return <ToolApprovalPart name={name} part={part} onToolApproval={onToolApproval} />;
   }
 
-  // 一行小字：状态圆点、工具名，跑着或失败时再带一句状态；点开看参数和结果
+  // 一行小字：状态圆点、做什么、对谁，跑着或失败时再带一句状态；点开看参数和结果
   return (
     <Collapsible className="group/collapsible min-w-0">
       <CollapsibleTrigger className="text-muted-foreground hover:text-foreground flex max-w-full cursor-pointer items-center gap-1.5 text-xs">
@@ -1649,8 +1902,13 @@ function ToolPart({
             done ? "bg-muted-foreground/50" : failed ? "bg-destructive" : "bg-primary animate-pulse",
           )}
         />
-        <span className="truncate font-medium">{name}</span>
-        {!done && <span className={cn("shrink-0", failed && "text-destructive")}>{toolStateText(part.state)}</span>}
+        <span className="shrink-0 font-medium">{name}</span>
+        {target && <span className="min-w-0 truncate">{target}</span>}
+        {!done && (
+          <span className={cn("shrink-0", failed && "text-destructive")}>
+            {t(`ai.toolState.${part.state}`, { defaultValue: part.state ?? "" })}
+          </span>
+        )}
         <ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]/collapsible:rotate-90" />
       </CollapsibleTrigger>
       <CollapsibleContent className="bg-muted/60 mt-1.5 animate-none! rounded-md px-2.5 py-2">
@@ -1671,6 +1929,7 @@ function ToolApprovalPart({
   part: any;
   onToolApproval: (id: string, approved: boolean) => Promise<void>;
 }) {
+  const { t } = useTranslation("research");
   const [submitting, setSubmitting] = useState(false);
   const respond = async (approved: boolean) => {
     if (submitting) return;
@@ -1678,16 +1937,14 @@ function ToolApprovalPart({
     try {
       await onToolApproval(part.approval.id, approved);
     } catch (error) {
-      toast.error(`提交工具审批失败：${error instanceof Error ? error.message : String(error)}`);
+      toast.error(t("ai.tool.approvalFailed", { message: errorText(error), ...RAW }));
       setSubmitting(false);
     }
   };
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="text-muted-foreground text-xs">
-        <span className="font-mono">{name}</span> 请求执行
-      </div>
+      <div className="text-muted-foreground text-xs">{t("ai.tool.asks", { name, ...RAW })}</div>
       <pre className="bg-muted max-h-48 overflow-auto rounded-md p-2 font-mono text-xs select-text">
         {JSON.stringify(part.input, null, 2)}
       </pre>
@@ -1699,33 +1956,14 @@ function ToolApprovalPart({
           disabled={submitting}
           onClick={() => void respond(false)}
         >
-          拒绝
+          {t("ai.tool.deny")}
         </Button>
         <Button size="sm" className="h-7 px-2" disabled={submitting} onClick={() => void respond(true)}>
-          允许本次调用
+          {t("ai.tool.allowOnce")}
         </Button>
       </div>
     </div>
   );
-}
-
-function toolStateText(state: string | undefined) {
-  switch (state) {
-    case "input-streaming":
-      return "准备参数";
-    case "input-available":
-      return "执行中";
-    case "approval-requested":
-      return "等待批准";
-    case "approval-responded":
-      return "已处理批准";
-    case "output-available":
-      return "完成";
-    case "output-error":
-      return "失败";
-    default:
-      return state ?? "";
-  }
 }
 
 const aiWindowTabIds = new Set<string>();
