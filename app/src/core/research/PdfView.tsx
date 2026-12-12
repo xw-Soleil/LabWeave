@@ -41,7 +41,7 @@ import { useZoom, useZoomCapability, ZoomMode, ZoomPluginPackage } from "@embedp
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-shell";
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, PanelLeft, Search, X, ZoomIn, ZoomOut } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DocumentTab, documentError, documentText as t, type PdfTarget } from "./DocumentTab";
 import {
@@ -323,6 +323,11 @@ export function PdfReaderContent({
   const resume = useRef<PdfTarget | undefined>(
     !tab.pdfTarget && initialLocation.page > 1 ? { page: initialLocation.page } : undefined,
   );
+  // 滚到了的那一处，保留到用户动手或自己翻走为止。阅读区有了尺寸以后，阅读器过约 150 毫秒还会按宽度
+  // 再算一次缩放，并按它记着的滚动位置摆放页面；排版慢时浏览器还没报上刚才那次滚动，页面就被拉回开头。
+  // 这期间缩放一重算把页面拉走了，就再滚回来，被拉到的那页也不记
+  const landed = useRef<{ target: PdfTarget; page: number } | undefined>(undefined);
+  const [, landAgain] = useReducer((count: number) => count + 1, 0);
   const { provides: scrollApi } = useScrollCapability();
   const { provides: viewportApi } = useViewportCapability();
   const { provides: zoomApi } = useZoomCapability();
@@ -393,10 +398,27 @@ export function PdfReaderContent({
     });
     restore();
     const offPage = scroll.onPageChange((event) => {
-      if (restored && !resume.current) tab.setPdfLocation({ page: event.pageNumber });
+      if (!restored || resume.current) return;
+      const held = landed.current;
+      if (!held) {
+        tab.setPdfLocation({ page: event.pageNumber });
+        return;
+      }
+      if (event.pageNumber === held.page) return;
+      // 缩放重算带出来的换页，同一轮里紧跟着就有缩放事件，由那边滚回去；没有的话是用户自己翻走了
+      queueMicrotask(() => {
+        if (landed.current !== held) return;
+        landed.current = undefined;
+        tab.setPdfLocation({ page: scroll.getCurrentPage() });
+      });
     });
     const offZoom = zoom.onZoomChange((event) => {
       tab.setPdfLocation({ scale: event.level });
+      const held = landed.current;
+      if (!held || tab.pdfTarget || scroll.getCurrentPage() === held.page) return;
+      landed.current = undefined;
+      resume.current = { ...held.target };
+      landAgain();
     });
     return () => {
       offLayout();
@@ -450,8 +472,10 @@ export function PdfReaderContent({
           viewport.clientHeight !== clientHeight
         )
           return;
-        // 先清掉目标再滚：滚动引起的换页要记成「现在读到这里」
+        // 先清掉目标、把这一页记成「现在读到这里」，再滚
         arrived();
+        landed.current = { target, page: pageObject.index + 1 };
+        tab.setPdfLocation({ page: pageObject.index + 1 });
         scrollToSpot(pageObject.index, origin?.x, origin?.y);
         observer.disconnect();
       });
@@ -677,6 +701,7 @@ export function PdfReaderContent({
 
   const takeOver = () => {
     resume.current = undefined;
+    landed.current = undefined;
   };
 
   return (

@@ -2118,3 +2118,9 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 文案：`research.inspiration.unsplit`、`board.done`、`board.openHint`、`board.detailTitle`、`board.missing`、`board.notes`、`board.coverFailed`、`board.syncFailed`。
 - 测试：新增 `InspirationCardNode.test.ts`（存取、封面解码、挪动、AI 文字版）、`InspirationCardRenderer.test.ts`（封面裁切、标签放不下写 +n、没封面多几行字、已完成、隐私保护、悬停提示）；`InspirationToBoard.test.ts` 改成放一张灵感卡片（封面从自己的图或网页封面来、读不了图不放、还不知道封面时去取）并加上和灵感库对的几条（灵感库改了卡片跟着改且不进撤销、换封面、打开改动撤销灵感库变化时各对一遍、回看白板不对、出错只提示一次）；`Inspiration.test.ts` 加 4 条（删了去掉记录撤销补回、别的白板和早先的文字节点、草稿认记录并跟着存成文件、粘贴的副本）；`InspirationPanel.test.tsx` 加按在封面上拖到白板、分屏按钮再点取消。
 - 搬进 `main` 时（2026-12-12）的调整：第 167–170 条是同伴 12-07、12-08 在自己分支上的四个提交，那条分支拉在 12-08 改写历史之前，所以一个个搬过来，原来的编号 154–157 顺延为 167–170。第 163 条已经去掉卡片上的任务徽标，`ControllerNodeEdit.tsx` 里「按在徽标上不算点灵感卡片」的判断跟着去掉，其余照原样。
+
+### 171. 重新打开 PDF 回到上次那页更可靠；两条时过时不过的测试（2026-12-08）
+
+- PDF：重新打开时阅读器等版面排稳就滚回上次那页（第 134 条）。但阅读区有了尺寸约 150 毫秒后，EmbedPDF 的缩放部件还会按宽度再算一次缩放，并按它记着的滚动位置重新摆放页面；浏览器若还没报上「滚回那一页」那次滚动（排版慢时会这样），页面就被拉回开头，「读到第 1 页」还被记到本机。现在滚到那一页以后，到用户点、滚轮、按键或自己翻到别的页为止，缩放重算把页面拉走了就再滚回去，被拉到的那页不记。从白板摘录卡片跳过去也一样。代码在 `app/src/core/research/PdfView.tsx`（`landed`）。
+- 测试 `PdfView.test.tsx`「returns to the last read page…」改成显式等那次迟到的重算算完再检查：原来本机跑得快，重算来之前测试就结束了，GitHub 的机器慢才撞上，所以时过时不过。现在机器快慢都走同一条路，拿改之前的代码跑每次都失败。
+- 测试 `local_agent.rs` 里写假脚本的 `TestDirectory::executable` 改成让 `cp` 进程写最终文件：测试多线程并行跑时，别的测试刚 fork、还没 exec 的子进程会带走本进程写文件时的句柄，紧接着运行脚本，Linux 报「文件正忙」(ETXTBSY)。程序代码没改。

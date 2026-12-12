@@ -350,9 +350,21 @@ describe("EmbedPDF reading tabs with real plugins", () => {
         viewport.scrollTop = 0;
         viewport.dispatchEvent(new Event("scroll"));
       });
+    // 阅读区有了尺寸约 150 毫秒后，阅读器还会按宽度再算一次缩放（第一次在打开时）。机器快慢不同，
+    // 这一次可能落在版面排稳之前，也可能之后；测试显式等它算过，两种先后都要对
+    const recalculated = (tab: DocumentTab) => {
+      const location = vi.spyOn(tab, "setPdfLocation");
+      return async () => {
+        await vi.waitFor(() =>
+          expect(location.mock.calls.filter(([change]) => "scale" in change).length).toBeGreaterThanOrEqual(2),
+        );
+        await act(async () => {});
+      };
+    };
 
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     tab.pdfLocation = { page: 4, scale: "fit-width" };
+    const tabRecalculated = recalculated(tab);
     let held = hold();
     await show(tab);
     held.mockRestore();
@@ -362,12 +374,19 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(tab.pdfLocation.page).toBe(4);
     await settle();
     await vi.waitFor(() => expect(pageValue()).toBe("4"));
+    // 测试里的滚动不报 scroll 事件，阅读器记着的位置一直是开头，正好是「浏览器还没报上回到第 4 页那次滚动」。
+    // 这时那次迟到的重算会把页面拉回开头：要再回到第 4 页，也不能记成第 1 页
+    await tabRecalculated();
+    await vi.waitFor(() => expect(pageValue()).toBe("4"));
     expect(tab.pdfLocation.page).toBe(4);
 
     const used = new DocumentTab("/r/b.pdf", "pdf");
     used.pdfLocation = { page: 4, scale: "fit-width" };
+    const usedRecalculated = recalculated(used);
     held = hold();
     await show(used);
+    // 人来不及在这 150 毫秒里动手：先让那次重算过去，否则它会按假滚动留下的旧位置把用户翻到的页拉走
+    await usedRecalculated();
     held.mockRestore();
     await scrollToTop();
     await click("nextPage");
