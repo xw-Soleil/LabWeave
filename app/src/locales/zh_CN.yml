@@ -4359,7 +4359,6 @@ research:
       onlySelected: 所选内容
       onlySelectedNow: "所选内容：{{label}}"
       onlySelectedHint: 仅显示与画布上所选内容关联的项
-      onlyCard: "仅显示与「{{label}}」关联的项，点击取消"
       onlyTag: "仅显示带 #{{tag}} 标签的项"
       empty: 暂无任务和备注。在上方输入内容，按回车添加。
       noMatch: 没有符合筛选条件的项
@@ -4368,8 +4367,6 @@ research:
       details: 查看详细内容
       detailsOf: "查看「{{text}}」的详细内容"
       add: 添加任务
-      ringOpen: "{{open}} 项未完成，共 {{total}} 项"
-      ringDone: "{{total}} 项任务均已完成"
     kind:
       task: 任务
       note: 备注

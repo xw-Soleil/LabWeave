@@ -1979,3 +1979,10 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
   - 输入框里的附带内容改成圆角标签，发送、停止按钮改成圆形；上下文用量的小圆圈在还没有用量时不显示（空圈像在加载）。
   - 工具名的中文改成书面说法（如「查看全部卡片」「在白板中查找」）。
 - 改动的文件：`app/src/sub/AIWindow.tsx`、`app/src/sub/AIWindowLocalAgent.tsx`、`app/src/css/ai-panel.css`、`app/src/css/index.css` 和三份文案。
+
+### 163. 去掉卡片上的任务徽标（2026-12-11）
+
+- 原来：关联了任务的卡片或分组框，右上角外面悬一粒小徽标（小环加「完成几项/共几项」，见第 146、148 条）；鼠标移上去显示还剩几项，点一下「任务」页签只列这张卡片的任务。
+- 现在：商量后决定卡片上不显示任务标记。徽标、它的提示和「点徽标筛清单」都去掉了；点击、拖动、框选不用再绕开徽标。
+- 留着的：鼠标停在「任务」页签的一条上，画布上无关的卡片变淡；右键卡片「添加任务」；任务关联卡片、点清单里的一条跳到卡片。
+- 改动的文件：`app/src/core/research/TaskRing.ts` 改名为 `TaskHover.ts`，只留悬停变淡；`TaskPanel.tsx` 去掉按某一张卡片筛选；`renderer.tsx` 和三个控制器去掉徽标的判断；文案去掉三条。

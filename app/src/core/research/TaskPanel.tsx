@@ -50,7 +50,7 @@ import { projectName, recordErrorText, useRecordText, type Translate } from "./N
 import { isNode } from "./ProjectRecord";
 import { ResearchFolder } from "./ResearchFolder";
 import { isTabVisibleInWorkspace, markResearchPanelTab } from "./ResearchSession";
-import { setTaskHover } from "./TaskRing";
+import { setTaskHover } from "./TaskHover";
 
 /*
  * 右侧栏的「任务」页签：随手记任务和备注，记下的进「进展记录/进行中.md」。
@@ -69,8 +69,8 @@ interface Draft {
   kind: RecordKind;
   text: string;
 }
-/** 清单只显示哪些：全部、跟着画布上选中的走、还是盯着某一张卡片 */
-type Scope = "all" | "selection" | TaskCard;
+/** 清单只显示哪些：全部，还是跟着画布上选中的走 */
+type Scope = "all" | "selection";
 
 // 页签切到后面时里面的东西会被卸掉，所以没写完的字和筛选条件放在外面，切回来还在
 const draftAtom = atom<Draft>({ kind: "task", text: "" });
@@ -320,13 +320,9 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
     [record],
   );
   const scoped: { board: string; cards: string[] } | undefined =
-    scope === "all"
-      ? undefined
-      : scope === "selection"
-        ? selection.cards.length > 0
-          ? { board: selection.board, cards: selection.cards.map(({ card }) => card) }
-          : undefined
-        : { board: scope.board, cards: [scope.card] };
+    scope === "selection" && selection.cards.length > 0
+      ? { board: selection.board, cards: selection.cards.map(({ card }) => card) }
+      : undefined;
   const filter = {
     tag: activeTag,
     scope: scoped && { board: ResearchFolder.toRelative(scoped.board, root), cards: scoped.cards },
@@ -449,26 +445,16 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
       </div>
       {(tags.length > 0 || anyLinked || scope !== "all") && (
         <div className="border-border/60 flex shrink-0 flex-wrap items-center gap-1 border-t px-3 pt-2" role="group">
-          {typeof scope === "object" ? (
-            <FilterChip active title={t("tasks.onlyCard", { label: scope.label })} onClick={() => setScope("all")}>
-              <MousePointerClick className="size-3 shrink-0" />
-              <span className="truncate">{scope.label}</span>
-              <X className="size-3 shrink-0" />
-            </FilterChip>
-          ) : (
-            <FilterChip
-              active={scope === "selection"}
-              title={t("tasks.onlySelectedHint")}
-              onClick={() => setScope(scope === "selection" ? "all" : "selection")}
-            >
-              <MousePointerClick className="size-3 shrink-0" />
-              <span className="truncate">
-                {scope === "selection"
-                  ? t("tasks.onlySelectedNow", { label: selectionLabel })
-                  : t("tasks.onlySelected")}
-              </span>
-            </FilterChip>
-          )}
+          <FilterChip
+            active={scope === "selection"}
+            title={t("tasks.onlySelectedHint")}
+            onClick={() => setScope(scope === "selection" ? "all" : "selection")}
+          >
+            <MousePointerClick className="size-3 shrink-0" />
+            <span className="truncate">
+              {scope === "selection" ? t("tasks.onlySelectedNow", { label: selectionLabel }) : t("tasks.onlySelected")}
+            </span>
+          </FilterChip>
           {tags.map((name) => (
             <FilterChip
               key={name}
@@ -701,14 +687,13 @@ TaskPanel.toggle = async () => {
 
 /**
  * 别处要用「任务」页签时调：把它打开、切到前面，光标放进输入框。
- * only：清单只显示这张卡片的（点画布上的进度环）。右键「添加任务」不用带参数：输入框自己跟着画布上选中的走。
+ * 右键「添加任务」也调它，不用带参数：输入框自己跟着画布上选中的走。
  */
-export function openTaskPanel(request: { only?: TaskCard } = {}): void {
+export function openTaskPanel(): void {
   if (!ResearchFolder.getRoot()) {
     toast.warning(i18next.t("nodeRecord.noProject", { ns: "research" }));
     return;
   }
-  if (request.only) store.set(scopeAtom, request.only);
   TaskPanel.open();
-  if (!request.only) store.set(focusAtom, (value) => value + 1);
+  store.set(focusAtom, (value) => value + 1);
 }
