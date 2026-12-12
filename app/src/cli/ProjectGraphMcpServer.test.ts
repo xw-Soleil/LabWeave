@@ -108,7 +108,7 @@ describe("external AI MCP server", () => {
 
     const { tools } = await client.listTools();
     expect(tools[0].name).toBe("list_workspaces");
-    expect(tools).toHaveLength(42);
+    expect(tools).toHaveLength(45);
     // 做汇报的五个工具都只读；说明里有一句让 AI 写小结前先取「怎么做汇报」
     expect(client.getInstructions()).toContain("先调用 read_report_guide");
     for (const name of [
@@ -157,6 +157,39 @@ describe("external AI MCP server", () => {
     const refused = parse(await client.callTool({ name: "create_text_node_at", arguments: { workspace: "a" } }));
     expect(refused).toMatchObject({ isError: true, value: { code: "TOOL_DISABLED" } });
     expect(calls).toEqual([]);
+  });
+
+  it("returns slide images as image content, and counts export_slides as an edit", async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+    expect(client.getInstructions()).toContain("prepare_slides");
+    for (const name of ["prepare_slides", "view_slide_images"]) {
+      expect(tools.find((tool) => tool.name === name)?.annotations).toMatchObject({ readOnlyHint: true });
+    }
+    expect(tools.find(({ name }) => name === "export_slides")?.annotations).toMatchObject({
+      readOnlyHint: false,
+      destructiveHint: false,
+    });
+
+    nextResult = {
+      ok: true,
+      value: {
+        success: true,
+        images: [{ id: "I1", sourceId: "S2" }],
+        modelImages: [{ id: "I1", mediaType: "image/jpeg", data: "QUJD" }],
+      },
+    };
+    const result = await client.callTool({ name: "view_slide_images", arguments: { workspace: "a", job: "j" } });
+    expect(result.content).toEqual([
+      { type: "text", text: JSON.stringify({ success: true, images: [{ id: "I1", sourceId: "S2" }] }) },
+      { type: "image", data: "QUJD", mimeType: "image/jpeg" },
+    ]);
+    expect(calls[0]).toMatchObject({ toolName: "view_slide_images", input: { job: "j" } });
+
+    settings.mcpAllowEdits = false;
+    const names = (await client.listTools()).tools.map(({ name }) => name);
+    expect(names).toEqual(expect.arrayContaining(["prepare_slides", "view_slide_images"]));
+    expect(names).not.toContain("export_slides");
   });
 
   it("lists the research folder's workspaces like the file panel, with which ones are open", async () => {

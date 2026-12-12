@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest";
+import { SLIDE_GUIDE } from "./ReportGuide";
 import {
   collectReportMaterials,
+  draftProblems,
+  exportSlideDraft,
+  fitDraft,
   generateResearchReport,
+  layoutProblems,
   parseReportDraft,
   reportFolderName,
   reportImageDimensions,
   reportPrompt,
   retryResearchReportExport,
   settleConflicts,
+  slideBrief,
   type ReportOutputDependencies,
   type ReportRequest,
 } from "./ResearchReport";
+import type { ReportImage } from "./ResearchReportExport";
 
 const root = "/research/课题";
 const folder = `${root}/汇报/2026-11-21 组会`;
@@ -36,27 +43,51 @@ function png(width: number, height: number) {
   return bytes;
 }
 
-const draft = (sections: { sourceIds: string[]; imageIds?: string[] }[]) =>
+interface PageSpec {
+  sourceIds: string[];
+  imageIds?: string[];
+  chapter?: string;
+  lead?: string[];
+}
+
+/** AI 回的稿子：一页一个要点。带图的页图示是图，别的是两条要点 */
+const draft = (pages: PageSpec[], more: Record<string, unknown> = {}) =>
   JSON.stringify({
     title: "这周的进展",
     summary: "试了 B 方法。",
-    sections: sections.map((section, index) => ({
-      heading: `第 ${index + 1} 节`,
-      paragraphs: ["这一节的话。"],
-      imageIds: [],
-      ...section,
+    palette: "crimson",
+    chapters: ["本周进展"],
+    slides: pages.map(({ imageIds, chapter = "本周进展", lead, sourceIds }, index) => ({
+      chapter,
+      lead: lead ?? [`第 ${index + 1} 页的导语`],
+      sourceIds,
+      visual: imageIds?.length
+        ? { kind: "image", imageIds, captions: [] }
+        : {
+            kind: "points",
+            points: [
+              { title: "要点一", detail: "" },
+              { title: "要点二", detail: "" },
+            ],
+          },
+      notes: "这一页的讲稿。",
     })),
+    ...more,
   });
 
-function fakeIo(replies: string[], failWrite?: (path: string) => boolean) {
+function fakeIo(replies: (string | Error)[], failWrite?: (path: string) => boolean) {
   const files = new Map<string, Uint8Array>();
   const folders = new Set<string>();
   const prompts: string[] = [];
+  /** 每次调 AI 时交给它看的图 */
+  const shown: string[][] = [];
   const io: ReportOutputDependencies = {
-    async generate(prompt) {
+    async generate(prompt, _signal, images: readonly ReportImage[] = []) {
       prompts.push(prompt);
+      shown.push(images.map(({ id }) => id));
       const reply = replies.shift();
       if (reply === undefined) throw new Error("没有准备更多的回答");
+      if (reply instanceof Error) throw reply;
       return reply;
     },
     async mkdir(path) {
@@ -76,7 +107,7 @@ function fakeIo(replies: string[], failWrite?: (path: string) => boolean) {
   };
   const written = () => [...files.keys()].map((path) => path.slice(root.length + 1)).sort();
   const text = (path: string) => new TextDecoder().decode(files.get(path));
-  return { io, files, prompts, written, text };
+  return { io, files, prompts, shown, written, text };
 }
 
 async function someMaterials() {
@@ -138,8 +169,37 @@ describe("checking what the AI wrote", () => {
       evidence,
       images,
     );
-    expect(parsed.sections[0].sourceIds).toEqual(["S1", "S2"]);
-    expect(parsed.sections[0].imageIds).toEqual(["I1"]);
+    expect(parsed.slides[0].sourceIds).toEqual(["S1", "S2"]);
+    expect(parsed.slides[0].visual).toEqual({ kind: "image", imageIds: ["I1"], captions: [] });
+    expect(parsed.slides[0].notes).toBe("这一页的讲稿。");
+    // 没挑配色、挑了没有的配色：用深红
+    expect(parsed.palette).toBe("crimson");
+    expect(parseReportDraft(draft([{ sourceIds: ["S1"] }], { palette: "粉色" }), evidence, images).palette).toBe(
+      "crimson",
+    );
+  });
+
+  it("puts the pages in the order of the outline, and lists in it only chapters that have pages", () => {
+    const parsed = parseReportDraft(
+      draft(
+        [
+          { sourceIds: ["S1"], chapter: "下一步" },
+          { sourceIds: ["S1"], chapter: "进展" },
+          { sourceIds: ["S2"], chapter: "目录里漏了的" },
+          { sourceIds: ["S2"], chapter: "进展" },
+        ],
+        { chapters: ["进展", "问题", "下一步"] },
+      ),
+      evidence,
+      images,
+    );
+    expect(parsed.chapters).toEqual(["进展", "下一步", "目录里漏了的"]);
+    expect(parsed.slides.map(({ chapter, lead }) => [chapter, lead[0]])).toEqual([
+      ["进展", "第 2 页的导语"],
+      ["进展", "第 4 页的导语"],
+      ["下一步", "第 1 页的导语"],
+      ["目录里漏了的", "第 3 页的导语"],
+    ]);
   });
 
   it("rejects made-up references and replies that are not the agreed JSON", () => {
@@ -186,10 +246,64 @@ describe("checking what the AI wrote", () => {
   });
 });
 
+describe("keeping each page within the template", () => {
+  const evidence = [{ id: "S1", path: "a", label: "甲", text: "甲" }];
+  const images = [
+    { id: "I1", sourceId: "S1" },
+    { id: "I2", sourceId: "S1" },
+    { id: "I3", sourceId: "S1" },
+  ];
+  const crowded = () =>
+    parseReportDraft(
+      JSON.stringify({
+        ...JSON.parse(draft([{ sourceIds: ["S1"], imageIds: ["I1", "I2", "I3"] }])),
+        slides: [
+          {
+            chapter: "本周进展",
+            lead: ["一句".repeat(20), "第二句", "第三句"],
+            visual: { kind: "image", imageIds: ["I1", "I2", "I3"], captions: ["图一", "图二", "图三"] },
+            sourceIds: ["S1"],
+          },
+          {
+            chapter: "本周进展",
+            lead: ["方法分几步"],
+            visual: {
+              kind: "points",
+              points: [{ title: "要点", detail: "说明".repeat(30) }, { title: "要点二" }],
+            },
+            sourceIds: ["S1"],
+          },
+        ],
+      }),
+      evidence,
+      images,
+    );
+
+  it("says which page and which words go past the template", () => {
+    expect(layoutProblems(crowded())).toEqual([
+      "正文第 1 页的导语有 3 句，最多 2 句",
+      `正文第 1 页的导语「${"一句".repeat(20)}」有 40 个字，最多 30 个字`,
+      "正文第 1 页的图有 3 张，最多 2 张",
+      `正文第 2 页的要点说明「${"说明".repeat(30)}」有 60 个字，最多 30 个字`,
+    ]);
+    expect(layoutProblems(parseReportDraft(draft([{ sourceIds: ["S1"] }]), evidence, images))).toEqual([]);
+  });
+
+  it("trims what is still too much, and says on which slides", () => {
+    const { draft: fitted, warnings } = fitDraft(crowded());
+    expect(layoutProblems(fitted)).toEqual([]);
+    expect(fitted.slides[0].lead).toHaveLength(2);
+    expect(fitted.slides[0].lead[0].endsWith("…")).toBe(true);
+    expect(fitted.slides[0].visual).toMatchObject({ imageIds: ["I1", "I2"], captions: ["图一", "图二"] });
+    // 封面、目录占了前两页，正文第 1、2 页是 PPT 的第 3、4 页
+    expect(warnings).toEqual(["PPT 第 3、4 页的字太多，已截短或删掉几条，讲之前看一眼。"]);
+  });
+});
+
 describe("what the AI is told", () => {
   it("gives the numbered materials, the rules and what the user took out — without links or paths", async () => {
     const prompt = reportPrompt(await someMaterials(), { meta, skip: ["随手试的废卡", "  "] });
-    expect(prompt).toContain("组会汇报");
+    expect(prompt).toContain("组会 PPT");
     expect(prompt).toContain("2026-11-14 到 2026-11-21");
     expect(prompt).toContain('{"id":"S1","label":"这次想讲的","text":"这周主要试了 B 方法"}');
     expect(prompt).toContain('可用图片：[{"id":"I1","sourceId":"S2"}]');
@@ -199,6 +313,23 @@ describe("what the AI is told", () => {
     expect(prompt).not.toContain("白板.prg#c1");
     // 这次没有手填的记录：不让它去找「对不上」
     expect(prompt).toContain("这次没有手填的记录");
+  });
+
+  it("hands over the slide template, the academic colours and the format the program checks", async () => {
+    const prompt = reportPrompt(await someMaterials(), { meta });
+    expect(prompt).toContain("一页只讲清楚一件事");
+    expect(prompt).toContain("每句不超过 30 个字");
+    expect(prompt).toContain("深红 #C00000");
+    expect(prompt).toContain('palette:"crimson"|"navy"');
+    expect(prompt).toContain('{kind:"flow",steps:[{title:string,detail:string}]}');
+    // 白板上没勾的是背景
+    expect(prompt).toContain("标签以【白板】开头的是这块白板上没勾选的内容");
+  });
+
+  it("tells the AI whether it can see the pictures", async () => {
+    const materials = await someMaterials();
+    expect(reportPrompt(materials, { meta }, true)).toContain("图片附在后面");
+    expect(reportPrompt(materials, { meta })).toContain("这次 AI 看不到图片");
   });
 
   it("asks for mismatches to be listed apart when the user's hand-written notes are among the materials", () => {
@@ -215,7 +346,7 @@ describe("what the AI is told", () => {
 
 describe("generating a report", () => {
   it("saves the draft, then writes the report, the slides, the pictures and the list of sources", async () => {
-    const { io, written, text, files } = fakeIo([draft([{ sourceIds: ["S2"], imageIds: ["I1"] }])]);
+    const { io, written, text, files, shown, prompts } = fakeIo([draft([{ sourceIds: ["S2"], imageIds: ["I1"] }])]);
     const stages: string[] = [];
     const result = await generateResearchReport(
       { ...request, onProgress: ({ stage }) => stages.push(stage) },
@@ -239,8 +370,11 @@ describe("generating a report", () => {
         "汇报/2026-11-21 组会/素材/I1.png",
       ].sort(),
     );
+    // AI 看到了图
+    expect(shown).toEqual([["I1"]]);
+    expect(prompts[0]).toContain("图片附在后面");
     const report = text(`${folder}/报告.md`);
-    expect(report).toContain("![第 1 节](素材/I1.png)");
+    expect(report).toContain("![本周进展](素材/I1.png)");
     expect(report).toContain("[S2 【进展】B 方法的结果](rwb://open?project=课题&path=白板.prg&target=c1)");
     expect(JSON.parse(text(`${folder}/来源.json`))).toMatchObject({
       title: "2026-11-21 组会",
@@ -328,6 +462,47 @@ describe("generating a report", () => {
     expect(stubborn.written()).toEqual([]);
   });
 
+  it("asks the AI to shorten what goes past the template once, then trims what is still too long", async () => {
+    const long = { sourceIds: ["S1"], lead: ["字".repeat(40)] };
+    const shortened = fakeIo([draft([long]), draft([{ sourceIds: ["S1"], lead: ["改短了"] }])]);
+    const fine = await generateResearchReport(request, await someMaterials(), shortened.io);
+    expect(shortened.prompts).toHaveLength(2);
+    expect(shortened.prompts[1]).toContain(`- 正文第 1 页的导语「${"字".repeat(40)}」有 40 个字，最多 30 个字`);
+    expect(fine.warnings).toEqual([]);
+
+    const stubborn = fakeIo([draft([long]), draft([long])]);
+    const trimmed = await generateResearchReport(request, await someMaterials(), stubborn.io);
+    expect(stubborn.prompts).toHaveLength(2);
+    expect(trimmed.warnings).toEqual(["PPT 第 3 页的字太多，已截短或删掉几条，讲之前看一眼。"]);
+
+    // 改短的那一次 AI 没回好：用第一稿截短，不让整份汇报失败
+    const failed = fakeIo([draft([long]), new Error("researchReport.network")]);
+    const kept = await generateResearchReport(request, await someMaterials(), failed.io);
+    expect(kept.warnings).toEqual([
+      "让 AI 把超出版面的字改短没有成功，用的是第一稿，超出的地方截短了。",
+      "PPT 第 3 页的字太多，已截短或删掉几条，讲之前看一眼。",
+    ]);
+  });
+
+  it("asks again with words only when the model does not take pictures, and says so", async () => {
+    const { io, shown, prompts } = fakeIo([
+      new Error("researchReport.rejected"),
+      draft([{ sourceIds: ["S2"], imageIds: ["I1"] }]),
+    ]);
+    const result = await generateResearchReport(request, await someMaterials(), io);
+    expect(shown).toEqual([["I1"], []]);
+    expect(prompts[1]).toContain("这次 AI 看不到图片");
+    expect(result.warnings).toEqual([
+      "这次用的模型没有接收图片，AI 只读了文字、没有看图；PPT 里的图是照图片配着的文字挑的。",
+    ]);
+
+    // 不带图也被拒：照实报错
+    const refused = fakeIo([new Error("researchReport.rejected"), new Error("researchReport.rejected")]);
+    await expect(generateResearchReport(request, await someMaterials(), refused.io)).rejects.toThrow(
+      "researchReport.rejected",
+    );
+  });
+
   it("keeps the draft when exporting fails, so it can be exported again without calling the AI", async () => {
     let diskFull = true;
     const { io, prompts, written } = fakeIo(
@@ -368,5 +543,72 @@ describe("generating a report", () => {
     expect(reportFolderName("2026-11-21 组会")).toBe("2026-11-21 组会");
     expect(reportFolderName('2026/11/21: "组会"? ')).toBe("2026-11-21- -组会--");
     expect(reportFolderName(" .. ")).toBe("汇报");
+  });
+});
+
+describe("a draft an agent writes itself", () => {
+  it("gets the same rules as the AI, with the materials and pictures left to its tools", async () => {
+    const materials = await someMaterials();
+    const brief = slideBrief(materials, { meta, skip: ["旧的想法"] });
+    expect(brief).toContain(SLIDE_GUIDE);
+    expect(brief).toContain("交给 export_slides 的 draft 参数");
+    expect(brief).toContain("view_slide_images");
+    expect(brief).toContain("用户整理时去掉了这些，不要写进汇报：旧的想法");
+    expect(brief).not.toContain("<evidence>");
+    expect(brief).not.toContain("输出 JSON");
+  });
+
+  it("says what is wrong with a draft: which field, and which page uses a number the materials do not have", async () => {
+    const { evidence, images } = await someMaterials();
+    expect(draftProblems(JSON.parse(draft([{ sourceIds: ["S2"], imageIds: ["I1"] }])), evidence, images)).toEqual([]);
+    expect(draftProblems({ title: "缺了很多" }, evidence, images)[0]).toMatch(/^summary：/);
+    expect(
+      draftProblems(
+        JSON.parse(
+          draft([
+            { sourceIds: ["S2", "S9"], lead: ["第一页"] },
+            { sourceIds: ["S1"], imageIds: ["I7"], lead: ["第二页"] },
+          ]),
+        ),
+        evidence,
+        images,
+      ),
+    ).toEqual([
+      "slides[0]（「第一页」那一页）的 sourceIds 里 S9 不是材料里的编号",
+      "slides[1]（「第二页」那一页）的 imageIds 里 I7 不是可用图片的编号",
+    ]);
+  });
+
+  it("writes nothing and hands back every problem until the draft passes, then exports it like the button does", async () => {
+    const materials = await someMaterials();
+    const { io, written, text } = fakeIo([]);
+    const wrong = await exportSlideDraft(request, materials, JSON.parse(draft([{ sourceIds: ["S9"] }])), false, io);
+    expect(wrong).toEqual({ problems: [expect.stringContaining("S9 不是材料里的编号")] });
+    const tooLong = JSON.parse(draft([{ sourceIds: ["S2"], lead: ["字".repeat(40)] }]));
+    expect(await exportSlideDraft(request, materials, tooLong, false, io)).toEqual({
+      problems: [expect.stringContaining("有 40 个字，最多 30 个字")],
+    });
+    expect(written()).toEqual([]);
+
+    const result = await exportSlideDraft(
+      request,
+      materials,
+      JSON.parse(draft([{ sourceIds: ["S2"], imageIds: ["I1"] }])),
+      false,
+      io,
+    );
+    expect(result).toMatchObject({ pptxPath: `${folder}/汇报.pptx`, markdownPath: `${folder}/报告.md`, warnings: [] });
+    expect(written()).toEqual(
+      expect.arrayContaining(["汇报/2026-11-21 组会/汇报.pptx", "汇报/2026-11-21 组会/报告.md"]),
+    );
+    expect(text(`${folder}/报告.md`)).toContain("![本周进展](素材/I1.png)");
+  });
+
+  it("trims what the agent could not shorten when it asks to, and says so", async () => {
+    const { io, text } = fakeIo([]);
+    const tooLong = JSON.parse(draft([{ sourceIds: ["S2"], lead: ["字".repeat(40)] }]));
+    const result = await exportSlideDraft(request, await someMaterials(), tooLong, true, io);
+    expect(result).toMatchObject({ warnings: ["PPT 第 3 页的字太多，已截短或删掉几条，讲之前看一眼。"] });
+    expect(text(`${folder}/报告.md`)).toContain("字".repeat(33) + "…");
   });
 });

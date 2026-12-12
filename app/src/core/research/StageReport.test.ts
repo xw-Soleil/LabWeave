@@ -50,6 +50,7 @@ vi.mock("./ResearchReport", async (original) => ({
 vi.mock("./StageReview", async () => ({
   stageReviewAtom: (await import("jotai")).atom(null),
   recordFiles: {},
+  boardSidecar: ({ project }: { project: { stage: unknown } }) => project.stage,
   leaveStageReview: mocks.left,
   // 定格：拍节点快照，手填的记录跟着封存（那一半在 StageReview.test.ts 里测）
   freezeNode: async (state: { type: string; note: string }, cards: unknown) => ({
@@ -89,6 +90,8 @@ const sidecar = {
       file: { path: "论文/main.pdf", page: 3 },
     },
     { id: "junk", type: "TextNode", title: "随手试的废卡", text: "不讲", notes: "" },
+    { id: "repo", type: "UrlNode", title: "代码仓库", text: "", notes: "", url: "https://example.com/repo" },
+    { id: "dot", type: "ConnectPoint", title: "", text: "", notes: "" },
   ],
   sections: [
     { id: "s1", title: "实验", children: ["c1", "c2", "junk"], notes: "这一组是本周做的" },
@@ -147,11 +150,16 @@ const input = (picked: ReviewItem[], more: Partial<StageReportInput> = {}): Stag
   ...more,
 });
 
+/** 只有勾着的那些、没有别的卡片的白板 */
+const bare = { cards: [], sections: [], edges: [] } as unknown as ResearchSidecar;
+
 describe("turning what was ticked into numbered materials", () => {
   it("puts the user's words first, then the cards with their notes, group and links", async () => {
     const { io } = fakeIo();
     const { evidence } = await collectStageMaterials(
-      input([card("c1", { mark: "problem", change: "edited", link: "rwb://c1" }), card("c2"), card("pdf")]),
+      input([card("c1", { mark: "problem", change: "edited", link: "rwb://c1" }), card("c2"), card("pdf")], {
+        dropped: ["junk"],
+      }),
       io,
     );
     expect(evidence.map(({ id, label }) => [id, label])).toEqual([
@@ -161,6 +169,9 @@ describe("turning what was ticked into numbered materials", () => {
       ["S4", "摘录"],
       ["S5", "卡片之间的连线"],
       ["S6", "分组「实验」"],
+      // 白板上没勾的排在最后，整理时去掉的、什么都没有的连接点不放
+      ["S7", "【白板】结果图"],
+      ["S8", "【白板】代码仓库"],
     ]);
     expect(evidence[0]).toMatchObject({ text: "这周主要试了 B 方法", path: "阶段：2026-11-21 组会" });
     expect(evidence[0].link).toBeUndefined();
@@ -171,26 +182,51 @@ describe("turning what was ticked into numbered materials", () => {
     });
     expect(evidence[2].link).toBe("rwb://白板.prg#c2");
     expect(evidence[3].text).toBe("原文一段\n来源文件：论文/main.pdf 第 3 页");
-    // 连线只写两头都要讲的；连到没勾的那张不写
+    // 连线只写两头都要讲的；连到去掉的那张不写
     expect(evidence[4].text).toBe("对照实验 → B 方法的结果：对比");
+    expect(evidence.map(({ text }) => text).join("\n")).not.toContain("不讲");
   });
 
-  it("uses the original picture of image cards, and one screenshot per group with two or more ticked cards", async () => {
+  it("hands the rest of the board to the AI as background: cards, pictures, links and lines", async () => {
+    const { io } = fakeIo();
+    const { evidence, images } = await collectStageMaterials(input([card("c1")], { dropped: ["c2"] }), io);
+    const byLabel = (label: string) => evidence.find((item) => item.label === label)!;
+    expect(byLabel("【白板】代码仓库")).toMatchObject({
+      path: "白板.prg#repo",
+      text: "链接：https://example.com/repo",
+      link: "rwb://白板.prg#repo",
+    });
+    expect(byLabel("【白板】结果图").text).toBe("白板上的一张图，内容见图片");
+    expect(byLabel("【白板】分组「只有一张要讲」").text).toBe("这个分组里有：结果图、随手试的废卡");
+    expect(images.find(({ sourceId }) => sourceId === byLabel("【白板】结果图").id)).toBeDefined();
+    // 勾着的和没勾的之间的连线另放一条，排在最后
+    expect(evidence.at(-1)).toMatchObject({ label: "【白板】别的连线", text: "B 方法的结果 → 随手试的废卡" });
+    expect(evidence.some(({ label }) => label.includes("对照实验"))).toBe(false);
+  });
+
+  it("uses the original picture of image cards, and screenshots the groups with the most ticked cards first", async () => {
     const { io, shots } = fakeIo();
     const { evidence, images } = await collectStageMaterials(input([card("c1"), card("c2"), card("img")]), io);
     const group = evidence.find(({ label }) => label === "分组「实验」")!;
     expect(group).toMatchObject({
       path: "白板.prg#s1",
       link: "rwb://白板.prg#s1",
-      text: "这个分组里这次要讲的：B 方法的结果、对照实验\n备注：这一组是本周做的",
+      text: "这个分组里这次要讲的：B 方法的结果、对照实验\n分组里还有：随手试的废卡\n备注：这一组是本周做的",
     });
     const picture = evidence.find(({ label }) => label === "结果图")!;
+    const other = evidence.find(({ label }) => label === "分组「只有一张要讲」")!;
+    expect(other.text).toBe("这个分组里这次要讲的：结果图\n分组里还有：随手试的废卡");
     expect(images.map(({ id, sourceId }) => [id, sourceId])).toEqual([
       ["I1", picture.id],
       ["I2", group.id],
+      ["I3", other.id],
     ]);
-    // 只有一张要讲的分组不截图
-    expect(shots).toEqual(["s1"]);
+    expect(shots).toEqual(["s1", "s2"]);
+
+    // 去掉的卡片不算：剩一张的分组不截图
+    const { io: again, shots: fewer } = fakeIo();
+    await collectStageMaterials(input([card("c1"), card("c2"), card("img")], { dropped: ["junk"] }), again);
+    expect(fewer).toEqual(["s1"]);
   });
 
   it("goes on without a screenshot that failed, and says so in the things to check", async () => {
@@ -199,7 +235,7 @@ describe("turning what was ticked into numbered materials", () => {
         throw new Error("截不了");
       },
     });
-    const { images, warnings } = await collectStageMaterials(input([card("c1"), card("c2")]), io);
+    const { images, warnings } = await collectStageMaterials(input([card("c1"), card("c2")], { dropped: ["img"] }), io);
     expect(images).toEqual([]);
     expect(warnings).toEqual(["分组的截图没有截成：分组「实验」"]);
   });
@@ -216,6 +252,7 @@ describe("turning what was ticked into numbered materials", () => {
           { id: "笔记/已经 删掉(的).md", kind: "note", title: "已经 删掉(的).md" },
         ],
         {
+          sidecar: bare,
           note: "",
           boards: [
             {
@@ -248,7 +285,10 @@ describe("turning what was ticked into numbered materials", () => {
   it("writes relative links that survive spaces and brackets in file names", async () => {
     const { io } = fakeIo({ readNote: async () => "正文" });
     const { evidence } = await collectStageMaterials(
-      input([{ id: "笔记/第 1 周 (草稿).md", kind: "note", title: "第 1 周 (草稿).md" }], { note: "" }),
+      input([{ id: "笔记/第 1 周 (草稿).md", kind: "note", title: "第 1 周 (草稿).md" }], {
+        sidecar: bare,
+        note: "",
+      }),
       io,
     );
     expect(evidence[0].link).toBe("../../笔记/第%201%20周%20%28草稿%29.md");
@@ -279,7 +319,7 @@ describe("turning what was ticked into numbered materials", () => {
       io,
     );
     // 是任务还是备注、完成没有，写在标记里给 AI 看：没完成的不能写成做完了
-    expect(evidence.map(({ id, label, byHand }) => [id, label, !!byHand])).toEqual([
+    expect(evidence.slice(0, 6).map(({ id, label, byHand }) => [id, label, !!byHand])).toEqual([
       ["S1", "这次想讲的", false],
       ["S2", "【手记·任务·已完成】跑通了 B 方法", true],
       ["S3", "【手记·任务·未完成】换损失函数再跑一遍", true],
@@ -297,6 +337,42 @@ describe("turning what was ticked into numbered materials", () => {
     expect(evidence[3].text).toBe("读完那篇综述");
     expect(evidence[4].text).toBe("组会意见：先不扩数据集");
     expect(conflicts).toEqual([]);
+  });
+
+  it("for slides made without freezing, links the notes where they are, and keeps a past stretch's papers to it", async () => {
+    const { io } = fakeIo();
+    const { evidence } = await collectStageMaterials(
+      input(
+        [
+          {
+            id: "record:1",
+            kind: "record",
+            title: "搭好了数据管线",
+            record: { kind: "task", done: true, tags: [], links: [], file: "进展记录/2026-11-14 组会.md" },
+          },
+          { id: "论文/main.pdf", kind: "paper", title: "main.pdf", link: "rwb://paper" },
+        ],
+        {
+          sidecar: bare,
+          note: "",
+          recordsStay: true,
+          since: "2026-11-01T00:00:00+08:00",
+          until: "2026-11-15T00:00:00+08:00",
+        },
+      ),
+      io,
+    );
+    expect(evidence.map(({ label, path, link }) => ({ label, path, link }))).toEqual([
+      // 没定格，手记不会封存进「2026-11-21 组会」那份：还链到它现在在的那份
+      {
+        label: "【手记·任务·已完成】搭好了数据管线",
+        path: "进展记录/2026-11-14 组会.md",
+        link: "../../进展记录/2026-11-14%20组会.md",
+      },
+      // 11-16 才划的那句在这段时间以后，不算
+      { label: "main.pdf · 第 1 页", path: "论文/main.pdf#page=1", link: "rwb://old" },
+      { label: "main.pdf · 第 v 页", path: "论文/main.pdf#page=5", link: "rwb://a3" },
+    ]);
   });
 
   it("finds by itself the notes whose linked card or file is gone", async () => {
@@ -336,9 +412,11 @@ describe("turning what was ticked into numbered materials", () => {
     ]);
   });
 
-  it("has nothing to write about when nothing ticked has any text", async () => {
+  it("has nothing to write about when neither what was ticked nor the board has any text", async () => {
     const { io } = fakeIo();
-    await expect(collectStageMaterials(input([], { note: "  " }), io)).rejects.toThrow("researchReport.noMaterials");
+    await expect(collectStageMaterials(input([], { sidecar: bare, note: "  " }), io)).rejects.toThrow(
+      "researchReport.noMaterials",
+    );
   });
 });
 
@@ -420,7 +498,17 @@ describe("freezing and starting the report", () => {
         snapshot: "2026-11-21 1030",
       },
     });
-    expect(materials.evidence.map(({ label }: { label: string }) => label)).toEqual(["这次想讲的", "B 方法的结果"]);
+    // 勾着的在前，白板上的其余内容当背景跟在后面；整理时去掉的那张不交给 AI
+    expect(materials.evidence.map(({ label }: { label: string }) => label)).toEqual([
+      "这次想讲的",
+      "B 方法的结果",
+      "分组「实验」",
+      "【白板】对照实验",
+      "【白板】结果图",
+      "【白板】摘录",
+      "【白板】代码仓库",
+      "【白板】别的连线",
+    ]);
 
     // 生成好了：活动记录里记一行
     task.onDone(result);
@@ -436,11 +524,16 @@ describe("freezing and starting the report", () => {
     const turnedBytes = new Uint8Array([...png(), 90]);
     mocks.turnedPicture.mockResolvedValue(new Blob([turnedBytes], { type: "image/png" }));
     const picture = { uuid: "c1", attachmentId: "a1", rotation: 90 };
+    // PDF 文件卡片上挂的是第一页的缩略图，不当图交出去
+    const paper = { uuid: "pdf", attachmentId: "a2", fileKind: "pdf", pdfPage: 0 };
     reviewing({
       project: {
         ...board,
-        attachments: new Map([["a1", stored]]),
-        stageManager: { getEntities: () => [picture] },
+        attachments: new Map([
+          ["a1", stored],
+          ["a2", stored],
+        ]),
+        stageManager: { getEntities: () => [picture, paper] },
       },
     });
     await freezeAndReport(cards);

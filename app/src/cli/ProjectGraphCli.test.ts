@@ -550,7 +550,7 @@ describe("Project Graph CLI process contract", { timeout: 300_000 }, () => {
     const tools = JSON.parse(result.stdout) as Array<Record<string, unknown>>;
 
     expect(result).toMatchObject({ status: 0, stderr: "" });
-    expect(tools).toHaveLength(41);
+    expect(tools).toHaveLength(44);
     expect(tools.map(({ name }) => name)).toEqual(
       expect.arrayContaining([
         "read_pdf_text",

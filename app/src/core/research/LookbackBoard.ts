@@ -140,6 +140,56 @@ function liveBoardOf(root: string, file: string): Project | undefined {
     );
 }
 
+/** 把快照里的一块白板建成白板对象，不开标签。读不出来、或者用户没同意升级旧格式时给 undefined（init 自己弹窗说过了） */
+async function loadLookbackBoard(
+  lookback: Lookback,
+  content: SnapshotBoardContent,
+): Promise<LookbackBoard | undefined> {
+  const { loadAllServicesAfterInit, loadAllServicesBeforeInit } = await import("@/core/loadAllServices");
+  const board = new LookbackBoard(lookback, content);
+  loadAllServicesBeforeInit(board);
+  board.registerFileSystemProvider("draft", LookbackFiles);
+  await board.init();
+  if (board.projectState !== ProjectState.Saved) {
+    await board.dispose();
+    return undefined;
+  }
+  loadAllServicesAfterInit(board);
+  return board;
+}
+
+/**
+ * 一份快照里的这块白板，读成白板对象，但不开标签、不标变化：agent 给过去那一段做 PPT 时，取图、截分组图用它。
+ * 用完调 dispose()。那份快照里没有这块白板抛 lookback.noBoard，文件或图片找不到抛 snapshot.xxx；
+ * 读不出来、或者用户没同意升级旧格式给 undefined。snapshots 是 listSnapshots 给的
+ */
+export async function loadSnapshotBoard(
+  root: string,
+  file: string,
+  snapshots: readonly Snapshot[],
+  snapshot: Snapshot,
+): Promise<LookbackBoard | undefined> {
+  const { snapshotFiles } = await import("./Snapshot");
+  const live = liveBoardOf(root, file);
+  const content = await readSnapshotBoardContent(snapshotFiles, root, snapshot, file, (id) =>
+    live?.attachments.get(id),
+  );
+  if (!content) throw new Error("lookback.noBoard");
+  const base = previousOf(snapshots, snapshot);
+  return loadLookbackBoard(
+    {
+      root,
+      file,
+      nodes: nodesOf(snapshots),
+      node: snapshot,
+      ...(base && { base }),
+      // 不开标签，节点条上的这几样用不着
+      counts: { added: 0, edited: 0, removed: 0 },
+    },
+    content,
+  );
+}
+
 /**
  * 打开回看。from 是眼前的白板（项目里的一块白板，或者已经在回看的那一块）；
  * nodeName 是要看的节点，不给就是最近的那个——也就是「上上次到上次」。
@@ -155,8 +205,10 @@ export async function openLookback(from: Project, nodeName?: string): Promise<Lo
   }
   const file = previous?.lookback.file ?? ResearchFolder.toRelative(from.uri.fsPath, root);
   await ResearchFolder.ensureRootRegistered();
-  const [{ snapshotFiles }, { loadAllServicesAfterInit, loadAllServicesBeforeInit }, { TabWorkspace }] =
-    await Promise.all([import("./Snapshot"), import("@/core/loadAllServices"), import("@/core/TabWorkspace")]);
+  const [{ snapshotFiles }, { TabWorkspace }] = await Promise.all([
+    import("./Snapshot"),
+    import("@/core/TabWorkspace"),
+  ]);
 
   const snapshots = await listSnapshots(snapshotFiles, root);
   const nodes = nodesOf(snapshots);
@@ -184,7 +236,7 @@ export async function openLookback(from: Project, nodeName?: string): Promise<Lo
   if (!content || !after) throw new Error("snapshot.boardMissing");
   const diff = compareBoards(before, after);
 
-  const board = new LookbackBoard(
+  const board = await loadLookbackBoard(
     {
       root,
       file,
@@ -196,15 +248,8 @@ export async function openLookback(from: Project, nodeName?: string): Promise<Lo
     },
     content,
   );
-  loadAllServicesBeforeInit(board);
-  board.registerFileSystemProvider("draft", LookbackFiles);
-  await board.init();
   // 读不出来、或者用户没同意升级旧格式：init 自己已经弹窗说过了，这里不再开标签
-  if (board.projectState !== ProjectState.Saved) {
-    await board.dispose();
-    return undefined;
-  }
-  loadAllServicesAfterInit(board);
+  if (!board) return undefined;
   // 镜头接着刚才看的地方，切节点时画面不跳，看得出哪里长出来了
   board.camera.applySavedView(from.camera.location.clone(), from.camera.currentScale);
   showSnapshotDiff(board, base?.name ?? "", before, after);

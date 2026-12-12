@@ -1,11 +1,88 @@
 /*
  * 「怎么做汇报」：给 AI 的一份说明。程序自带的 AI 和外部 AI（MCP）读的是同一份。
  * 平时不放进系统说明里占字数，要写小结时 AI 通过 read_report_guide 工具来取。
+ * 做 PPT 的那一段（SLIDE_GUIDE）程序生成汇报时也原样交给 AI；版式、字数、配色程序照这里的数卡住。
  */
 
 /** 两边的系统说明里各放这一句 */
 export const REPORT_GUIDE_HINT =
-  "用户要写阶段总结、周报、汇报，或者问「这段时间我做了什么」时，先调用 read_report_guide，照里面的步骤取材料再写。";
+  "用户要写阶段总结、周报、汇报、做组会 PPT，或者问「这段时间我做了什么」时，先调用 read_report_guide，照里面的步骤取材料再写。";
+
+/** PPT 可选的主色：白底上只用一个。soft 是同色的浅底，给流程框、要点卡片、数字卡片垫底 */
+export const SLIDE_PALETTES = {
+  crimson: { name: "深红", accent: "C00000", soft: "F8E6E6" },
+  navy: { name: "藏青", accent: "1F3A68", soft: "E7ECF4" },
+  forest: { name: "墨绿", accent: "2F5D3A", soft: "E8F0EA" },
+  teal: { name: "青灰", accent: "1D5C63", soft: "E5EFF0" },
+  indigo: { name: "靛紫", accent: "4B3B7A", soft: "EDEAF5" },
+  graphite: { name: "石墨灰", accent: "3B4A5A", soft: "ECEEF1" },
+} as const;
+
+export type SlidePaletteId = keyof typeof SLIDE_PALETTES;
+
+/**
+ * 页面上每样文字的字数：say 是说明里让 AI 守的，max 是程序认的上限（超了先让 AI 改，再超就截短）。
+ * 一个汉字算 1，英文字母和数字算半个。max 是照版面量出来的：到了 max 也不会换行出框。
+ */
+export const SLIDE_LIMITS = {
+  title: { say: 20, max: 28 },
+  chapter: { say: 10, max: 14 },
+  lead: { say: 30, max: 34 },
+  caption: { say: 20, max: 24 },
+  stepTitle: { say: 8, max: 10 },
+  stepDetail: { say: 18, max: 22 },
+  metricValue: { say: 8, max: 10 },
+  metricLabel: { say: 12, max: 14 },
+  pointTitle: { say: 12, max: 14 },
+  pointDetail: { say: 30, max: 36 },
+} as const;
+
+/** 目录最多几章、正文最多几页 */
+export const SLIDE_MAX_CHAPTERS = 6;
+export const SLIDE_MAX_PAGES = 16;
+
+const say = (key: keyof typeof SLIDE_LIMITS) => SLIDE_LIMITS[key].say;
+
+/** 怎么做 PPT：程序生成汇报时交给 AI 的就是这一段，read_report_guide 里也有 */
+export const SLIDE_GUIDE = [
+  "## 五、做成 PPT（组会、汇报）",
+  "",
+  "PPT 的版式是程序定的，AI 只写内容：照下面的规矩写，程序会核对字数和条数。",
+  "",
+  "### 结构",
+  "",
+  `- 封面 → 目录 → 正文。目录 3–5 章，最多 ${SLIDE_MAX_CHAPTERS} 章，每章的名字不超过 ${say("chapter")} 个字；正文每一页都归在一章下，按目录的顺序排。`,
+  "- 组会常用的章节：本周进展、实验结果、问题与分析、下一步计划。照材料取舍、改名，没有材料的章节不要硬凑。",
+  "- 一页只讲清楚一件事：一个实验的效果、方法的一个步骤、想法的一个方面。一件事一页讲不完就拆成两页，不要挤在一页。",
+  `- 正文 6–12 页为宜，最多 ${SLIDE_MAX_PAGES} 页；一页讲 1–2 分钟。材料少就少做几页。`,
+  "",
+  "### 每一页的版式",
+  "",
+  "- 左上是标题：这一页所属章节的名字，和目录对应。标题下面一条主色的横线。",
+  `- 横线下是 1–2 句导语，每句不超过 ${say("lead")} 个字。第一句说这一页讲什么、结论是什么，例如「换成 B 损失后，测试集误差降了 12%」；第二句可选，补充说明或者下结论。`,
+  "- 导语下面一大块是图示区，用来支撑导语，四种里选一种：",
+  `  - 图：实验曲线、结果对比、结构图、流程图。最多两张，两张时左右并排做对比；每张可以配一句不超过 ${say("caption")} 个字的图注。`,
+  `  - 流程：2–5 步，每步一个不超过 ${say("stepTitle")} 个字的名字，可以加一句不超过 ${say("stepDetail")} 个字的说明。讲方法、实验步骤时用。`,
+  `  - 数字：1–3 个关键指标，数值不超过 ${say("metricValue")} 个字符，配一句不超过 ${say("metricLabel")} 个字的说明。实验效果有数字时用，数字必须是材料里有的。`,
+  `  - 要点：2–4 条，每条一个不超过 ${say("pointTitle")} 个字的小标题，可以加一句不超过 ${say("pointDetail")} 个字的说明。没有图、也不是步骤和数字时才用。`,
+  "- 右下角是页码。",
+  "",
+  "### 构图",
+  "",
+  "- 有能说明问题的图就优先放图；看图就能懂的，导语不要再复述图里的内容。",
+  "- 两张图对比（改前和改后、方法 A 和方法 B）左右并排，图注写清各是什么。",
+  "- 讲方法和步骤用流程，讲效果用数字或曲线图，讲想法用要点。",
+  "- 页面上不放成段的文字。要口头讲的细节、数字的来龙去脉写进这一页的讲稿（备注），不放在页面上。",
+  "- 屏幕上的字不小于 16 号。字放不下就删字或者拆页，不要缩小字号。",
+  "",
+  "### 配色",
+  "",
+  "- 白底，一个学术风格的主色，正文用深灰。主色只用在标题下的横线、项目符号、流程框、关键数字上。",
+  `- 可选的主色：${Object.values(SLIDE_PALETTES)
+    .map(({ name, accent }) => `${name} #${accent}`)
+    .join("、")}。照课题和场合挑一个，整份 PPT 只用这一个。`,
+  "- 不用渐变、阴影、花边和装饰图；一页上的颜色不超过主色、深灰和主色的浅底三种。",
+].join("\n");
 
 export const REPORT_GUIDE = [
   "# 怎么写阶段总结",
@@ -84,4 +161,20 @@ export const REPORT_GUIDE = [
   "    PDF 的批注      rwb://open?project=项目名&path=论文/main.pdf&page=3&annotation=批注编号",
   "    文献库里的 PDF   rwb://open?library=1&path=作者2024标题/paper.pdf&page=3&annotation=批注编号",
   "    笔记            rwb://open?project=项目名&path=笔记/想法.md",
+  "",
+  SLIDE_GUIDE,
+  "",
+  "## 六、生成 PPT 文件",
+  "",
+  "用户要的是 PPT 文件时，用下面三个工具，程序照上面的版式生成；不要自己拼 PPT 文件，也不要只在对话里写一份提纲了事。",
+  "",
+  "1. prepare_slides 取材料：和「阶段回顾」里生成汇报时交给 AI 的是同一份，返回做 PPT 的步骤、稿子格式和材料。用户说了想讲什么、重点是什么，照原话填进 note。",
+  "   - 默认讲上一次定格到现在。用户点了别的时间段（「上周那次」「从 12-04 组会到现在」「补做上上周的」），先用 list_snapshots 找到对应的定格，名字填进 from、to；过去那一段从那次定格存下的快照里取，用户不用去回看。",
+  "   - 用户只要讲白板上的某一片：说了分组名就填 sections，说「选中的这些」就填 selected: true。这一片以外的卡片不讲也不当背景，别的白板、论文和笔记不取。",
+  "   - 返回的 range 写着实际取的是哪一段，提纲里跟用户说一声；有 hint 时照它说的做。",
+  "2. view_slide_images 看图，一次最多 4 张。",
+  "3. 先把提纲给用户确认：封面标题、配色、目录，每页一句话说讲什么、用哪种图示、配哪张图。用户同意或者改完再写整份稿子；用户说了直接做就跳过这一步。",
+  "4. export_slides 交整份稿子。格式、编号、版面有一处不合格就逐条退回、什么都不写，照着改完把整份再交；改过一次还超出版面时可以带 clip: true，让程序截短。",
+  "",
+  "这三个工具要程序开着这块白板才能用。用户正在「阶段回顾」里整理时，讲到现在的那一段请用户直接点那里的「保存快照并生成汇报」；过去的那一段照样能做。",
 ].join("\n");

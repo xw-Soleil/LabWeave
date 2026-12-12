@@ -3,8 +3,8 @@ import { store } from "@/state";
 import { serialize } from "@graphif/serializer";
 import { exists, readDir } from "@tauri-apps/plugin-fs";
 import { atom } from "jotai";
-import { ACTIVITY_MARKS, flushActivityLog, type ActivityMark } from "./ActivityLog";
-import { buildAiSidecar } from "./AiSidecarBuilder";
+import { ACTIVITY_MARKS, flushActivityLog, sidecarItems, type ActivityMark } from "./ActivityLog";
+import { buildAiSidecar, type ResearchSidecar } from "./AiSidecarBuilder";
 import {
   baselineOf,
   fingerprint,
@@ -13,6 +13,7 @@ import {
   nodeOnDay,
   nodeSince,
   readSnapshotBoard,
+  under,
   type ActivityItems,
   type ActivityWhere,
   type NodeType,
@@ -33,7 +34,8 @@ import {
 import { compareSnapshots, readActivityLog, recordLink, type ReportSource } from "./ReportTools";
 import { ResearchFolder } from "./ResearchFolder";
 import { nodeTitle, snapshotFiles, takeNode, type NodeInput } from "./Snapshot";
-import { hideSinceLast, setSinceLastDropped, showSinceLast, type BoardDiff } from "./SnapshotDiff";
+import { nodesOf, previousOf } from "./SnapshotBoard";
+import { compareBoards, hideSinceLast, setSinceLastDropped, showSinceLast, type BoardDiff } from "./SnapshotDiff";
 
 /*
  * 阶段小结的整理：点「阶段小结」以后，画布变成题板（没变的卡片压暗），
@@ -61,8 +63,14 @@ export interface ReviewItem {
   counts?: Record<string, number>;
   /** 点了跳到哪 */
   link?: string;
-  /** 手填的记录：任务还是备注、完成没有、打了什么标签、关联了什么 */
-  record?: { kind: RecordKind; done: boolean; tags: readonly string[]; links: readonly RecordLink[] };
+  /** 手填的记录：任务还是备注、完成没有、打了什么标签、关联了什么，现在在哪一份里（相对项目文件夹） */
+  record?: {
+    kind: RecordKind;
+    done: boolean;
+    tags: readonly string[];
+    links: readonly RecordLink[];
+    file?: string;
+  };
 }
 
 /**
@@ -80,7 +88,7 @@ export function recordItems(root: string, record: NodeRecord | undefined, file: 
       title: item.summary || item.text.split("\n")[0],
       ...(item.text && { text: item.text }),
       link: recordLink(root, { file }),
-      record: { kind: item.kind, done: item.done, tags: item.tags, links: item.links },
+      record: { kind: item.kind, done: item.done, tags: item.tags, links: item.links, file },
     });
   }
   return [...listed.values()];
@@ -280,11 +288,17 @@ export const recordFiles: RecordReader = {
     (await exists(path)) ? (await readDir(path)).filter((entry) => entry.isFile).map((entry) => entry.name) : [],
 };
 
-/** 活动记录一次最多给 300 条：翻到底 */
-async function entriesSince(source: ReportSource, since: string | undefined, now: Date): Promise<LoggedEntry[]> {
+/** 活动记录一次最多给 300 条：翻到底。until 不给是到现在 */
+async function entriesBetween(
+  source: ReportSource,
+  since: string | undefined,
+  until: string | undefined,
+  now: Date,
+): Promise<LoggedEntry[]> {
   const all: LoggedEntry[] = [];
   for (let offset = 0; ; ) {
-    const page = await readActivityLog(source, { since: since ?? "1970-01-01", limit: 300, offset }, now);
+    const query = { since: since ?? "1970-01-01", ...(until && { until }), limit: 300, offset };
+    const page = await readActivityLog(source, query, now);
     if (!page.success) throw new Error(page.error);
     all.push(...page.entries);
     if (!page.truncated || page.next === undefined) return all;
@@ -298,6 +312,41 @@ async function entriesSince(source: ReportSource, since: string | undefined, now
  * 没选项目抛 stageSummary.noProject；白板不在项目里抛 stageReview.outside。
  */
 export async function enterStageReview(project: Project, type: NodeType = "meeting", note?: string): Promise<void> {
+  const { state, baseBoard } = await readStageReview(project, type, note);
+  showSinceLast(project, state.base?.name ?? "", baseBoard, {
+    dropped: state.dropped,
+    lit: new Set(Object.keys(state.marks)),
+  });
+  store.set(stageReviewAtom, state);
+  // 白板可能暂停着渲染，让它马上重画
+  project.loop();
+}
+
+/**
+ * agent 做 PPT 时用户指定的时间段。不给的照默认：从上个节点到现在。
+ * from 要比 to 早，to 那份快照里要有这块白板：调用方先查好。
+ */
+export interface ReviewRange {
+  /** 从哪份快照算起 */
+  from?: Snapshot;
+  /**
+   * 到过去的哪一份快照为止（一般是一个节点），和从那份快照里读出来的这块白板：
+   * 它没开在标签里，用完由调用方关掉。不给是到现在
+   */
+  to?: { snapshot: Snapshot; board: Project };
+}
+
+/**
+ * 整理要用的那些算出来，不动画布：进入整理、agent 做 PPT 都用它。
+ * baseBoard 是基准快照里这块白板的文字版（快照里没有这块白板时没有）。
+ * 给了 range.to 时，state.project 是从快照里读出来的那块白板，不是 project。
+ */
+export async function readStageReview(
+  project: Project,
+  type: NodeType = "meeting",
+  note?: string,
+  range: ReviewRange = {},
+): Promise<{ state: StageReviewState; baseBoard: ResearchSidecar | undefined }> {
   const root = ResearchFolder.getRoot();
   if (!root) throw new Error("stageSummary.noProject");
   if (project.uri.scheme !== "file" || !ResearchFolder.isInside(project.uri.fsPath, root)) {
@@ -309,54 +358,114 @@ export async function enterStageReview(project: Project, type: NodeType = "meeti
   const now = new Date();
   const at = localTime(now);
   const snapshots = await listSnapshots(snapshotFiles, root);
-  const again = nodeOnDay(snapshots, type, at);
-  const since = nodeSince(snapshots, type, at);
-  // 记着的那份已经不在了（文件夹被删）：退回再往前的那个节点
-  const older = again ? snapshots.slice(snapshots.indexOf(again) + 1) : snapshots;
-  const base = snapshots.find((snapshot) => snapshot.name === since) ?? (since ? baselineOf(older) : undefined);
+  const { from, to } = range;
+  // 照默认算、今天已经定格过同一种类型的节点时，是接着改那一次
+  const again = from || to ? undefined : nodeOnDay(snapshots, type, at);
+  let base = from;
+  if (!base && to) base = previousOf(snapshots, to.snapshot);
+  if (!base && !to) {
+    const since = nodeSince(snapshots, type, at);
+    // 记着的那份已经不在了（文件夹被删）：退回再往前的那个节点
+    const older = again ? snapshots.slice(snapshots.indexOf(again) + 1) : snapshots;
+    base = snapshots.find((snapshot) => snapshot.name === since) ?? (since ? baselineOf(older) : undefined);
+  }
+  const until = to?.snapshot.manifest.at;
+  // 过去的那一段：整理时去掉的、敲的原话，照那次定格记下的
+  const frozen = to ? to.snapshot.manifest.node : again?.manifest.node;
 
   const board = ResearchFolder.toRelative(project.uri.fsPath, root);
   const source: ReportSource = { root, reader: recordFiles };
-  const { papers, notes, marks } = logItems(root, await entriesSince(source, base?.manifest.at, now));
+  const { papers, notes, marks } = logItems(root, await entriesBetween(source, base?.manifest.at, until, now));
   let compared: ComparedBoard[] = [];
   if (base) {
-    const result = await compareSnapshots(
-      source,
-      { from: base.name },
-      {
-        path: project.uri.fsPath,
-        sidecar: (workspaceFile) =>
-          buildAiSidecar({ serializedStage: serialize(project.stage), workspaceFile, researchRoot: root }).json,
-      },
-      now,
-    );
+    const result = to
+      ? await compareSnapshots(source, { from: base.name, to: to.snapshot.name }, undefined, now)
+      : await compareSnapshots(
+          source,
+          { from: base.name },
+          {
+            path: project.uri.fsPath,
+            sidecar: (workspaceFile) =>
+              buildAiSidecar({ serializedStage: serialize(project.stage), workspaceFile, researchRoot: root }).json,
+          },
+          now,
+        );
     if (!result.success) throw new Error(result.error);
     compared = result.boards as unknown as ComparedBoard[];
   }
   const boards = boardItems(root, board, compared);
-  const records = await reviewRecords(root, type);
-  const dropped = new Set(again?.manifest.node?.dropped ?? []);
-  showSinceLast(
-    project,
-    base?.name ?? "",
-    base ? await readSnapshotBoard(snapshotFiles, root, base.name, board) : undefined,
-    { dropped, lit: new Set(Object.keys(marks)) },
+  const records =
+    from || to
+      ? uniqueItems([
+          ...(await sealedRecords(root, snapshots, base, to?.snapshot)),
+          ...(to ? [] : await reviewRecords(root, type)),
+        ])
+      : await reviewRecords(root, type);
+  return {
+    state: {
+      project: to?.board ?? project,
+      root,
+      board,
+      type,
+      ...(base && { base }),
+      note: note ?? frozen?.note ?? "",
+      dropped: new Set(frozen?.dropped ?? []),
+      others: [...boards, ...papers, ...notes],
+      records,
+      boards: compared,
+      marks,
+    },
+    baseBoard: base ? await readSnapshotBoard(snapshotFiles, root, base.name, board) : undefined,
+  };
+}
+
+/**
+ * 白板的文字版。过去那一段用的白板是从快照里读出来的，没有自己的路径：
+ * 照这块白板在项目里的路径算文件卡片的相对路径
+ */
+export function boardSidecar(state: Pick<StageReviewState, "project" | "root" | "board">): ResearchSidecar {
+  const { project, root, board } = state;
+  return buildAiSidecar({
+    serializedStage: serialize(project.stage),
+    workspaceFile: project.uri.scheme === "file" ? project.uri.fsPath : under(root, board),
+    researchRoot: root,
+  }).json;
+}
+
+/** 这块白板上和基准比新加、改过或者右键标记过的卡片：整理时角落里列的就是这些 */
+export function reviewCards(state: StageReviewState, baseBoard: ResearchSidecar | undefined): ReviewItem[] {
+  const now = boardSidecar(state);
+  return cardItems(state.root, state.board, compareBoards(baseBoard, now), sidecarItems(now), state.marks);
+}
+
+/** 同一条手记封存在两份里（今天定格过、又接着记）只列一次 */
+const uniqueItems = (items: readonly ReviewItem[]) => [
+  ...new Map(items.map((item) => [item.id, item] as const)).values(),
+];
+
+/**
+ * 一段时间里定格的节点各自封存的手记：base 之后、到 to 为止（含 to）。
+ * snapshots 最新的在前；同一天同一种类型定格过几次的，记录封存在同一份里，只读一次
+ */
+async function sealedRecords(
+  root: string,
+  snapshots: readonly Snapshot[],
+  base: Snapshot | undefined,
+  to: Snapshot | undefined,
+): Promise<ReviewItem[]> {
+  const after = base ? Date.parse(base.manifest.at) : -Infinity;
+  const upTo = to ? Date.parse(to.manifest.at) : Infinity;
+  const titles = new Set(
+    nodesOf(snapshots)
+      .filter(({ manifest }) => Date.parse(manifest.at) > after && Date.parse(manifest.at) <= upTo)
+      .flatMap(({ manifest }) => (manifest.node ? [manifest.node.title] : [])),
   );
-  store.set(stageReviewAtom, {
-    project,
-    root,
-    board,
-    type,
-    ...(base && { base }),
-    note: note ?? again?.manifest.node?.note ?? "",
-    dropped,
-    others: [...boards, ...papers, ...notes],
-    records,
-    boards: compared,
-    marks,
-  });
-  // 白板可能暂停着渲染，让它马上重画
-  project.loop();
+  const lists = await Promise.all(
+    [...titles].map(async (title) =>
+      recordItems(root, (await loadNodeRecord(root, title)) ?? undefined, recordPath(title)),
+    ),
+  );
+  return lists.flat();
 }
 
 /** 这个节点现在定格的话会封存进去的手记：「进行中」里的，加上今天同一个节点已经封存过的 */

@@ -56,6 +56,9 @@ const researchToolNames = [
   "list_snapshots",
   "compare_snapshots",
   "read_annotations",
+  "prepare_slides",
+  "view_slide_images",
+  "export_slides",
 ] as const;
 const expectedToolNames = [...upstreamToolNames, ...researchToolNames];
 
@@ -201,12 +204,35 @@ describe("Built-in Tool Registry catalog", () => {
       "search_and_add_image_node",
       "create_file_card",
     ]);
-    expect(namesFor("live-document")).toEqual(["read_pdf_text", "search_pdf"]);
-    for (const name of ["read_pdf_text", "search_pdf"]) {
+    expect(namesFor("live-document")).toEqual([
+      "read_pdf_text",
+      "search_pdf",
+      "prepare_slides",
+      "view_slide_images",
+      "export_slides",
+    ]);
+    for (const name of ["read_pdf_text", "search_pdf", "prepare_slides", "view_slide_images", "export_slides"]) {
       const definition = builtInToolCatalog.find((definition) => definition.name === name)!;
       expect(canClosedProjectProvideCapabilities(definition.capabilities)).toBe(false);
       expect(definition.persistence).toBe("none");
     }
+  });
+
+  it("makes the slide tools need the open app, and only export_slides write files", () => {
+    const capabilities = (name: string) =>
+      builtInToolCatalog.find((definition) => definition.name === name)!.capabilities;
+    expect(capabilities("prepare_slides")).toEqual(["project", "report"]);
+    expect(capabilities("view_slide_images")).toEqual(["project", "report"]);
+    expect(capabilities("export_slides")).toEqual(["project", "report", "files"]);
+    expect(builtInToolCatalog.filter((definition) => definition.returnsImages).map(({ name }) => name)).toEqual([
+      "view_slide_images",
+    ]);
+    const exportSlides = builtInToolCatalog.find(({ name }) => name === "export_slides")!;
+    expect(exportSlides.inputSchema.parse({ job: "j", draft: { title: "t", slides: [] } })).toEqual({
+      job: "j",
+      draft: { title: "t", slides: [] },
+    });
+    expect(() => exportSlides.inputSchema.parse({ job: "j" })).toThrow();
   });
 
   it("routes a Registry-only fixture from its declared capabilities", () => {

@@ -26,14 +26,30 @@ const mocks = vi.hoisted(() => {
     hidden: vi.fn(),
     droppedSet: vi.fn(),
     sealed: vi.fn(async (): Promise<unknown> => undefined),
+    // 白板现在和快照里的比：简化成按编号和文字比
+    compareBoards: (before: { cards: Card[] } | undefined, after: { cards: Card[] }) => {
+      const old = new Map((before?.cards ?? []).map((card) => [card.id, card.text]));
+      return {
+        added: new Set(after.cards.filter((card) => !old.has(card.id)).map((card) => card.id)),
+        edited: new Set(
+          after.cards.filter((card) => old.has(card.id) && old.get(card.id) !== card.text).map((card) => card.id),
+        ),
+        removed: [],
+        same: new Set(),
+      };
+    },
+    sidecarItems: (json: { cards: Card[] }) =>
+      Object.fromEntries(json.cards.map((card) => [card.id, { title: card.title, text: card.text }])),
   };
 });
+type Card = { id: string; title: string; text?: string };
 vi.mock("@/state", async () => ({ store: (await import("jotai")).createStore() }));
 vi.mock("@graphif/serializer", () => ({ serialize: (stage: unknown) => stage }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ exists: mocks.exists, readDir: mocks.readDir }));
 vi.mock("./ActivityLog", () => ({
   ACTIVITY_MARKS: ["progress", "problem", "idea"],
   flushActivityLog: mocks.flushed,
+  sidecarItems: mocks.sidecarItems,
 }));
 vi.mock("./ResearchFolder", () => ({
   ResearchFolder: {
@@ -65,11 +81,12 @@ vi.mock("./SnapshotDiff", () => ({
   showSinceLast: mocks.shown,
   hideSinceLast: mocks.hidden,
   setSinceLastDropped: mocks.droppedSet,
+  compareBoards: mocks.compareBoards,
 }));
 
 import { store } from "@/state";
 import { buildAiSidecar } from "./AiSidecarBuilder";
-import { localTime } from "./ProjectRecord";
+import { listSnapshots, localTime } from "./ProjectRecord";
 import {
   boardItems,
   cardItems,
@@ -79,8 +96,11 @@ import {
   leaveStageReview,
   logItems,
   onlySelected,
+  readStageReview,
+  recordFiles,
   recordItems,
   refreshReviewRecords,
+  reviewCards,
   setReviewDropped,
   setReviewNote,
   stageReviewAtom,
@@ -304,6 +324,85 @@ describe("reviewing a board", () => {
     ]);
     expect(marks).toEqual({ dropped: new Set(), lit: new Set(["c1"]) });
     expect(board.loop).toHaveBeenCalled();
+  });
+
+  it("works out the same review without touching the canvas, so an agent can make slides from it", async () => {
+    await oneWeekOfWork();
+    const board = fakeBoard(now);
+    const { state, baseBoard } = await readStageReview(board as never, "meeting", "这周重点讲 B 方法");
+
+    expect(store.get(stageReviewAtom)).toBeNull();
+    expect(mocks.shown).not.toHaveBeenCalled();
+    expect(board.loop).not.toHaveBeenCalled();
+    expect(state).toMatchObject({ board: "白板.prg", note: "这周重点讲 B 方法", marks: { c1: "progress" } });
+    expect(state.base!.name).toBe("2026-11-14 1000");
+    expect(baseBoard!.cards.map(({ id }) => id)).toEqual(["old", "c1"]);
+    // 托盘里会列的那些：改过的、新加的、标记过的，标记过的在前；没动过的不列
+    expect(reviewCards(state, baseBoard).map(({ id, change, mark }) => ({ id, change, mark }))).toEqual([
+      { id: "c1", change: "edited", mark: "progress" },
+      { id: "junk", change: "added", mark: undefined },
+    ]);
+  });
+
+  it("reads a stretch the user names: from an older snapshot up to now, with the notes sealed on the way", async () => {
+    await oneWeekOfWork();
+    mocks.disk.set(
+      `${root}/进展记录/2026-11-14 组会.md`,
+      "# 进展记录 · 2026-11-14 组会\n\n## 任务\n\n- [x] 搭好了数据管线\n",
+    );
+    mocks.disk.set(`${root}/进展记录/进行中.md`, "# 进展记录 · 进行中\n\n## 任务\n\n- [ ] 换损失函数再跑一遍\n");
+    const snapshots = await listSnapshots(recordFiles, root);
+    const from = snapshots.find(({ name }) => name === "2026-11-07 1000")!;
+    const board = fakeBoard(now);
+    const { state, baseBoard } = await readStageReview(board as never, "meeting", undefined, { from });
+
+    expect(state.project).toBe(board);
+    expect(state.base!.name).toBe("2026-11-07 1000");
+    // 从那时算起：那时白板是空的，卡片都是新加的；那之后的论文都算
+    expect(reviewCards(state, baseBoard).map(({ id }) => id)).toEqual(["c1", "old", "junk"]);
+    expect(state.others.map(({ id }) => id)).toEqual(["另一块.prg", "论文/旧的.pdf", "论文/main.pdf", "笔记/想法.md"]);
+    // 中间那次定格封存的手记，加上之后还在记的
+    expect(state.records.map(({ title, record }) => [title, record!.file])).toEqual([
+      ["搭好了数据管线", "进展记录/2026-11-14 组会.md"],
+      ["换损失函数再跑一遍", "进展记录/进行中.md"],
+    ]);
+  });
+
+  it("reads a past stretch from the board that freeze kept, and only what happened up to then", async () => {
+    await oneWeekOfWork();
+    putSnapshot(
+      "2026-11-14 1000",
+      day(14),
+      { "白板.prg": lastWeek, "另一块.prg": [] },
+      meeting("2026-11-14 组会", { since: "2026-11-07 1000", note: "那周敲的话", dropped: ["old"] }),
+    );
+    mocks.disk.set(
+      `${root}/进展记录/2026-11-14 组会.md`,
+      "# 进展记录 · 2026-11-14 组会\n\n## 任务\n\n- [x] 搭好了数据管线\n",
+    );
+    mocks.disk.set(`${root}/进展记录/进行中.md`, "# 进展记录 · 进行中\n\n## 任务\n\n- [ ] 那之后才记的\n");
+    const snapshots = await listSnapshots(recordFiles, root);
+    const node = snapshots.find(({ name }) => name === "2026-11-14 1000")!;
+    // 从快照里读出来的那块白板：没有自己的路径
+    const kept = { uri: { scheme: "draft", fsPath: "lookback-1" }, stage: lastWeek };
+    const live = fakeBoard(now);
+    const { state, baseBoard } = await readStageReview(live as never, "meeting", undefined, {
+      to: { snapshot: node, board: kept as never },
+    });
+
+    expect(state.project).toBe(kept);
+    // 没说从哪算起：和那个节点当初比的那份比
+    expect(state.base!.name).toBe("2026-11-07 1000");
+    expect(state).toMatchObject({ board: "白板.prg", note: "那周敲的话", marks: {} });
+    expect([...state.dropped]).toEqual(["old"]);
+    expect(reviewCards(state, baseBoard).map(({ id, change }) => [id, change])).toEqual([
+      ["old", "added"],
+      ["c1", "added"],
+    ]);
+    // 那个节点以后的批注、笔记、标记都不算
+    expect(state.others.map(({ id }) => id)).toEqual(["论文/旧的.pdf"]);
+    expect(state.records.map(({ title }) => title)).toEqual(["搭好了数据管线"]);
+    expect(live.loop).not.toHaveBeenCalled();
   });
 
   it("freezes a node with what was kept, what was dropped and the user's words, then leaves", async () => {

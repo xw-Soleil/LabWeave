@@ -4517,6 +4517,7 @@ research:
       aiNotConfigured: 还没配好 AI 接口。先在设置的「AI」里填好接口和模型；这次可以先「仅保存快照」
       rateLimited: AI 接口说请求太频繁，过一会儿再试
       network: 连不上 AI 接口，检查网络和接口设置
+      rejected: AI 接口拒绝了这次请求，检查模型名和接口设置
       timeout: AI 太久没写完。过一会儿再试，或者少勾几条
       invalidResponse: AI 给的内容不完整，再试一次
       invalidReferences: AI 引用了材料里没有的编号，核对不了，再试一次

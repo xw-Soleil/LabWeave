@@ -4302,6 +4302,7 @@ research:
       aiNotConfigured: The AI API is not set up yet. Fill in the endpoint and model under Settings › AI; for now you can use “Save snapshot only”
       rateLimited: The AI API is rate limited. Try again later
       network: Cannot reach the AI API. Check your connection and API settings
+      rejected: The AI API refused the request. Check the model name and API settings
       timeout: The AI took too long. Try again later, or tick fewer items
       invalidResponse: The AI response was incomplete. Try again
       invalidReferences: The AI cited material numbers that do not exist, so they could not be verified. Try again

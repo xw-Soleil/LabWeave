@@ -1,13 +1,12 @@
 import type { Project } from "@/core/Project";
 import { store } from "@/state";
-import { serialize } from "@graphif/serializer";
 import { exists, readTextFile } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
 import { flushActivityLog, noteSummary, type ActivityMark } from "./ActivityLog";
-import { buildAiSidecar, type ResearchSidecar } from "./AiSidecarBuilder";
+import type { ResearchSidecar } from "./AiSidecarBuilder";
 import { imageRotationOf, rotatedImageBlob, type ImageRotation } from "./ImageRotation";
 import { recordPath, resolveRecordLinkPath } from "./NodeRecord";
-import { localTime, under } from "./ProjectRecord";
+import { localTime, under, type NodeType } from "./ProjectRecord";
 import { readAnnotations, recordLink } from "./ReportTools";
 import { reportBusy, startReportTask } from "./ReportTask";
 import {
@@ -19,17 +18,20 @@ import {
 import type { ReportMeta } from "./ResearchReportExport";
 import { ResearchFolder } from "./ResearchFolder";
 import {
+  boardSidecar,
   freezeNode,
   leaveStageReview,
   recordFiles,
   stageReviewAtom,
   type ComparedBoard,
   type ReviewItem,
+  type StageReviewState,
 } from "./StageReview";
 
 /*
- * 阶段小结的汇报：整理时勾选的条目和敲的原话编成材料（S1、S2……），交给汇报引擎（ResearchReport.ts）
- * 在后台生成报告和 PPT。这里管两件事：材料怎么取；定格以后怎么把任务跑起来。
+ * 阶段小结的汇报：整理时勾选的条目和敲的原话编成材料（S1、S2……），这块白板上没勾的卡片、图片、链接、连线
+ * 也一起交给 AI 当背景，再交给汇报引擎（ResearchReport.ts）在后台生成报告和 PPT。
+ * 这里管两件事：材料怎么取；定格以后怎么把任务跑起来。
  *
  * 报告是给人看的中文文档，材料的标签、待核对项这些直接写中文，不走文案文件。
  */
@@ -60,12 +62,21 @@ export interface StageReportInput {
   title: string;
   /** 勾着要讲的条目：这块白板的卡片，加上手填的记录、别的白板、论文、笔记 */
   picked: readonly ReviewItem[];
+  /** 整理时去掉不讲的条目编号：白板上的这些也不当背景交给 AI */
+  dropped?: readonly string[];
   /** 用户敲的原话 */
   note: string;
   /** 别的白板和基准比出来的细节 */
   boards: readonly ComparedBoard[];
   /** 基准那份快照的时间：论文只取这之后动过的批注 */
   since?: string;
+  /** 做的是过去的一段时：那一段结束的时间。论文不取这之后才加的批注 */
+  until?: string;
+  /**
+   * agent 做 PPT 不定格，手记不会封存进这个节点：链接指向它们现在在的那一份。
+   * 不给是定格的那条路：手记跟着封存进这个节点的那份
+   */
+  recordsStay?: boolean;
 }
 
 export interface StageReportIO {
@@ -93,8 +104,9 @@ const withoutFrontmatter = (text: string) => text.replace(/^---\r?\n[\s\S]*?\r?\
 
 /**
  * 把勾选的条目编成材料。顺序就是编号的顺序，也是超过上限时谁先占额度的顺序：
- * 原话 → 手填的记录 → 这块白板的卡片（标记过的在前）→ 卡片之间的连线 → 图 → 别的白板 → 论文的批注 → 笔记。
- * 取的时候顺带查一样：手记里关联的卡片、文件还在不在，不在的记成「对不上的地方」。
+ * 原话 → 手填的记录 → 勾着的卡片（标记过的在前）→ 它们之间的连线 → 它们的图 → 分组截图 →
+ * 别的白板 → 论文的批注 → 笔记 → 白板上没勾的卡片和它们的图（标【白板】）→ 白板上别的连线。
+ * 整理时去掉的不放。取的时候顺带查一样：手记里关联的卡片、文件还在不在，不在的记成「对不上的地方」。
  */
 export async function collectStageMaterials(
   input: StageReportInput,
@@ -103,20 +115,22 @@ export async function collectStageMaterials(
 ): Promise<ReportMaterials> {
   const { root, board, sidecar, picked } = input;
   const materials = collectReportMaterials(signal);
+  const dropped = new Set(input.dropped ?? []);
   const note = input.note.trim();
   if (note) materials.add({ path: `阶段：${input.title}`, label: "这次想讲的", text: note });
 
   const cardsById = new Map(sidecar.cards.map((card) => [card.id, card]));
   const sectionsById = new Map(sidecar.sections.map((section) => [section.id, section]));
 
-  // 手填的记录紧跟在原话后面：都是用户自己说的，先占额度。总结以后它们封存在这个阶段的那份记录里
+  // 手填的记录紧跟在原话后面：都是用户自己说的，先占额度。定格以后它们封存在这个阶段的那份记录里
   const sealed = recordPath(input.title);
   for (const item of picked.filter((candidate) => candidate.kind === "record")) {
-    const { kind, done, tags, links } = item.record!;
+    const { kind, done, tags, links, file } = item.record!;
     const state = kind === "note" ? "备注" : `任务·${done ? "已完成" : "未完成"}`;
     const title = item.title || "（没有标题）";
+    const recordFile = input.recordsStay && file ? file : sealed;
     const id = materials.add({
-      path: sealed,
+      path: recordFile,
       label: `【手记·${state}】${title}`,
       text: [
         item.text || title,
@@ -125,14 +139,14 @@ export async function collectStageMaterials(
       ]
         .filter(Boolean)
         .join("\n"),
-      link: `../../${linkPath(sealed)}`,
+      link: `../../${linkPath(recordFile)}`,
       byHand: true,
     });
     if (!id) continue;
     // 程序自己能查的一样：手记里关联的卡片、文件还在不在
     for (const link of links) {
       signal?.throwIfAborted();
-      const target = resolveRecordLinkPath(sealed, link.href);
+      const target = resolveRecordLinkPath(recordFile, link.href);
       if (!target) continue;
       const card = target.fragment?.startsWith("node=") ? target.fragment.slice("node=".length) : undefined;
       const name = link.label || target.path;
@@ -146,17 +160,14 @@ export async function collectStageMaterials(
     }
   }
   const titleOf = (id: string) => cardsById.get(id)?.title || sectionsById.get(id)?.title || "（没有标题）";
-  /** 卡片编号 → 它那条材料的编号 */
-  const sources = new Map<string, string>();
-  const cards = picked.filter((item) => item.kind === "card");
-  for (const item of cards) {
-    const card = cardsById.get(item.id);
-    const section = sectionsById.get(item.id);
+  /** 一张卡片（或分组）交给 AI 的文字：内容、备注、所在分组、来源文件、链接 */
+  const describe = (id: string, fallback?: string, change?: ReviewItem["change"]) => {
+    const card = cardsById.get(id);
+    const section = sectionsById.get(id);
     const group = card?.sectionId ? sectionsById.get(card.sectionId)?.title : undefined;
-    const title = card?.title || section?.title || item.title || "（没有标题）";
-    const text = [
-      item.change && `（本阶段${CHANGE_LABEL[item.change]}的）`,
-      card ? card.text : item.text,
+    return [
+      change && `（本阶段${CHANGE_LABEL[change]}的）`,
+      card ? card.text : fallback,
       section && section.children.length > 0 && `分组里有：${section.children.map(titleOf).join("、")}`,
       (card?.notes || section?.notes) && `备注：${card?.notes || section?.notes}`,
       group && `所在分组：${group}`,
@@ -165,6 +176,15 @@ export async function collectStageMaterials(
     ]
       .filter(Boolean)
       .join("\n");
+  };
+  /** 卡片编号 → 它那条材料的编号 */
+  const sources = new Map<string, string>();
+  const cards = picked.filter((item) => item.kind === "card");
+  for (const item of cards) {
+    const card = cardsById.get(item.id);
+    const section = sectionsById.get(item.id);
+    const title = card?.title || section?.title || item.title || "（没有标题）";
+    const text = describe(item.id, item.text, item.change);
     const id = materials.add({
       path: `${board}#${item.id}`,
       label: `${item.mark ? `【${MARK_LABEL[item.mark]}】` : ""}${title}`,
@@ -193,28 +213,43 @@ export async function collectStageMaterials(
     const bytes = await io.cardImage(item.id);
     if (bytes) await materials.addImage(bytes, source, titleOf(item.id));
   }
-  // 一个分组里有两张以上要讲的，给这个分组截一张图：卡片怎么摆、怎么连，一眼能看到
+  // 一个分组里有两张以上的卡片，给它截一张图：卡片怎么摆、怎么连，一眼能看到。要讲的多的分组先截
+  const ranked = sidecar.sections
+    .filter((section) => !dropped.has(section.id))
+    .map((section, index) => {
+      const inside = section.children.filter((id) => !dropped.has(id) && (cardsById.has(id) || sectionsById.has(id)));
+      return { section, index, inside, ticked: inside.filter((id) => sources.has(id)) };
+    })
+    .filter(({ inside }) => inside.length >= 2)
+    .sort((x, y) => y.ticked.length - x.ticked.length || x.index - y.index);
   let shots = 0;
-  for (const section of sidecar.sections) {
-    const inside = section.children.filter((id) => sources.has(id));
-    if (inside.length < 2) continue;
+  for (const { section, inside, ticked } of ranked) {
     if (shots >= MAX_SECTION_SHOTS) {
       materials.warn(`分组比较多，只给前 ${MAX_SECTION_SHOTS} 个配了截图。`);
       break;
     }
     signal?.throwIfAborted();
-    const label = `分组「${section.title || "没有标题"}」`;
+    const background = ticked.length === 0 && !sources.has(section.id);
+    const label = `${background ? "【白板】" : ""}分组「${section.title || "没有标题"}」`;
+    const rest = inside.filter((id) => !sources.has(id));
     // 这个分组自己也勾着，图就配给它那一条；没有就另加一条
     const source =
       sources.get(section.id) ??
-      materials.add({
-        path: `${board}#${section.id}`,
-        label,
-        text: [`这个分组里这次要讲的：${inside.map(titleOf).join("、")}`, section.notes && `备注：${section.notes}`]
-          .filter(Boolean)
-          .join("\n"),
-        link: recordLink(root, { board, card: section.id }),
-      });
+      materials.add(
+        {
+          path: `${board}#${section.id}`,
+          label,
+          text: [
+            ticked.length > 0 && `这个分组里这次要讲的：${ticked.map(titleOf).join("、")}`,
+            rest.length > 0 && `${ticked.length > 0 ? "分组里还有" : "这个分组里有"}：${rest.map(titleOf).join("、")}`,
+            section.notes && `备注：${section.notes}`,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          link: recordLink(root, { board, card: section.id }),
+        },
+        { background },
+      );
     if (!source) continue;
     let bytes: Uint8Array | undefined;
     try {
@@ -256,6 +291,7 @@ export async function collectStageMaterials(
   }
 
   const sinceMs = input.since ? Date.parse(input.since) : Number.NaN;
+  const untilMs = input.until ? Date.parse(input.until) : Number.NaN;
   for (const item of picked.filter((candidate) => candidate.kind === "paper")) {
     signal?.throwIfAborted();
     const inLibrary = item.id.startsWith("library:");
@@ -268,6 +304,9 @@ export async function collectStageMaterials(
     const recent = all.filter((annotation) => {
       if (!annotation.text && !annotation.comment) return false;
       const at = Date.parse(annotation.modified ?? annotation.created ?? "");
+      // 批注只存着现在的样子：这段时间结束以后才加的不算；这段时间里加的、后来又改过的照样算
+      const added = Date.parse(annotation.created ?? annotation.modified ?? "");
+      if (!Number.isNaN(untilMs) && !Number.isNaN(added) && added > untilMs) return false;
       // 没记时间的分不清是哪段时间的：这篇论文这段时间确实动过，算进来
       return Number.isNaN(sinceMs) || Number.isNaN(at) || at >= sinceMs;
     });
@@ -307,6 +346,38 @@ export async function collectStageMaterials(
       link: `../../${linkPath(item.id)}`,
     });
   }
+
+  // 白板上没勾的也交给 AI 当背景：补上下文、找配图。排在最后，放不下的合成一句
+  const ticked = new Set(sources.keys());
+  for (const card of sidecar.cards) {
+    if (sources.has(card.id) || dropped.has(card.id)) continue;
+    signal?.throwIfAborted();
+    const bytes = await io.cardImage(card.id);
+    if (!bytes && !card.title && !card.text && !card.notes && !card.url && !card.file) continue;
+    const title = card.title || (bytes ? "图片" : "（没有标题）");
+    const text = [bytes && !card.text && "白板上的一张图，内容见图片", describe(card.id)].filter(Boolean).join("\n");
+    const id = materials.add(
+      {
+        path: `${board}#${card.id}`,
+        label: `【白板】${title}`,
+        text: text || title,
+        link: recordLink(root, { board, card: card.id }),
+      },
+      { background: true },
+    );
+    if (!id) continue;
+    sources.set(card.id, id);
+    if (bytes) await materials.addImage(bytes, id, title, { background: true });
+  }
+  const rest = sidecar.edges
+    .filter((edge) => sources.has(edge.from) && sources.has(edge.to) && !(ticked.has(edge.from) && ticked.has(edge.to)))
+    .map((edge) => `${titleOf(edge.from)} → ${titleOf(edge.to)}${edge.label ? `：${edge.label}` : ""}`);
+  if (rest.length > 0) {
+    materials.add(
+      { path: board, label: "【白板】别的连线", text: rest.join("\n"), link: recordLink(root, { board }) },
+      { background: true },
+    );
+  }
   return materials.done();
 }
 
@@ -331,16 +402,25 @@ async function regionImage(project: Project, id: string): Promise<Uint8Array | u
   }
 }
 
-/** 勾着的卡片里带图的（图片卡片、PDF 框选的摘录）：卡片编号 → 图和转过的角度。趁白板还开着先拿到手 */
+/**
+ * 白板上带图的卡片（图片卡片、图片文件卡片、PDF 框选的摘录、灵感卡片的封面），整理时去掉的除外：
+ * 卡片编号 → 图和转过的角度。趁白板还开着先拿到手
+ */
 function attachedImages(
   project: Project,
-  cards: readonly ReviewItem[],
+  dropped: ReadonlySet<string>,
 ): Map<string, { blob: Blob; rotation: ImageRotation }> {
-  const wanted = new Set(cards.map((card) => card.id));
   const found = new Map<string, { blob: Blob; rotation: ImageRotation }>();
   for (const entity of project.stageManager.getEntities()) {
-    if (!wanted.has(entity.uuid)) continue;
-    const { attachmentId, rotation } = entity as { attachmentId?: unknown; rotation?: unknown };
+    if (dropped.has(entity.uuid)) continue;
+    const { attachmentId, rotation, fileKind, pdfPage } = entity as {
+      attachmentId?: unknown;
+      rotation?: unknown;
+      fileKind?: unknown;
+      pdfPage?: unknown;
+    };
+    // PDF 文件卡片上挂的是第一页的缩略图，不是要讲的图
+    if (fileKind === "pdf" && !(typeof pdfPage === "number" && pdfPage > 0)) continue;
     const blob = typeof attachmentId === "string" ? project.attachments.get(attachmentId) : undefined;
     // SVG 放不进 PPT
     if (blob && /^image\/(?!svg)/.test(blob.type)) {
@@ -363,56 +443,49 @@ async function libraryAnnotations(path: string): Promise<unknown> {
 
 const projectNameOf = (root: string) => root.replace(/\\/g, "/").split("/").filter(Boolean).at(-1) ?? "";
 
-/**
- * 定格并生成汇报：拍节点快照，退出整理，汇报在后台生成（右下角有进度，能取消）。
- * 生成完报告在标签页里打开。之后白板的对比从这个节点算起。
- * AI 接口没配好抛 researchReport.aiNotConfigured，已经有一份在生成抛 researchReport.busy，
- * 什么都没勾也没敲话抛 researchReport.nothingPicked——这三种都不会定格。
- */
-export async function freezeAndReport(cards: readonly ReviewItem[]): Promise<void> {
-  const state = store.get(stageReviewAtom);
-  if (!state) return;
-  if (reportBusy()) throw new Error("researchReport.busy");
-  await assertReportAiConfigured();
-  const { project, root, board, base } = state;
-  const all = [...cards, ...state.records, ...state.others];
-  const picked = all.filter((item) => !state.dropped.has(item.id));
-  if (picked.length === 0 && !state.note.trim()) throw new Error("researchReport.nothingPicked");
-  const skip = all.filter((item) => state.dropped.has(item.id)).map((item) => item.title);
-
-  await flushActivityLog();
-  // 手填的记录没封存成时这里会抛错：节点已经定格，汇报先不出，处理好再按一次
-  const { node, snapshot } = await freezeNode(state, cards);
-  const until = localTime(new Date());
-  const meta: ReportMeta = {
-    title: node.title,
-    type: i18next.t(`stageNode.types.${node.type}`, { ns: "research" }),
-    project: projectNameOf(root),
-    ...(base && { since: base.manifest.at }),
+/** 汇报封面上的那些：名字、类型、项目、范围（从基准快照到 until），定格了的带快照名 */
+export function stageReportMeta(
+  state: Pick<StageReviewState, "root" | "base">,
+  title: string,
+  type: NodeType,
+  until: string,
+  snapshot?: string,
+): ReportMeta {
+  return {
+    title,
+    type: i18next.t(`stageNode.types.${type}`, { ns: "research" }),
+    project: projectNameOf(state.root),
+    ...(state.base && { since: state.base.manifest.at }),
     until,
-    ...(snapshot && { snapshot: snapshot.name }),
+    ...(snapshot && { snapshot }),
   };
+}
+
+/**
+ * 取材料的输入和读文件、截图的接口：定格和 agent 做 PPT 共用。
+ * 图片在这时候就从白板上取好；分组截图要等调用的时候才截，截之前要先退出整理。
+ */
+export function stageReportSources(
+  state: Pick<StageReviewState, "project" | "root" | "board" | "base" | "boards" | "dropped">,
+  picked: readonly ReviewItem[],
+  title: string,
+  note: string,
+  more: Pick<StageReportInput, "until" | "recordsStay"> = {},
+): { input: StageReportInput; io: StageReportIO } {
+  const { project, root, board, base } = state;
   const input: StageReportInput = {
     root,
     board,
-    sidecar: buildAiSidecar({
-      serializedStage: serialize(project.stage),
-      workspaceFile: project.uri.fsPath,
-      researchRoot: root,
-    }).json,
-    title: node.title,
+    sidecar: boardSidecar(state),
+    title,
     picked,
-    note: state.note,
+    dropped: [...state.dropped],
+    note,
     boards: state.boards,
     ...(base && { since: base.manifest.at }),
+    ...more,
   };
-  const images = attachedImages(
-    project,
-    picked.filter((item) => item.kind === "card"),
-  );
-  // 先退出整理再截图：压暗、描边这些题板上的标记不能截进去
-  leaveStageReview();
-
+  const images = attachedImages(project, state.dropped);
   const io: StageReportIO = {
     readNote: (path) => readTextFile(under(root, path)),
     async annotations(place) {
@@ -426,6 +499,35 @@ export async function freezeAndReport(cards: readonly ReviewItem[]): Promise<voi
     sectionImage: (id) => regionImage(project, id),
     exists: (path) => exists(under(root, path)),
   };
+  return { input, io };
+}
+
+/**
+ * 定格并生成汇报：拍节点快照，退出整理，汇报在后台生成（右下角有进度，能取消）。
+ * 生成完报告在标签页里打开。之后白板的对比从这个节点算起。
+ * AI 接口没配好抛 researchReport.aiNotConfigured，已经有一份在生成抛 researchReport.busy，
+ * 什么都没勾也没敲话抛 researchReport.nothingPicked——这三种都不会定格。
+ */
+export async function freezeAndReport(cards: readonly ReviewItem[]): Promise<void> {
+  const state = store.get(stageReviewAtom);
+  if (!state) return;
+  if (reportBusy()) throw new Error("researchReport.busy");
+  await assertReportAiConfigured();
+  const { root } = state;
+  const all = [...cards, ...state.records, ...state.others];
+  const picked = all.filter((item) => !state.dropped.has(item.id));
+  if (picked.length === 0 && !state.note.trim()) throw new Error("researchReport.nothingPicked");
+  const skip = all.filter((item) => state.dropped.has(item.id)).map((item) => item.title);
+
+  await flushActivityLog();
+  // 手填的记录没封存成时这里会抛错：节点已经定格，汇报先不出，处理好再按一次
+  const { node, snapshot } = await freezeNode(state, cards);
+  const until = localTime(new Date());
+  const meta = stageReportMeta(state, node.title, node.type, until, snapshot?.name);
+  const { input, io } = stageReportSources(state, picked, node.title, state.note);
+  // 先退出整理再截图：压暗、描边这些题板上的标记不能截进去
+  leaveStageReview();
+
   startReportTask({
     root,
     title: node.title,

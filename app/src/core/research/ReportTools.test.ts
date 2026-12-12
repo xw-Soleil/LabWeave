@@ -4,7 +4,7 @@ import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { describe, expect, it } from "vitest";
 import type { ResearchSidecar } from "./AiSidecarBuilder";
 import { localTime } from "./ProjectRecord";
-import { REPORT_GUIDE, REPORT_GUIDE_HINT } from "./ReportGuide";
+import { REPORT_GUIDE, REPORT_GUIDE_HINT, SLIDE_GUIDE } from "./ReportGuide";
 import {
   compareSnapshots,
   readActivityLog,
@@ -730,5 +730,8 @@ describe("怎么做汇报的说明", () => {
       expect(REPORT_GUIDE).toContain(name);
     }
     expect(REPORT_GUIDE_HINT).toContain("read_report_guide");
+    // 做 PPT 的版式、构图和配色：程序生成汇报时交给 AI 的是同一段
+    expect(REPORT_GUIDE).toContain(SLIDE_GUIDE);
+    expect(SLIDE_GUIDE).toContain("一页只讲清楚一件事");
   });
 });

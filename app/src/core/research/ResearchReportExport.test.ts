@@ -1,6 +1,12 @@
 import { TextWriter, Uint8ArrayReader, ZipReader } from "@zip.js/zip.js";
 import { describe, expect, it } from "vitest";
-import { createReportMarkdown, createReportPptx, wrapReportText, type ReportDocument } from "./ResearchReportExport";
+import {
+  clipSlideText,
+  createReportMarkdown,
+  createReportPptx,
+  slideTextWidth,
+  type ReportDocument,
+} from "./ResearchReportExport";
 
 const document: ReportDocument = {
   meta: {
@@ -14,14 +20,37 @@ const document: ReportDocument = {
   draft: {
     title: "这周的进展",
     summary: "试了 B 方法，边界条件有问题。",
-    sections: [
+    palette: "navy",
+    chapters: ["本周进展", "下一步计划"],
+    slides: [
       {
-        heading: "做了什么",
-        paragraphs: ["跑通了 B 方法。", "读了一篇论文。"],
+        chapter: "本周进展",
+        lead: ["跑通了 B 方法，边界条件还会炸", "下周先换损失函数"],
+        visual: { kind: "image", imageIds: ["I1"], captions: ["B 方法的误差曲线"] },
+        notes: "在小数据上跑了三次。",
         sourceIds: ["S2", "S3"],
-        imageIds: ["I1"],
       },
-      { heading: "下一步", paragraphs: ["换损失函数。"], sourceIds: ["S1"], imageIds: [] },
+      {
+        chapter: "本周进展",
+        lead: ["实验分三步"],
+        visual: {
+          kind: "flow",
+          steps: [
+            { title: "造数据", detail: "" },
+            { title: "训练", detail: "200 轮" },
+            { title: "评估", detail: "" },
+          ],
+        },
+        notes: "",
+        sourceIds: ["S2"],
+      },
+      {
+        chapter: "下一步计划",
+        lead: ["误差降了 12%"],
+        visual: { kind: "metrics", metrics: [{ value: "-12%", label: "测试集误差" }] },
+        notes: "",
+        sourceIds: ["S1"],
+      },
     ],
   },
   evidence: [
@@ -57,13 +86,28 @@ describe("the report as Markdown", () => {
     expect(first).toContain("范围: 到 2026-11-21");
   });
 
-  it("follows every section with sources you can click back to", () => {
+  it("follows the slides: a heading per chapter, a part per page with its lead, figure, talk and sources", () => {
+    expect(report.match(/^## 本周进展$/gm)).toHaveLength(1);
     expect(report).toContain(
-      "出处：[S2 【进展】B 方法的结果 \\[第一版\\]](rwb://open?project=课题&path=白板.prg&target=c1) · [S3 想法.md](../../笔记/想法.md)",
+      [
+        "## 本周进展",
+        "",
+        "### 跑通了 B 方法，边界条件还会炸",
+        "",
+        "下周先换损失函数",
+        "",
+        "![B 方法的误差曲线](素材-2/I1.png)",
+        "B 方法的误差曲线",
+        "",
+        "在小数据上跑了三次。",
+        "",
+        "出处：[S2 【进展】B 方法的结果 \\[第一版\\]](rwb://open?project=课题&path=白板.prg&target=c1) · [S3 想法.md](../../笔记/想法.md)",
+      ].join("\n"),
     );
+    expect(report).toContain("1. **造数据**\n2. **训练**：200 轮\n3. **评估**");
+    expect(report).toContain("- **-12%** 测试集误差");
     // 没有地方可回的（用户敲的原话）只写名字
     expect(report).toContain("出处：S1 这次想讲的\n");
-    expect(report).toContain("![做了什么](素材-2/I1.png)");
   });
 
   it("lists only the materials that were used, then what the reader should double-check", () => {
@@ -88,47 +132,115 @@ describe("the report as Markdown", () => {
   });
 });
 
+async function unzip(bytes: Uint8Array) {
+  const reader = new ZipReader(new Uint8ArrayReader(bytes));
+  const entries = await reader.getEntries();
+  const files = new Map<string, string>();
+  for (const entry of entries) {
+    if (entry.directory || entry.filename.startsWith("ppt/media/")) continue;
+    files.set(entry.filename, await entry.getData(new TextWriter()));
+  }
+  await reader.close();
+  return { names: entries.map((entry) => entry.filename), files };
+}
+
 describe("the report as slides", () => {
-  it("adds one slide for the mismatches, before the list of sources", async () => {
-    const pptx = await createReportPptx({
-      ...document,
-      conflicts: [{ text: "原话说下周换损失函数，这张卡片上写的是已经换过了", sourceIds: ["S1", "S4"] }],
-    });
-    const reader = new ZipReader(new Uint8ArrayReader(pptx));
-    const entries = await reader.getEntries();
-    const slides = entries.filter((entry) => /^ppt\/slides\/slide\d+\.xml$/.test(entry.filename));
-    // 比没有对不上的时候多一页
-    expect(slides).toHaveLength(7);
-    const fifth = entries.find((entry) => entry.filename === "ppt/slides/slide5.xml")!;
-    if (fifth.directory) throw new Error("不该是文件夹");
-    const xml = await fifth.getData(new TextWriter());
-    expect(xml).toContain("两边对不上的地方");
-    expect(xml).toContain("[S1][S4]");
-    await reader.close();
-  });
+  it("follows the meeting template: a cover, the outline, then one point per page", async () => {
+    const { names, files } = await unzip(await createReportPptx(document));
+    const slides = names.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
+    // 封面、目录、三页正文；对不上的地方、出处、待核对项都不单占一页
+    expect(slides).toHaveLength(5);
+    const cover = files.get("ppt/slides/slide1.xml")!;
+    expect(cover).toContain(">这周的进展<");
+    expect(cover).toContain(">课题: A/B · 组会<");
+    expect(cover).toContain(">2026-11-14 ~ 2026-11-21<");
+    const outline = files.get("ppt/slides/slide2.xml")!;
+    expect(outline).toContain(">目录<");
+    expect(outline.indexOf(">本周进展<")).toBeLessThan(outline.indexOf(">下一步计划<"));
 
-  it("builds a .pptx that unzips, with one slide per page of text and one per picture", async () => {
-    const reader = new ZipReader(new Uint8ArrayReader(await createReportPptx(document)));
-    const entries = await reader.getEntries();
-    const names = entries.map((entry) => entry.filename);
-    // 封面、两节、一张图、材料来源、待核对项
-    expect(names.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))).toHaveLength(6);
+    const page = files.get("ppt/slides/slide3.xml")!;
+    // 标题是所属的章节，下面一条主色的横线，再下面带方块符号的导语，图示，右下角页码
+    expect(page).toContain('sz="2800" b="1"');
+    expect(page).toContain(">本周进展<");
+    expect(page).toContain('<a:ln w="38100"><a:solidFill><a:srgbClr val="1F3A68"/>');
+    expect(page).toContain('<a:buChar char="p"/>');
+    expect(page).toContain(">跑通了 B 方法，边界条件还会炸<");
+    expect(page).toContain('r:embed="rIdImage1"');
+    expect(page).toContain(">B 方法的误差曲线<");
+    expect(page).toContain(">3<");
+    expect(files.get("ppt/slides/_rels/slide3.xml.rels")).toContain('Target="../media/I1.png"');
     expect(names).toContain("ppt/media/I1.png");
-    expect(names).toContain("[Content_Types].xml");
-    const slide = async (index: number) => {
-      const entry = entries.find((candidate) => candidate.filename === `ppt/slides/slide${index}.xml`)!;
-      if (entry.directory) throw new Error("不该是文件夹");
-      return entry.getData(new TextWriter());
-    };
-    expect(await slide(1)).toContain("2026-11-21 组会 · 课题: A/B · 2026-11-14 ~ 2026-11-21");
-    expect(await slide(2)).toContain("[S2] 【进展】B 方法的结果 [第一版]；[S3] 想法.md");
-    expect(await slide(5)).toContain("阶段快照 2026-11-21 1030");
-    await reader.close();
+
+    // 流程画成框和箭头：三步两个箭头
+    expect(files.get("ppt/slides/slide4.xml")!.match(/prst="rightArrow"/g)).toHaveLength(2);
+    expect(files.get("ppt/slides/slide5.xml")).toContain(">-12%<");
+    expect(files.get("ppt/theme/theme1.xml")).toContain('<a:accent1><a:srgbClr val="1F3A68"/></a:accent1>');
   });
 
-  it("wraps Chinese at full width so long paragraphs turn into more lines, not smaller type", () => {
-    expect(wrapReportText("字".repeat(80))).toHaveLength(3);
-    expect(wrapReportText("a".repeat(60))).toHaveLength(1);
-    expect(wrapReportText("第一段\n第二段")).toEqual(["第一段", "第二段"]);
+  it("keeps the type big: nothing on a slide is smaller than 16 points", async () => {
+    const { files } = await unzip(await createReportPptx(document));
+    const sizes = [...files.entries()]
+      .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+      .flatMap(([, xml]) => [...xml.matchAll(/ sz="(\d+)"/g)].map((match) => Number(match[1])));
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(1600);
+  });
+
+  it("puts the talk and the sources of each page in its notes, and mismatches in the cover's notes", async () => {
+    const { names, files } = await unzip(
+      await createReportPptx({
+        ...document,
+        conflicts: [{ text: "原话说下周换损失函数，这张卡片上写的是已经换过了", sourceIds: ["S1", "S4"] }],
+      }),
+    );
+    expect(names.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))).toHaveLength(5);
+    const cover = files.get("ppt/notesSlides/notesSlide1.xml")!;
+    expect(cover).toContain(">试了 B 方法，边界条件有问题。<");
+    expect(cover).toContain(">- 原话说下周换损失函数，这张卡片上写的是已经换过了（S1、S4）<");
+    // 目录页没有要讲的，不带备注
+    expect(names).not.toContain("ppt/notesSlides/notesSlide2.xml");
+    const notes = files.get("ppt/notesSlides/notesSlide3.xml")!;
+    expect(notes).toContain(">在小数据上跑了三次。<");
+    expect(notes).toContain(">出处：[S2] 【进展】B 方法的结果 [第一版]；[S3] 想法.md<");
+    expect(files.get("ppt/slides/_rels/slide3.xml.rels")).toContain('Target="../notesSlides/notesSlide3.xml"');
+    expect(files.get("ppt/_rels/presentation.xml.rels")).toContain('Target="notesMasters/notesMaster1.xml"');
+    expect(files.get("[Content_Types].xml")).toContain('PartName="/ppt/notesSlides/notesSlide3.xml"');
+  });
+
+  it("puts two pictures side by side, each with its caption", async () => {
+    const { files } = await unzip(
+      await createReportPptx({
+        ...document,
+        images: [...document.images, { ...document.images[0], id: "I2", filename: "I2.png", width: 600 }],
+        draft: {
+          ...document.draft,
+          slides: [
+            {
+              ...document.draft.slides[0],
+              visual: { kind: "image", imageIds: ["I1", "I2"], captions: ["改之前", "改之后"] },
+            },
+          ],
+        },
+      }),
+    );
+    const page = files.get("ppt/slides/slide3.xml")!;
+    expect(page).toContain('r:embed="rIdImage2"');
+    expect(page.indexOf(">改之前<")).toBeLessThan(page.indexOf(">改之后<"));
+    const offsets = [...page.matchAll(/<p:pic>.*?<a:off x="(\d+)"/g)].map((match) => Number(match[1]));
+    expect(offsets[0]).toBeLessThan(offsets[1]);
+  });
+});
+
+describe("measuring text for the slides", () => {
+  it("counts Chinese at full width and letters at about half", () => {
+    expect(slideTextWidth("误差降了")).toBe(4);
+    expect(slideTextWidth("loss")).toBeCloseTo(2.2);
+  });
+
+  it("clips what does not fit and marks the cut", () => {
+    expect(clipSlideText("短的", 10)).toBe("短的");
+    const clipped = clipSlideText("字".repeat(40), 34);
+    expect(clipped.endsWith("…")).toBe(true);
+    expect(slideTextWidth(clipped)).toBeLessThanOrEqual(34);
   });
 });

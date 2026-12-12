@@ -92,7 +92,7 @@ describe("Built-in Tool consumer adapters", () => {
 
   it("projects the canonical catalog into the unchanged tool-window shape without loading executors", () => {
     const windowEntries = getBuiltInToolWindowEntries();
-    expect(windowEntries).toHaveLength(41);
+    expect(windowEntries).toHaveLength(44);
     expect(windowEntries.map(({ name, description, parameters }) => ({ name, description, parameters }))).toEqual(
       builtInToolCatalog.map(({ name, description, inputSchema }) => ({
         name,
@@ -281,6 +281,55 @@ describe("Built-in Tool consumer adapters", () => {
       "list_snapshots",
       "compare_snapshots",
       "read_annotations",
+      "prepare_slides",
+      "view_slide_images",
+      "export_slides",
     ]);
+  });
+
+  it("leaves out card and slide tools when the chat belongs to the research folder, not a board", () => {
+    const toolSet = createBuiltInToolAgentTools({} as never, {} as never, { board: false }) as Record<string, unknown>;
+    expect(Object.keys(toolSet)).toEqual([
+      "dump_workspace",
+      "read_pdf_text",
+      "search_pdf",
+      "read_report_guide",
+      "read_activity_log",
+      "list_snapshots",
+      "compare_snapshots",
+      "read_annotations",
+    ]);
+  });
+
+  it("hands view_slide_images pictures to the model as images and keeps them out of the stored text", async () => {
+    const picture = { id: "I1", mediaType: "image/jpeg", data: "QUJD" };
+    const listed = { success: true, images: [{ id: "I1", sourceId: "S2", label: "结果图" }] };
+    mocks.executors.view_slide_images = vi.fn(async () => ({ ...listed, modelImages: [picture] }));
+
+    const sees = createBuiltInToolAgentTools({} as never, {} as never, { seesImages: true }) as Record<string, any>;
+    const output = await sees.view_slide_images.execute({ job: "j" }, { toolCallId: "call-1" });
+    expect(output).toBe(JSON.stringify(listed));
+    expect(sees.view_slide_images.toModelOutput({ toolCallId: "call-1", output })).toEqual({
+      type: "content",
+      value: [
+        { type: "text", text: output },
+        { type: "image-data", data: "QUJD", mediaType: "image/jpeg" },
+      ],
+    });
+    // 程序重启过、内存里没有这一次的图：只剩文字
+    expect(sees.view_slide_images.toModelOutput({ toolCallId: "call-0", output })).toEqual({
+      type: "text",
+      value: output,
+    });
+
+    // OpenAI 格式的接口收不了工具结果里的图：不交图，告诉模型这次看不到
+    const blind = createBuiltInToolAgentTools({} as never, {} as never) as Record<string, any>;
+    const text = await blind.view_slide_images.execute({ job: "j" }, { toolCallId: "call-2" });
+    expect(text).not.toContain("QUJD");
+    expect(JSON.parse(text)).toMatchObject({ ...listed, imagesNote: expect.stringContaining("看不到图") });
+    expect(blind.view_slide_images.toModelOutput({ toolCallId: "call-2", output: text })).toEqual({
+      type: "text",
+      value: text,
+    });
   });
 });

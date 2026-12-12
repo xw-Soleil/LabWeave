@@ -170,7 +170,8 @@ import {
   tabsAtom,
 } from "@/state";
 import { buildAiSidecar } from "./AiSidecarBuilder";
-import { LookbackBoard, leaveLookback, nodeChip, nodeLabel, openLookback } from "./LookbackBoard";
+import { LookbackBoard, leaveLookback, loadSnapshotBoard, nodeChip, nodeLabel, openLookback } from "./LookbackBoard";
+import { listSnapshots } from "./ProjectRecord";
 import { NodeStrip } from "./NodeStrip";
 import { contentHash } from "./SnapshotBoard";
 
@@ -394,6 +395,28 @@ describe("looking back at a node", () => {
     mocks.root = "";
     await expect(openLookback(liveBoard())).rejects.toThrow("stageSummary.noProject");
     expect(store.get(tabsAtom)).toEqual([]);
+  });
+
+  it("reads a node's board for making slides, without opening a tab or marking what changed", async () => {
+    threeNodes();
+    const snapshots = await listSnapshots({ read: mocks.read, folders: mocks.folders }, root);
+    const node = snapshots.find(({ name }) => name === "2026-11-14 1000")!;
+    const board = (await loadSnapshotBoard(root, "白板.prg", snapshots, node))!;
+
+    expect(board).toBeInstanceOf(LookbackBoard);
+    expect(board.lookback).toMatchObject({
+      file: "白板.prg",
+      node: { name: "2026-11-14 1000" },
+      base: { name: "2026-11-07 1000" },
+    });
+    expect(new TextDecoder().decode(board.content.stripped)).toBe("2026-11-14 1000 的 白板.prg");
+    expect(store.get(tabsAtom)).toEqual([]);
+    expect(mocks.shown).not.toHaveBeenCalled();
+    expect(mocks.transition).not.toHaveBeenCalled();
+
+    await expect(loadSnapshotBoard(root, "另一块.prg", snapshots, node)).rejects.toThrow("lookback.noBoard");
+    mocks.initOk = false;
+    expect(await loadSnapshotBoard(root, "白板.prg", snapshots, node)).toBeUndefined();
   });
 
   it("opens nothing when the old board file cannot be read", async () => {

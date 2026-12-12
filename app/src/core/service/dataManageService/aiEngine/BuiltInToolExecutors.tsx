@@ -1106,6 +1106,19 @@ addExecutor("read_annotations", () => async (project, input) => {
   });
 });
 
+addExecutor("prepare_slides", () => async (project, input) => {
+  const { prepareSlides } = await import("@/core/research/SlideTools");
+  return prepareSlides(project, input);
+});
+addExecutor("view_slide_images", () => async (_project, input) => {
+  const { viewSlideImages } = await import("@/core/research/SlideTools");
+  return viewSlideImages(input);
+});
+addExecutor("export_slides", () => async (_project, input) => {
+  const { exportSlides } = await import("@/core/research/SlideTools");
+  return exportSlides(input);
+});
+
 Object.freeze(builtInToolExecutorLoaders);
 
 async function recognizeImage(dataUrl: string, prompt: string): Promise<string> {

@@ -23,7 +23,11 @@ export function readExternalAiPermissions(settings: Record<string, unknown>): Ex
 export function describeToolEffects(definition: BuiltInToolDefinition) {
   const deletes = definition.capabilities.includes("delete");
   return {
-    modifies: deletes || definition.persistence === "project" || definition.persistence === "project-and-references",
+    modifies:
+      deletes ||
+      definition.capabilities.includes("files") ||
+      definition.persistence === "project" ||
+      definition.persistence === "project-and-references",
     deletes,
     // 联网搜图、调用户配置的 AI 接口识图：会联网，可能花钱
     network: definition.capabilities.includes("network") || definition.capabilities.includes("model"),
@@ -77,13 +81,28 @@ export function mcpErrorResult(code: string, message: string): CallToolResult {
   return mcpTextResult({ code, message, ...(hint ? { hint } : {}) }, true);
 }
 
+/** 结果里带 modelImages 的（view_slide_images）：图片作为图片交给 agent，其余照常是文字 */
+function mcpToolResult(value: unknown, isError: boolean): CallToolResult {
+  const images = (value as { modelImages?: unknown } | null)?.modelImages;
+  if (!Array.isArray(images)) return mcpTextResult(value, isError);
+  const rest = { ...(value as Record<string, unknown>) };
+  delete rest.modelImages;
+  const result = mcpTextResult(rest, isError);
+  for (const image of images as { mediaType?: unknown; data?: unknown }[]) {
+    if (typeof image?.data === "string" && typeof image.mediaType === "string") {
+      result.content.push({ type: "image", data: image.data, mimeType: image.mediaType });
+    }
+  }
+  return result;
+}
+
 /** 工具执行完的统一出口：失败给代码和提示，成功时工具自己说 success: false 也算失败 */
 export function mcpInvocationResult(
   result: { ok: true; value: unknown } | { ok: false; error: { code: string; message: string } },
 ): CallToolResult {
   if (!result.ok) return mcpErrorResult(result.error.code, result.error.message);
   const value = result.value as { success?: unknown } | null | undefined;
-  return mcpTextResult(value, !!value && typeof value === "object" && value.success === false);
+  return mcpToolResult(value, !!value && typeof value === "object" && value.success === false);
 }
 
 /** 参数不合格时给 AI 看的说明；合格返回 null */

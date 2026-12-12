@@ -29,7 +29,8 @@ const INSTRUCTIONS = `这是 LabWeave（研究白板）里当前这块白板的�
 - 坐标是白板的世界坐标：x 向右、y 向下。摆新卡片时先看 get_all_nodes 给的位置和尺寸，避开已有的。
 - 调整位置用 move_nodes，不要删掉重建：删掉重建会换引用，连线也要重连。
 - 核对论文原文用 read_pdf_text（pages 如 3-5，最多 10 页），找术语或引文先用 search_pdf 再按命中页读取。
-- ${REPORT_GUIDE_HINT}`;
+- ${REPORT_GUIDE_HINT}
+- 做 PPT 用 prepare_slides、view_slide_images、export_slides：程序照组会模板生成，你只写稿子，不要自己拼 PPT 文件。用户点了时间段时，用 list_snapshots 找到对应的定格填 from、to；只讲某几个分组或选中的，填 sections 或 selected。`;
 
 /** 我们认得的 MCP 协议版本；对方要的版本在里面就照它答，否则答最新的 */
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];

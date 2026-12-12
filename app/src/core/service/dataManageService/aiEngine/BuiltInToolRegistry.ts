@@ -1,6 +1,6 @@
 import type { Project } from "@/core/Project";
 // 命令行的外层（MCP 服务）直接在 Node 里跑这个文件，不认 @/ 这种写法，所以用相对路径
-import { ACTIVITY_KINDS } from "../../../research/ProjectRecord";
+import { ACTIVITY_KINDS, NODE_TYPES } from "../../../research/ProjectRecord";
 import type { AIObjectReferenceErrorCode, AIObjectReferenceRegistry } from "./AIObjectReferenceRegistry";
 import z from "zod/v4";
 
@@ -36,6 +36,10 @@ export type BuiltInToolCapability =
   | "network"
   | "model"
   | "pdf-reader"
+  // 用程序里的汇报流程取材料、导出：只能在程序开着这块白板时用
+  | "report"
+  // 往项目文件夹里写新文件（不覆盖已有的）
+  | "files"
   | "abort-signal";
 
 export type AcquiredBuiltInToolCapabilities = Readonly<
@@ -60,6 +64,8 @@ export type AcquiredBuiltInToolCapabilities = Readonly<
     network: true;
     model: true;
     "pdf-reader": true;
+    report: true;
+    files: true;
     "abort-signal": AbortSignal | undefined;
   }>
 >;
@@ -106,7 +112,8 @@ export type BuiltInToolDefinition = Readonly<{
   transaction: "none" | "atomic" | "rollback-on-error" | "partial-success" | "non-transactional";
   persistence: "none" | "project" | "project-references" | "project-and-references";
   loadExecutor: () => Promise<BuiltInToolExecutor>;
-  toModelOutput?: (output: any) => { type: "content"; value: any[] };
+  /** 结果里的 modelImages（{ id, mediaType, data: base64 }[]）是给模型看的图片，各处另外交给模型，不当文字 */
+  returnsImages?: true;
 }>;
 
 type DefinitionSource = Omit<BuiltInToolDefinition, "output" | "loadExecutor">;
@@ -668,7 +675,7 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "read_report_guide",
     description:
-      "取「怎么写阶段总结」的说明：先取哪些材料、报告分哪几节、出处链接怎么带。用户要写阶段总结、周报、汇报，或者问「这段时间我做了什么」时，先调用它，再照着做。只读。",
+      "取「怎么写阶段总结」的说明：先取哪些材料、报告分哪几节、出处链接怎么带，做成组会 PPT 时的结构、每页版式、构图、字数和学术配色，以及用哪几个工具生成 PPT 文件。用户要写阶段总结、周报、汇报、做组会 PPT，或者问「这段时间我做了什么」时，先调用它，再照着做。只读。",
     inputSchema: z.object({}),
     capabilities: ["project"],
     projectReferences: { reads: false, allocates: false },
@@ -700,7 +707,7 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "list_snapshots",
     description:
-      "列出项目里的快照，最新的在前：名字（拍的日期和时间）、为什么拍（manual 手动、auto 自动、node 或 summary 是做阶段总结时保存的，代表一个阶段）、当时有哪几块白板、各几张卡片。阶段的快照另带 node：类型（meeting 组会、weekly 周报、review 自己复盘）、名字、since（它当初和哪份比）、note（用户当时敲的原话）；replacedBy 表示同一天又保存了一次，以后一次为准。baseline 是「本阶段变更」该和哪份比（上一个阶段的快照；一个阶段都没有时是最早的那份）。名字填给 compare_snapshots 用。只读。",
+      "列出项目里的快照，最新的在前：名字（拍的日期和时间）、为什么拍（manual 手动、auto 自动、node 或 summary 是做阶段总结时保存的，代表一个阶段）、当时有哪几块白板、各几张卡片。阶段的快照另带 node：类型（meeting 组会、weekly 周报、review 自己复盘）、名字、since（它当初和哪份比）、note（用户当时敲的原话）；replacedBy 表示同一天又保存了一次，以后一次为准。baseline 是「本阶段变更」该和哪份比（上一个阶段的快照；一个阶段都没有时是最早的那份）。名字填给 compare_snapshots 和 prepare_slides 的 from、to 用。只读。",
     inputSchema: z.object({}),
     capabilities: ["project", "settings"],
     projectReferences: { reads: false, allocates: false },
@@ -731,6 +738,99 @@ const researchDefinitions: BuiltInToolDefinition[] = [
       library: z.string().min(1).optional().describe("文献库里的 PDF，相对文献库，例如 作者2024标题/paper.pdf"),
     }),
     capabilities: ["project", "settings"],
+    projectReferences: { reads: false, allocates: false },
+    cancellation: "none",
+    transaction: "none",
+    persistence: "none",
+  }),
+  // 下面三个是做 PPT 用的：程序照组会模板出 PPT，agent 只写稿子。都要程序开着这块白板
+  defineTool({
+    name: "prepare_slides",
+    description:
+      "做组会 PPT、周报、汇报的第一步：取材料。和「阶段回顾」里点「保存快照并生成汇报」时交给 AI 的是同一份：这段时间这块白板上改过、标记过的卡片，手填的记录，别的白板、论文和笔记在前；这块白板上其余的卡片、链接、分组截图当背景（标签以【白板】开头）；图片一起取好。默认是上一次定格到现在；用户点了别的时间段，先用 list_snapshots 找到对应的定格填 from、to（过去那一段从那次定格的快照里取）；只讲白板上的某一片时填 sections 或 selected。返回 job、实际取的时间段 range、做 PPT 的步骤 steps、版式和稿子格式的规矩 brief、材料（编号 S1、S2…，有 next 时分页接着读）和可用图片（I1、I2…），有 hint 时照它说的做。照 steps 一步一步做，不要自己拼 PPT 文件。只能在程序里开着这块白板时用；不改白板。",
+    inputSchema: z.object({
+      type: z.enum(NODE_TYPES).optional().describe("汇报的类型：meeting 组会（默认）、weekly 周报、review 自己复盘"),
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(60)
+        .optional()
+        .describe("这份汇报的名字，也是 汇报/ 下文件夹的名字。不填是「日期 类型」，例如 2026-12-11 组会"),
+      note: z
+        .string()
+        .max(2000)
+        .optional()
+        .describe("用户对这次汇报说的话：想讲什么、重点是什么。照原话填，会当作用户的原话放进材料"),
+      from: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe(
+          "从哪次定格算起：list_snapshots 里快照的名字（例如 2026-12-04 1030）或者阶段的名字（例如 2026-12-04 组会）。不填是上一次定格",
+        ),
+      to: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe(
+          "到哪次定格为止，写法同 from；不填是到现在。用户要讲的那一段已经定格过（比如组会前定格了、现在才做 PPT）就填那一次，名字和类型默认照它的",
+        ),
+      sections: z
+        .array(z.string().trim().min(1))
+        .min(1)
+        .max(20)
+        .optional()
+        .describe(
+          "只讲这块白板上的这几个分组：分组的名字，套在里面的分组一起算。这一片以外的卡片不讲也不当背景，别的白板、论文和笔记不取；用户的原话和手记照样取",
+        ),
+      selected: z
+        .boolean()
+        .optional()
+        .describe("只讲画布上现在选中的（选中的是分组就连同里面的），范围同 sections。用户说「选中的这些」时填 true"),
+      job: z.string().min(1).optional().describe("接着读上一次取的那份材料时填它的 job，同时填 offset；重新取不填"),
+      offset: z.number().int().min(0).optional().describe("接着读时从第几条起，填上一次返回的 next"),
+    }),
+    capabilities: ["project", "report"],
+    projectReferences: { reads: false, allocates: false },
+    cancellation: "none",
+    transaction: "none",
+    persistence: "none",
+  }),
+  defineTool({
+    name: "view_slide_images",
+    description:
+      "看 prepare_slides 取到的图片（实验曲线、架构图、PDF 摘录、分组截图等），一次最多 4 张，返回图片本身和它配在哪条材料上；notShown 是还没在这次看的。只能在程序里开着这块白板时用；只读。",
+    inputSchema: z.object({
+      job: z.string().min(1).describe("prepare_slides 返回的 job"),
+      ids: z
+        .array(z.string().regex(/^I\d+$/))
+        .max(4)
+        .optional()
+        .describe('要看的图片编号，例如 ["I1","I2"]，最多 4 个；不填是前 4 张'),
+    }),
+    capabilities: ["project", "report"],
+    projectReferences: { reads: false, allocates: false },
+    cancellation: "none",
+    transaction: "none",
+    persistence: "none",
+    returnsImages: true,
+  }),
+  defineTool({
+    name: "export_slides",
+    description:
+      "交 PPT 稿子并生成。程序核对稿子的格式、材料和图片编号、每页的字数和条数，有一处不合格就逐条退回（problems），什么文件都不写；全部合格才在项目的 汇报/<名字>/ 下生成 汇报.pptx（照组会模板：一页一个要点、学术配色、讲稿和出处在备注里）、报告.md、来源.json 和用到的图片，不覆盖已有的文件，并在程序里打开报告。先照 prepare_slides 的 steps 把提纲给用户确认再交。只能在程序里开着这块白板时用。",
+    inputSchema: z.object({
+      job: z.string().min(1).describe("prepare_slides 返回的 job"),
+      draft: z.looseObject({}).describe("整份稿子，格式见 prepare_slides 返回的 brief"),
+      clip: z
+        .boolean()
+        .optional()
+        .describe("改过一次还超出版面时才填 true：程序把超出的字截短、多的条目删掉，并在待核对项里写明"),
+    }),
+    capabilities: ["project", "report", "files"],
     projectReferences: { reads: false, allocates: false },
     cancellation: "none",
     transaction: "none",
@@ -790,7 +890,8 @@ export function classifyBuiltInToolException(error: unknown): ClassifiedBuiltInT
 }
 
 export function classifyBuiltInToolProjectContext(definition: BuiltInToolDefinition): BuiltInToolProjectContext {
-  if (definition.capabilities.includes("pdf-reader")) return "live-document";
+  if (definition.capabilities.includes("pdf-reader") || definition.capabilities.includes("report"))
+    return "live-document";
   if (definition.capabilities.includes("selection")) return "live-selection";
   if (definition.capabilities.includes("viewport")) return "live-viewport";
   return "closed-capable";
