@@ -3982,7 +3982,6 @@ research:
       onlySelected: Selection
       onlySelectedNow: "Selection: {{label}}"
       onlySelectedHint: Show only items linked to what is selected on the canvas
-      onlyCard: "Showing only items linked to “{{label}}”. Click to clear"
       onlyTag: "Show only items tagged #{{tag}}"
       empty: No tasks or notes yet. Type above and press Enter to add one.
       noMatch: No items match the filter
@@ -3991,8 +3990,6 @@ research:
       details: Show details
       detailsOf: "Show details of “{{text}}”"
       add: Add task
-      ringOpen: "{{open}} not completed, {{total}} in total"
-      ringDone: "All {{total}} tasks completed"
     kind:
       task: Task
       note: Note

@@ -17,7 +17,6 @@ import { refreshFileCardMissing, resolveFileCardPath } from "@/core/research/Fil
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
 import { findEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
 import { openDocumentFile } from "@/core/research/DocumentTab";
-import { findTaskRing, showTasksOfRing } from "@/core/research/TaskRing";
 import { toast } from "sonner";
 /**
  * 包含编辑节点文字，编辑详细信息等功能的控制器
@@ -26,8 +25,6 @@ import { toast } from "sonner";
  */
 export class ControllerNodeEditClass extends ControllerClass {
   private lastMouseDownClientLocation: Vector | null = null;
-  /** 按下时鼠标在哪张卡片的进度环上；在同一个环上松开才算点了它 */
-  private pressedTaskRing: string | undefined;
 
   constructor(protected readonly project: Project) {
     super(project);
@@ -36,10 +33,6 @@ export class ControllerNodeEditClass extends ControllerClass {
   mousedown = (event: PointerEvent) => {
     if (event.button !== 0) return;
     this.lastMouseDownClientLocation = new Vector(event.clientX, event.clientY);
-    this.pressedTaskRing = findTaskRing(
-      this.project,
-      this.project.renderer.transformView2World(this.lastMouseDownClientLocation),
-    )?.id;
     if (MediaPlaybackManager.hasActive()) {
       const pressLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
       const activeEnt = this.project.stageManager
@@ -61,10 +54,6 @@ export class ControllerNodeEditClass extends ControllerClass {
 
     const pressLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
     if (findEndpointHandle(this.project, pressLocation)) {
-      return;
-    }
-    // 连点两下进度环不是要改卡片上的字
-    if (findTaskRing(this.project, pressLocation)) {
       return;
     }
     const clickedEntity = this.project.stageManager.findEntityByLocation(pressLocation);
@@ -133,11 +122,6 @@ export class ControllerNodeEditClass extends ControllerClass {
     }
 
     const pressLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
-    const ring = findTaskRing(this.project, pressLocation);
-    if (ring && ring.id === this.pressedTaskRing) {
-      showTasksOfRing(this.project, ring);
-      return;
-    }
     for (const entity of this.project.stageManager.getEntities()) {
       // 必须有详细信息才显示详细信息按钮，进而点进去，否则会误触
       if (

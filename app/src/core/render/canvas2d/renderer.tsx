@@ -1,7 +1,7 @@
 import { Project, service } from "@/core/Project";
 import { renderLookbackTransition } from "@/core/research/LookbackTransition";
 import { renderSinceLast } from "@/core/research/SnapshotDiff";
-import { renderTaskRings } from "@/core/research/TaskRing";
+import { renderTaskHover } from "@/core/research/TaskHover";
 import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
@@ -192,8 +192,8 @@ export class Renderer {
     this.renderTags(viewRectangle);
     // 开着「自上次以来」时，标出和最近一份快照比新加、改过、删掉的卡片
     renderSinceLast(this.project, viewRectangle);
-    // 关联了任务的卡片右上角画进度环；导出图片时不画
-    if (!this.forSnapshot) renderTaskRings(this.project, viewRectangle);
+    // 「任务」页签里鼠标停在一条上时，压暗无关的卡片；导出图片时不画
+    if (!this.forSnapshot) renderTaskHover(this.project, viewRectangle);
   }
 
   /** 只画这些对象。平时是 null，出图时临时设上（renderStageForSnapshot） */

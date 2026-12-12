@@ -1,5 +1,4 @@
 import { findEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
-import { findTaskRing } from "@/core/research/TaskRing";
 import { Settings } from "@/core/service/Settings";
 import { ControllerClass } from "@/core/service/controlService/controller/ControllerClass";
 import { Vector } from "@graphif/data-structures";
@@ -59,10 +58,6 @@ export class ControllerRectangleSelectClass extends ControllerClass {
     }
     // 端点圆点有一半伸出图片边框，按在那一半上也不能开始框选
     if (findEndpointHandle(this.project, pressWorldLocation)) {
-      return;
-    }
-    // 进度环有一半伸出卡片上边，按在那一半上也不能开始框选
-    if (findTaskRing(this.project, pressWorldLocation)) {
       return;
     }
 
