@@ -25,6 +25,7 @@ const LOGIN_SHELL_ARGS: &[&str] = &[
     "-ilc",
     "printf '__RWB_PATH_BEGIN__%s__RWB_PATH_END__' \"$PATH\"",
 ];
+#[cfg(not(windows))]
 const COMMON_BIN_DIRECTORIES: &[&str] = &[
     "~/.local/bin",
     "/opt/homebrew/bin",
@@ -33,6 +34,9 @@ const COMMON_BIN_DIRECTORIES: &[&str] = &[
     "~/.volta/bin",
     "~/.bun/bin",
 ];
+// CREATE_NO_WINDOW：不给命令行程序开黑窗口。它启动的子进程接着用这个看不见的控制台，也不会弹窗
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Copy, Debug)]
 struct LocalAgentDefinition {
@@ -40,27 +44,28 @@ struct LocalAgentDefinition {
     name: &'static str,
     command: &'static str,
     args: &'static [&'static str],
+    /// 安装包自带的转接器在 agents/manifest.json 里的名字。有它就不用用户自己装 command
+    bundled: Option<&'static str>,
     host_command: &'static str,
     host_env: Option<&'static str>,
     login_command: Option<&'static str>,
-    install_command: Option<&'static str>,
     homepage: &'static str,
     tested: bool,
 }
 
-// 转接器使用用户已安装的主程序，--omit=optional 避免另行下载自带主程序。
+// Codex、Claude Code 要经过转接器才说 ACP。转接器随安装包自带（app/scripts/prepare-agents.js），
+// 用的本体是用户自己装的 codex、claude，位置通过 host_env 告诉转接器。
+// 其余程序自己就有 ACP 模式，直接启动用户装的那个。
 const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
     LocalAgentDefinition {
         id: "codex",
         name: "Codex",
         command: "codex-acp",
         args: &[],
+        bundled: Some("codex"),
         host_command: "codex",
         host_env: Some("CODEX_PATH"),
         login_command: Some("codex login"),
-        install_command: Some(
-            "npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional --prefix \"$HOME/.local\"",
-        ),
         homepage: "https://github.com/openai/codex",
         tested: true,
     },
@@ -69,14 +74,25 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         name: "Claude Code",
         command: "claude-agent-acp",
         args: &[],
+        bundled: Some("claude"),
         host_command: "claude",
         host_env: Some("CLAUDE_CODE_EXECUTABLE"),
         login_command: Some("claude auth login"),
-        install_command: Some(
-            "npm i -g @agentclientprotocol/claude-agent-acp@0.100.0 --omit=optional --prefix \"$HOME/.local\"",
-        ),
         homepage: "https://code.claude.com/docs/",
         tested: true,
+    },
+    LocalAgentDefinition {
+        id: "antigravity",
+        name: "Antigravity",
+        command: "agy",
+        // 和官方 ACP 程序目录里登记的启动参数一致
+        args: &["acp", "--process-per-session"],
+        bundled: None,
+        host_command: "agy",
+        host_env: None,
+        login_command: Some("agy login"),
+        homepage: "https://antigravity.google/",
+        tested: false,
     },
     LocalAgentDefinition {
         id: "gemini",
@@ -86,7 +102,7 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_command: "gemini",
         host_env: None,
         login_command: None,
-        install_command: None,
+        bundled: None,
         homepage: "https://geminicli.com/",
         tested: false,
     },
@@ -98,7 +114,7 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_command: "kimi",
         host_env: None,
         login_command: None,
-        install_command: None,
+        bundled: None,
         homepage: "https://www.kimi.com/code",
         tested: false,
     },
@@ -110,7 +126,7 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_command: "cursor-agent",
         host_env: None,
         login_command: Some("cursor-agent login"),
-        install_command: None,
+        bundled: None,
         homepage: "https://cursor.com/cli",
         tested: false,
     },
@@ -122,7 +138,7 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_command: "opencode",
         host_env: None,
         login_command: None,
-        install_command: None,
+        bundled: None,
         homepage: "https://opencode.ai/",
         tested: false,
     },
@@ -134,7 +150,7 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_command: "qodercn",
         host_env: None,
         login_command: Some("qodercn login"),
-        install_command: None,
+        bundled: None,
         homepage: "https://qoder.com.cn/cli",
         tested: false,
     },
@@ -145,10 +161,12 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
 pub struct LocalAgentInfo {
     pub id: String,
     pub name: String,
+    /// 现在就能启动时，用户装的那个程序在哪；启动不了是 None
     pub resolved_path: Option<String>,
     pub host_found: bool,
+    /// 本体和自带的转接器都在，只差一个够新的 Node（安装包没带 Node 时才会出现）
+    pub needs_node: bool,
     pub login_command: Option<String>,
-    pub install_command: Option<String>,
     pub homepage: String,
     pub tested: bool,
 }
@@ -161,17 +179,50 @@ pub enum LocalAgentEvent {
     Exited { code: Option<i32> },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+/// agents/manifest.json，由 app/scripts/prepare-agents.js 生成
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum LocalAgentTerminalAction {
-    Login,
-    Install,
+struct BundleManifest {
+    node: Option<String>,
+    node_major: u32,
+    adapters: HashMap<String, BundledAdapter>,
+}
+
+#[derive(Deserialize)]
+struct BundledAdapter {
+    entry: String,
+}
+
+/// 安装包自带的转接器。开发时没生成过就是空的，这时只用得上用户自己装的转接器
+#[derive(Debug, Default)]
+struct AgentBundle {
+    /// 自带的 Node；没带的话在电脑上找一个不低于 node_major 的
+    node: Option<PathBuf>,
+    node_major: u32,
+    entries: HashMap<String, PathBuf>,
+}
+
+/// 一个程序用什么启动
+#[derive(Debug, PartialEq)]
+enum Adapter {
+    /// 自带的转接器，用 Node 跑。里面没有本体，要有用户自己装的才用得了
+    Bundled { node: PathBuf, entry: PathBuf },
+    /// 用户自己装的程序
+    Installed(PathBuf),
+}
+
+#[derive(Debug, PartialEq)]
+enum AdapterMissing {
+    Program,
+    Node,
 }
 
 #[derive(Clone, Default)]
 pub struct LocalAgentManager {
     registry: Arc<Mutex<ProcessRegistry>>,
     login_shell_path: Arc<OnceLock<OsString>>,
+    bundle: Arc<OnceLock<AgentBundle>>,
+    node_majors: Arc<Mutex<HashMap<PathBuf, Option<u32>>>>,
 }
 
 #[derive(Default)]
@@ -195,6 +246,76 @@ enum ProcessOutput {
 }
 
 impl LocalAgentManager {
+    /// 程序启动时读一次：安装包里自带了哪些转接器
+    pub fn load_bundle(&self, root: &Path) {
+        let _ = self.bundle.set(read_bundle(root).unwrap_or_default());
+    }
+
+    /// 跑自带转接器用的 Node：安装包里带了就用那个，没带就在电脑上找一个够新的
+    fn node(&self, bundle: &AgentBundle, search_path: &OsStr) -> Option<PathBuf> {
+        if let Some(node) = &bundle.node {
+            return Some(node.clone());
+        }
+        let node = find_executable("node", search_path)?;
+        let major = *self
+            .node_majors
+            .lock()
+            .ok()?
+            .entry(node.clone())
+            .or_insert_with(|| node_major(&node));
+        (major? >= bundle.node_major).then_some(node)
+    }
+
+    fn adapter(
+        &self,
+        agent: &LocalAgentDefinition,
+        host: Option<&Path>,
+        search_path: &OsStr,
+    ) -> Result<Adapter, AdapterMissing> {
+        let mut missing = AdapterMissing::Program;
+        if let (Some(bundle), Some(name), Some(_)) = (self.bundle.get(), agent.bundled, host) {
+            if let Some(entry) = bundle.entries.get(name) {
+                match self.node(bundle, search_path) {
+                    Some(node) => {
+                        return Ok(Adapter::Bundled {
+                            node,
+                            entry: entry.clone(),
+                        })
+                    }
+                    None => missing = AdapterMissing::Node,
+                }
+            }
+        }
+        find_executable(agent.command, search_path)
+            .map(Adapter::Installed)
+            .ok_or(missing)
+    }
+
+    fn catalog(&self, search_path: &OsStr) -> Vec<LocalAgentInfo> {
+        LOCAL_AGENT_CATALOG
+            .iter()
+            .map(|agent| {
+                let host = find_executable(agent.host_command, search_path);
+                let adapter = self.adapter(agent, host.as_deref(), search_path);
+                let resolved = match &adapter {
+                    Ok(Adapter::Bundled { .. }) => host.clone(),
+                    Ok(Adapter::Installed(path)) => Some(path.clone()),
+                    Err(_) => None,
+                };
+                LocalAgentInfo {
+                    id: agent.id.into(),
+                    name: agent.name.into(),
+                    resolved_path: resolved.map(|path| path.to_string_lossy().into_owned()),
+                    host_found: host.is_some(),
+                    needs_node: adapter == Err(AdapterMissing::Node),
+                    login_command: agent.login_command.map(String::from),
+                    homepage: agent.homepage.into(),
+                    tested: agent.tested,
+                }
+            })
+            .collect()
+    }
+
     fn search_path(&self, home: &Path) -> Result<OsString, String> {
         let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
         let login_path = self.cached_login_shell_path(Path::new(&shell), home);
@@ -228,12 +349,47 @@ impl LocalAgentManager {
         let agent = agent_definition(agent_id)?;
         let home = account_home_dir()?;
         let search_path = self.search_path(&home)?;
-        let command = match path_override {
-            Some(path) => validate_path_override(path, agent.command)?,
-            None => find_executable(agent.command, &search_path)
-                .ok_or_else(|| format!("找不到程序: {}", agent.command))?,
+        // 手动指定的位置：转接器自带的程序指的是本体（配自带的转接器用），
+        // 也认用户自己装的转接器；其余程序指的就是它自己
+        let chosen = path_override
+            .map(|path| {
+                let adapter = agent.bundled.is_none() || program_name(path) == agent.command;
+                let name = if adapter {
+                    agent.command
+                } else {
+                    agent.host_command
+                };
+                validate_path_override(path, name).map(|path| (path, adapter))
+            })
+            .transpose()?;
+        let host = match &chosen {
+            Some((path, false)) => Some(path.clone()),
+            _ => find_executable(agent.host_command, &search_path),
         };
-        let host = find_executable(agent.host_command, &search_path);
+        let (command, mut args) = match chosen {
+            Some((path, true)) => (path, Vec::new()),
+            _ => match self.adapter(agent, host.as_deref(), &search_path) {
+                Ok(Adapter::Bundled { node, entry }) => (node, vec![entry.into_os_string()]),
+                Ok(Adapter::Installed(path)) => (path, Vec::new()),
+                Err(AdapterMissing::Node) => {
+                    let major = self.bundle.get().map_or(0, |bundle| bundle.node_major);
+                    return Err(format!("需要 Node.js {major} 或更新的版本"));
+                }
+                Err(AdapterMissing::Program) => {
+                    let missing = if host.is_some() {
+                        agent.command
+                    } else {
+                        agent.host_command
+                    };
+                    return Err(format!("找不到程序: {missing}"));
+                }
+            },
+        };
+        args.extend(agent.args.iter().map(OsString::from));
+        let host = match agent.host_env {
+            Some("CLAUDE_CODE_EXECUTABLE") => host.as_deref().and_then(claude_entry),
+            _ => host,
+        };
         let environment = process_environment(
             std::env::vars_os(),
             &home,
@@ -247,7 +403,7 @@ impl LocalAgentManager {
         let handle = registry.next_handle;
         registry.next_handle = handle.checked_add(1).ok_or("本机 AI 句柄已用尽")?;
         let shared_registry = Arc::clone(&self.registry);
-        let process = spawn_process(&command, agent.args, cwd, &environment, move |event| {
+        let process = spawn_process(&command, &args, cwd, &environment, move |event| {
             if matches!(event, LocalAgentEvent::Exited { .. }) {
                 shared_registry
                     .lock()
@@ -444,6 +600,97 @@ fn login_shell_path(shell: &Path, home: &Path) -> Result<OsString, String> {
     }
 }
 
+fn read_bundle(root: &Path) -> Option<AgentBundle> {
+    let root = plain_path(root);
+    let manifest: BundleManifest =
+        serde_json::from_slice(&std::fs::read(root.join("manifest.json")).ok()?).ok()?;
+    // 清单里的路径用 / 分隔，逐段拼成本机的写法
+    let locate = |relative: &str| {
+        relative
+            .split('/')
+            .fold(root.clone(), |path, part| path.join(part))
+    };
+    Some(AgentBundle {
+        node: manifest
+            .node
+            .map(|name| locate(&name))
+            .filter(|node| is_executable(node)),
+        node_major: manifest.node_major,
+        entries: manifest
+            .adapters
+            .into_iter()
+            .map(|(name, adapter)| (name, locate(&adapter.entry)))
+            .filter(|(_, entry)| entry.is_file())
+            .collect(),
+    })
+}
+
+/// Windows 上规范化过的路径带 \\?\ 前缀，Node 按这种路径找模块会出错，去掉它
+fn plain_path(path: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        if !rest.starts_with(r"UNC\") {
+            return PathBuf::from(rest);
+        }
+    }
+    path.to_owned()
+}
+
+fn node_major(node: &Path) -> Option<u32> {
+    let mut command = Command::new(node);
+    command
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null());
+    hide_console(&mut command);
+    let output = command.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout)
+        .ok()?
+        .trim()
+        .strip_prefix('v')?
+        .split('.')
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// Claude 的转接器直接启动 CLAUDE_CODE_EXECUTABLE 指的文件，启动不了 npm 在 Windows 上生成的 claude.cmd，
+/// 换成它背后的 claude.exe 或 cli.js。都找不到就不告诉转接器，由它报自己的错
+fn claude_entry(host: &Path) -> Option<PathBuf> {
+    let extension = host.extension().and_then(OsStr::to_str).unwrap_or_default();
+    if !["cmd", "bat", "ps1"]
+        .iter()
+        .any(|shim| extension.eq_ignore_ascii_case(shim))
+    {
+        return Some(host.to_owned());
+    }
+    let package = host
+        .parent()?
+        .join("node_modules")
+        .join("@anthropic-ai")
+        .join("claude-code");
+    [
+        package.join("bin").join("claude.exe"),
+        package.join("cli.js"),
+    ]
+    .into_iter()
+    .find(|entry| entry.is_file())
+}
+
+fn hide_console(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
+}
+
+#[cfg(not(windows))]
 fn common_bin_directories(home: &Path) -> Vec<PathBuf> {
     let mut paths: Vec<_> = COMMON_BIN_DIRECTORIES
         .iter()
@@ -462,6 +709,28 @@ fn common_bin_directories(home: &Path) -> Vec<PathBuf> {
         paths.extend(bins);
     }
     paths
+}
+
+// 刚装完的程序，要等重新登录 Windows 后才进已打开的程序的 PATH，所以常见的安装位置自己再找一遍
+#[cfg(windows)]
+fn common_bin_directories(home: &Path) -> Vec<PathBuf> {
+    let app_data = |variable: &str, fallback: &str| {
+        std::env::var_os(variable)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join(fallback))
+    };
+    let roaming = app_data("APPDATA", "Roaming");
+    let local = app_data("LOCALAPPDATA", "Local");
+    vec![
+        // Claude Code、Antigravity 的官方安装脚本
+        home.join(".local").join("bin"),
+        roaming.join("npm"),
+        local.join("pnpm"),
+        local.join("Microsoft").join("WinGet").join("Links"),
+        home.join(".volta").join("bin"),
+        home.join(".bun").join("bin"),
+        home.join("scoop").join("shims"),
+    ]
 }
 
 fn merge_search_paths(
@@ -512,13 +781,16 @@ fn find_executable(command: &str, search_path: &OsStr) -> Option<PathBuf> {
         .find_map(|path| std::path::absolute(path).ok())
 }
 
-fn validate_path_override(path: &Path, command: &str) -> Result<PathBuf, String> {
+/// 文件名去掉 Windows 上的 .exe、.cmd
+fn program_name(path: &Path) -> &str {
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
-    let name = name
-        .strip_suffix(".exe")
+    name.strip_suffix(".exe")
         .or_else(|| name.strip_suffix(".cmd"))
-        .unwrap_or(name);
-    if name != command || !is_executable(path) {
+        .unwrap_or(name)
+}
+
+fn validate_path_override(path: &Path, command: &str) -> Result<PathBuf, String> {
+    if program_name(path) != command || !is_executable(path) {
         return Err(format!("指定位置必须是名为 {command} 的可执行文件"));
     }
     std::path::absolute(path).map_err(|e| format!("无法解析程序路径: {e}"))
@@ -538,7 +810,7 @@ fn validate_json_line(line: &str) -> Result<(), String> {
 
 fn spawn_process(
     command: &Path,
-    args: &[&str],
+    args: &[impl AsRef<OsStr>],
     cwd: &Path,
     environment: &[(OsString, OsString)],
     emit: impl Fn(LocalAgentEvent) -> Result<(), String> + Send + Sync + 'static,
@@ -552,6 +824,7 @@ fn spawn_process(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    hide_console(&mut builder);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -802,8 +1075,10 @@ fn kill_process_group(process_group: u32) -> Result<(), String> {
     }
     #[cfg(not(unix))]
     {
-        let output = Command::new("taskkill")
-            .args(["/PID", &process_group.to_string(), "/T", "/F"])
+        let mut command = Command::new("taskkill");
+        command.args(["/PID", &process_group.to_string(), "/T", "/F"]);
+        hide_console(&mut command);
+        let output = command
             .output()
             .map_err(|e| format!("无法结束本机 AI: {e}"))?;
         if output.status.success() {
@@ -814,21 +1089,27 @@ fn kill_process_group(process_group: u32) -> Result<(), String> {
     }
 }
 
-fn terminal_command(
-    agent: &LocalAgentDefinition,
-    action: LocalAgentTerminalAction,
-    search_path: &OsStr,
-) -> Result<String, String> {
-    let command = match action {
-        LocalAgentTerminalAction::Login => agent.login_command,
-        LocalAgentTerminalAction::Install => agent.install_command,
-    }
-    .ok_or_else(|| format!("{} 没有对应的终端命令", agent.name))?;
+/// 在终端里登录用的命令行：程序写成找到的完整路径，终端里的 PATH 不一定和我们找程序时的一样
+fn terminal_command(agent: &LocalAgentDefinition, search_path: &OsStr) -> Result<String, String> {
+    let command = agent
+        .login_command
+        .ok_or_else(|| format!("{} 没有登录命令", agent.name))?;
     let (executable, arguments) = command.split_once(' ').unwrap_or((command, ""));
     let path = find_executable(executable, search_path)
         .ok_or_else(|| format!("找不到程序: {executable}"))?;
     let path = path.to_str().ok_or("程序路径不是有效的 UTF-8")?;
-    Ok(format!("'{}' {arguments}", path.replace('\'', "'\\''")))
+    #[cfg(windows)]
+    {
+        // 文件名里不会有双引号；% 在 cmd 的双引号里仍会被当成变量展开
+        if path.contains('%') {
+            return Err(format!("程序路径里有 %，没法在终端中打开: {path}"));
+        }
+        Ok(format!("\"{path}\" {arguments}"))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(format!("'{}' {arguments}", path.replace('\'', "'\\''")))
+    }
 }
 
 fn open_terminal(command: &str) -> Result<(), String> {
@@ -862,28 +1143,26 @@ fn open_terminal(command: &str) -> Result<(), String> {
             ))
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     {
-        let _ = command;
-        Err("请复制命令到终端运行".into())
+        use std::os::windows::process::CommandExt;
+        // start 后面第一对引号是窗口标题；/K 让窗口在登录结束后留着，看得到结果。
+        // 整条命令外面再包一层引号：cmd 只去掉最外面这一层，里面带空格的路径不会被拆开
+        let status = Command::new("cmd.exe")
+            .raw_arg(format!("/D /C start \"\" cmd.exe /K \"{command}\""))
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("无法打开终端: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("无法打开终端".into())
+        }
     }
-}
-
-fn catalog(search_path: &OsStr) -> Vec<LocalAgentInfo> {
-    LOCAL_AGENT_CATALOG
-        .iter()
-        .map(|agent| LocalAgentInfo {
-            id: agent.id.into(),
-            name: agent.name.into(),
-            resolved_path: find_executable(agent.command, search_path)
-                .map(|path| path.to_string_lossy().into_owned()),
-            host_found: find_executable(agent.host_command, search_path).is_some(),
-            login_command: agent.login_command.map(String::from),
-            install_command: agent.install_command.map(String::from),
-            homepage: agent.homepage.into(),
-            tested: agent.tested,
-        })
-        .collect()
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        Err(format!("请在终端里运行：{command}"))
+    }
 }
 
 #[tauri::command]
@@ -892,7 +1171,8 @@ pub async fn local_agent_catalog(
 ) -> Result<Vec<LocalAgentInfo>, String> {
     let manager = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(catalog(&manager.search_path(&account_home_dir()?)?))
+        let search_path = manager.search_path(&account_home_dir()?)?;
+        Ok(manager.catalog(&search_path))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -947,17 +1227,12 @@ pub async fn local_agent_stop(
 pub async fn local_agent_open_terminal(
     state: State<'_, LocalAgentManager>,
     agent_id: String,
-    action: LocalAgentTerminalAction,
 ) -> Result<(), String> {
     let manager = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let agent = agent_definition(&agent_id)?;
-        if !cfg!(target_os = "macos") {
-            return Err("请复制命令到终端运行".into());
-        }
         open_terminal(&terminal_command(
             agent,
-            action,
             &manager.search_path(&account_home_dir()?)?,
         )?)
     })
@@ -1091,18 +1366,67 @@ mod tests {
 
     #[test]
     fn catalog_matches_fixed_commands_and_tested_flags() {
-        let expected: [(&str, &str, &[&str], &str, Option<&str>, Option<&str>, bool); 7] = [
-            ("codex", "codex-acp", &[], "codex", Some("codex login"), Some("npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional --prefix \"$HOME/.local\""), true),
-            ("claude", "claude-agent-acp", &[], "claude", Some("claude auth login"), Some("npm i -g @agentclientprotocol/claude-agent-acp@0.100.0 --omit=optional --prefix \"$HOME/.local\""), true),
+        let expected: [(&str, &str, &[&str], &str, Option<&str>, Option<&str>, bool); 8] = [
+            (
+                "codex",
+                "codex-acp",
+                &[],
+                "codex",
+                Some("codex login"),
+                Some("codex"),
+                true,
+            ),
+            (
+                "claude",
+                "claude-agent-acp",
+                &[],
+                "claude",
+                Some("claude auth login"),
+                Some("claude"),
+                true,
+            ),
+            (
+                "antigravity",
+                "agy",
+                &["acp", "--process-per-session"],
+                "agy",
+                Some("agy login"),
+                None,
+                false,
+            ),
             ("gemini", "gemini", &["--acp"], "gemini", None, None, false),
             ("kimi", "kimi", &["acp"], "kimi", None, None, false),
-            ("cursor", "cursor-agent", &["acp"], "cursor-agent", Some("cursor-agent login"), None, false),
-            ("opencode", "opencode", &["acp"], "opencode", None, None, false),
-            ("qodercn", "qodercn", &["--acp"], "qodercn", Some("qodercn login"), None, false),
+            (
+                "cursor",
+                "cursor-agent",
+                &["acp"],
+                "cursor-agent",
+                Some("cursor-agent login"),
+                None,
+                false,
+            ),
+            (
+                "opencode",
+                "opencode",
+                &["acp"],
+                "opencode",
+                None,
+                None,
+                false,
+            ),
+            (
+                "qodercn",
+                "qodercn",
+                &["--acp"],
+                "qodercn",
+                Some("qodercn login"),
+                None,
+                false,
+            ),
         ];
         assert_eq!(LOCAL_AGENT_CATALOG.len(), expected.len());
         let mut ids = HashSet::new();
-        for (agent, (id, command, args, host, login, install, tested)) in
+        for (agent, (id, command, args, host, login, bundled, tested)) in
             LOCAL_AGENT_CATALOG.iter().zip(expected)
         {
             assert!(ids.insert(agent.id));
@@ -1113,10 +1437,10 @@ mod tests {
                     agent.args,
                     agent.host_command,
                     agent.login_command,
-                    agent.install_command,
+                    agent.bundled,
                     agent.tested
                 ),
-                (id, command, args, host, login, install, tested)
+                (id, command, args, host, login, bundled, tested)
             );
             assert!(!agent.name.is_empty());
             assert!(agent.homepage.starts_with("https://"));
@@ -1133,13 +1457,13 @@ mod tests {
 
     #[test]
     fn ipc_serialization_matches_frontend_types() {
-        let info = catalog(OsStr::new(""));
+        let info = LocalAgentManager::default().catalog(OsStr::new(""));
         assert_eq!(
             serde_json::to_value(&info[0]).unwrap(),
             serde_json::json!({
                 "id": "codex", "name": "Codex", "resolvedPath": null, "hostFound": false,
+                "needsNode": false,
                 "loginCommand": "codex login",
-                "installCommand": "npm i -g @agentclientprotocol/codex-acp@2.5.0 --omit=optional --prefix \"$HOME/.local\"",
                 "homepage": "https://github.com/openai/codex", "tested": true
             })
         );
@@ -1198,6 +1522,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn discovery_includes_home_and_nvm_directories() {
         let dir = TestDirectory::new();
         for version in ["v20.0.0", "v22.0.0"] {
@@ -1218,6 +1543,16 @@ mod tests {
                 dir.0.join(".nvm/versions/node/v22.0.0/bin")
             ]
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn discovery_includes_windows_install_directories() {
+        let home = Path::new(r"C:\Users\someone");
+        let paths = common_bin_directories(home);
+        assert_eq!(paths[0], home.join(".local").join("bin"));
+        assert!(paths.iter().any(|path| path.ends_with("npm")));
+        assert!(paths.iter().all(|path| path.is_absolute()));
     }
 
     #[test]
@@ -1326,16 +1661,231 @@ mod tests {
     #[cfg(unix)]
     fn discovery_distinguishes_host_from_adapter() {
         let dir = TestDirectory::new();
+        let manager = LocalAgentManager::default();
         let host = dir.executable("codex", "");
-        let host_only = catalog(dir.0.as_os_str());
+        let host_only = manager.catalog(dir.0.as_os_str());
         assert!(host_only[0].host_found);
         assert!(host_only[0].resolved_path.is_none());
+        assert!(!host_only[0].needs_node);
         let adapter = dir.executable("codex-acp", "");
-        let both = catalog(dir.0.as_os_str());
+        let both = manager.catalog(dir.0.as_os_str());
         assert!(both[0].host_found);
         assert_eq!(both[0].resolved_path.as_deref(), adapter.to_str());
         fs::remove_file(host).unwrap();
-        assert!(!catalog(dir.0.as_os_str())[0].host_found);
+        assert!(!manager.catalog(dir.0.as_os_str())[0].host_found);
+    }
+
+    /// 假的安装包目录：manifest.json 加上两个转接器的入口。node 给了内容就再放一个假的 Node
+    #[cfg(unix)]
+    fn bundle(dir: &TestDirectory, node: Option<&str>) -> PathBuf {
+        let root = dir.0.join("agents");
+        for name in ["codex", "claude"] {
+            let entry = root.join(format!("node_modules/{name}/dist/index.js"));
+            fs::create_dir_all(entry.parent().unwrap()).unwrap();
+            fs::write(entry, "").unwrap();
+        }
+        if let Some(contents) = node {
+            dir.executable("agents/node", contents);
+        }
+        fs::write(
+            root.join("manifest.json"),
+            serde_json::json!({
+                "node": node.map(|_| "node"),
+                "nodeMajor": 22,
+                "adapters": {
+                    "codex": { "entry": "node_modules/codex/dist/index.js" },
+                    "claude": { "entry": "node_modules/claude/dist/index.js" },
+                    "gone": { "entry": "node_modules/gone/dist/index.js" }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        root
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn bundle_lists_only_what_is_really_there() {
+        let dir = TestDirectory::new();
+        assert!(read_bundle(&dir.0).is_none());
+        let root = bundle(&dir, None);
+        let bundle = read_bundle(&root).unwrap();
+        assert_eq!(bundle.node, None);
+        assert_eq!(bundle.node_major, 22);
+        let mut names: Vec<_> = bundle.entries.keys().map(String::as_str).collect();
+        names.sort();
+        assert_eq!(names, ["claude", "codex"]);
+        assert_eq!(
+            bundle.entries["codex"],
+            root.join("node_modules/codex/dist/index.js")
+        );
+        // 清单写了带 Node，文件却不能执行，就当没带
+        fs::write(root.join("node"), "").unwrap();
+        fs::write(
+            root.join("manifest.json"),
+            r#"{"node":"node","nodeMajor":22,"adapters":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(read_bundle(&root).unwrap().node, None);
+        fs::write(root.join("manifest.json"), "not json").unwrap();
+        assert!(read_bundle(&root).is_none());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn bundled_adapter_runs_on_bundled_node_with_the_installed_host() {
+        let dir = TestDirectory::new();
+        let root = bundle(
+            &dir,
+            Some("#!/bin/sh\nprintf '%s\\n' \"$1\" \"$CODEX_PATH\" \"$#\"\n"),
+        );
+        let bin = dir.0.join("bin");
+        let manager = manager_with_path(bin.as_os_str());
+        manager.load_bundle(&root);
+        let codex = agent_definition("codex").unwrap();
+
+        // 自带的转接器里没有本体：用户没装就用不了，也不算「缺 Node」
+        let without_host = manager.catalog(bin.as_os_str());
+        assert!(without_host[0].resolved_path.is_none());
+        assert!(!without_host[0].needs_node);
+        assert_eq!(
+            manager.adapter(codex, None, bin.as_os_str()),
+            Err(AdapterMissing::Program)
+        );
+
+        let host = dir.executable("bin/codex", "#!/bin/sh\nexit 0\n");
+        // 用户以前自己装过转接器也不用它，用自带的
+        dir.executable("bin/codex-acp", "#!/bin/sh\nexit 9\n");
+        let found = manager.catalog(bin.as_os_str());
+        assert_eq!(found[0].resolved_path.as_deref(), host.to_str());
+        assert!(found[0].host_found);
+
+        let (sender, events) = mpsc::channel();
+        manager
+            .start("codex", None, &dir.0, move |event| {
+                sender.send(event).map_err(|e| e.to_string())
+            })
+            .unwrap();
+        let entry = root.join("node_modules/codex/dist/index.js");
+        for expected in [entry.to_str().unwrap(), host.to_str().unwrap(), "1"] {
+            let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(matches!(event, LocalAgentEvent::Stdout { line } if line == expected));
+        }
+        assert!(matches!(
+            events.recv_timeout(Duration::from_secs(5)).unwrap(),
+            LocalAgentEvent::Exited { code: Some(0) }
+        ));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn chosen_location_of_a_bundled_agent_is_the_host_or_an_installed_adapter() {
+        let dir = TestDirectory::new();
+        let root = bundle(
+            &dir,
+            Some("#!/bin/sh\nprintf '%s\\n' \"$1\" \"$CODEX_PATH\"\n"),
+        );
+        let manager = manager_with_path(dir.0.join("empty").as_os_str());
+        manager.load_bundle(&root);
+        let lines = |path: &Path| {
+            let (sender, events) = mpsc::channel();
+            manager
+                .start("codex", Some(path), &dir.0, move |event| {
+                    sender.send(event).map_err(|e| e.to_string())
+                })
+                .unwrap();
+            let mut lines = Vec::new();
+            while let LocalAgentEvent::Stdout { line } =
+                events.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
+                lines.push(line);
+            }
+            lines
+        };
+
+        let host = dir.executable("elsewhere/codex", "#!/bin/sh\nexit 0\n");
+        let entry = root.join("node_modules/codex/dist/index.js");
+        assert_eq!(
+            lines(&host),
+            [entry.to_str().unwrap(), host.to_str().unwrap()]
+        );
+
+        let adapter = dir.executable("elsewhere/codex-acp", "#!/bin/sh\necho own adapter\n");
+        assert_eq!(lines(&adapter), ["own adapter"]);
+
+        let other = dir.executable("elsewhere/claude", "");
+        assert_eq!(
+            manager
+                .start("codex", Some(&other), &dir.0, |_| Ok(()))
+                .unwrap_err(),
+            "指定位置必须是名为 codex 的可执行文件"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn bundle_without_node_needs_a_new_enough_node_on_this_computer() {
+        for (version, usable) in [("v20.19.0", false), ("v22.0.0", true), ("garbage", false)] {
+            let dir = TestDirectory::new();
+            let root = bundle(&dir, None);
+            let bin = dir.0.join("bin");
+            let host = dir.executable("bin/claude", "#!/bin/sh\nexit 0\n");
+            let manager = manager_with_path(bin.as_os_str());
+            manager.load_bundle(&root);
+            let claude = agent_definition("claude").unwrap();
+
+            // 电脑上没有 Node
+            let info = &manager.catalog(bin.as_os_str())[1];
+            assert!(info.needs_node && info.host_found && info.resolved_path.is_none());
+
+            dir.executable("bin/node", &format!("#!/bin/sh\necho {version}\n"));
+            let info = &manager.catalog(bin.as_os_str())[1];
+            assert_eq!(info.needs_node, !usable);
+            assert_eq!(info.resolved_path.is_some(), usable);
+            if usable {
+                assert_eq!(info.resolved_path.as_deref(), host.to_str());
+            } else {
+                assert_eq!(
+                    manager.adapter(claude, Some(&host), bin.as_os_str()),
+                    Err(AdapterMissing::Node)
+                );
+                // 没有能用的 Node 时，用户自己装的转接器照样能用
+                let adapter = dir.executable("bin/claude-agent-acp", "#!/bin/sh\nexit 0\n");
+                let info = &manager.catalog(bin.as_os_str())[1];
+                assert_eq!(info.resolved_path.as_deref(), adapter.to_str());
+                assert!(!info.needs_node);
+            }
+        }
+    }
+
+    #[test]
+    fn claude_host_skips_npm_shims_it_cannot_start() {
+        let dir = TestDirectory::new();
+        let native = dir.0.join("claude.exe");
+        assert_eq!(claude_entry(&native), Some(native));
+        let plain = dir.0.join("claude");
+        assert_eq!(claude_entry(&plain), Some(plain));
+
+        let shim = dir.0.join("claude.CMD");
+        assert_eq!(claude_entry(&shim), None);
+        let package = dir.0.join("node_modules/@anthropic-ai/claude-code");
+        fs::create_dir_all(package.join("bin")).unwrap();
+        fs::write(package.join("cli.js"), "").unwrap();
+        assert_eq!(claude_entry(&shim), Some(package.join("cli.js")));
+        fs::write(package.join("bin/claude.exe"), "").unwrap();
+        assert_eq!(claude_entry(&shim), Some(package.join("bin/claude.exe")));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn verbatim_prefix_is_removed_from_drive_paths_only() {
+        assert_eq!(
+            plain_path(Path::new(r"\\?\C:\Program Files\LabWeave\agents")),
+            Path::new(r"C:\Program Files\LabWeave\agents")
+        );
+        let share = Path::new(r"\\?\UNC\server\share\agents");
+        assert_eq!(plain_path(share), share);
     }
 
     #[test]
@@ -1576,7 +2126,7 @@ mod tests {
         );
         let process = spawn_process(
             Path::new("/bin/cat"),
-            &[],
+            &[] as &[&str],
             &dir.0,
             &environment,
             move |event| {
@@ -1758,19 +2308,9 @@ mod tests {
     }
 
     #[test]
-    fn terminal_action_is_allowlisted() {
-        assert!(serde_json::from_str::<LocalAgentTerminalAction>("\"login\"").is_ok());
-        assert!(serde_json::from_str::<LocalAgentTerminalAction>("\"install\"").is_ok());
-        for action in ["\"shell\"", "\"login; sh\"", "null"] {
-            assert!(serde_json::from_str::<LocalAgentTerminalAction>(action).is_err());
-        }
+    fn terminal_command_needs_the_program_on_this_computer() {
         for agent in LOCAL_AGENT_CATALOG {
-            for action in [
-                LocalAgentTerminalAction::Login,
-                LocalAgentTerminalAction::Install,
-            ] {
-                assert!(terminal_command(agent, action, OsStr::new("")).is_err());
-            }
+            assert!(terminal_command(agent, OsStr::new("")).is_err());
         }
     }
 
@@ -1782,7 +2322,7 @@ mod tests {
             .0
             .join("spaces 'quotes' \"double\" $dollar `ticks` \\slash");
         fs::create_dir_all(&path).unwrap();
-        for executable in ["codex", "claude", "npm", "cursor-agent", "qodercn"] {
+        for executable in ["codex", "claude", "agy", "cursor-agent", "qodercn"] {
             dir.executable(
                 &format!(
                     "{}/{executable}",
@@ -1792,52 +2332,34 @@ mod tests {
             );
         }
         for agent in LOCAL_AGENT_CATALOG {
-            for (action, fixed) in [
-                (LocalAgentTerminalAction::Login, agent.login_command),
-                (LocalAgentTerminalAction::Install, agent.install_command),
-            ] {
-                let result = terminal_command(agent, action, path.as_os_str());
-                if let Some(fixed) = fixed {
-                    let (name, args) = fixed.split_once(' ').unwrap();
-                    let absolute = path.join(name);
-                    let output = Command::new("/bin/sh")
-                        .args([
-                            "-c",
-                            &format!("set -- {}; printf '%s\\n' \"$@\"", result.unwrap()),
-                        ])
-                        .output()
-                        .unwrap();
-                    assert!(output.status.success());
-                    assert!(output.stderr.is_empty());
-                    let output = String::from_utf8(output.stdout).unwrap();
-                    let parsed: Vec<_> = output.lines().collect();
-                    assert_eq!(parsed[0], absolute.to_str().unwrap());
-                    if matches!(action, LocalAgentTerminalAction::Install) {
-                        assert_eq!(parsed.len(), 7);
-                        assert_eq!(
-                            &parsed[1..6],
-                            args.split_whitespace().take(5).collect::<Vec<_>>()
-                        );
-                        assert_eq!(
-                            parsed[6],
-                            format!("{}/.local", std::env::var("HOME").unwrap())
-                        );
-                    } else {
-                        assert_eq!(&parsed[1..], args.split_whitespace().collect::<Vec<_>>());
-                    }
-                } else {
-                    assert!(result.is_err());
-                }
-            }
+            let result = terminal_command(agent, path.as_os_str());
+            let Some(login) = agent.login_command else {
+                assert!(result.is_err());
+                continue;
+            };
+            let (name, args) = login.split_once(' ').unwrap();
+            let output = Command::new("/bin/sh")
+                .args([
+                    "-c",
+                    &format!("set -- {}; printf '%s\\n' \"$@\"", result.unwrap()),
+                ])
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            assert!(output.stderr.is_empty());
+            let output = String::from_utf8(output.stdout).unwrap();
+            let parsed: Vec<_> = output.lines().collect();
+            assert_eq!(parsed[0], path.join(name).to_str().unwrap());
+            assert_eq!(&parsed[1..], args.split_whitespace().collect::<Vec<_>>());
         }
     }
 
     #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn terminal_is_unsupported_outside_macos() {
+    #[cfg(not(any(target_os = "macos", windows)))]
+    fn terminal_shows_the_command_where_it_cannot_open_one() {
         assert_eq!(
             open_terminal("never execute this").unwrap_err(),
-            "请复制命令到终端运行"
+            "请在终端里运行：never execute this"
         );
     }
 }

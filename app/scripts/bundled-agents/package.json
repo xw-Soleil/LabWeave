@@ -1,0 +1,9 @@
+{
+  "name": "labweave-bundled-agents",
+  "private": true,
+  "description": "Local AI adapters shipped inside the installer. Versions are pinned here; after changing one, regenerate package-lock.json with `npm install --package-lock-only --omit=optional --ignore-scripts` in this folder.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.100.0",
+    "@agentclientprotocol/codex-acp": "2.5.0"
+  }
+}

@@ -8,3 +8,7 @@
 
 # Staged CEF runtime for linux deb/rpm/appimage packaging
 /cef-linux-runtime/
+
+# 安装包自带的本机 AI 转接器和 Node，由 app/scripts/prepare-agents.js 生成
+/agents/*
+!/agents/README.txt

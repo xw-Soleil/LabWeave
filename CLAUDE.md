@@ -18,7 +18,7 @@
 - 不恢复这些接口：执行任意系统命令、启动任意外部程序、绕开权限检查读写文件、全局快捷键、加载扩展。
 - 应用内更新（2026-12-02 加回）：只从 `xw-Soleil/LabWeave` 的发布页取；安装包必须带我们的签名才装（公钥在 `app/src-tauri/tauri.conf.json`，私钥不进仓库、不上 GitHub）；用户点了才装，不在后台自己装。
 - 本机 AI 程序（ACP）只能启动程序目录里列出的程序，不能填自定义命令。
-- 不把闭源的 AI 程序或转接器（Codex、Claude Code、`claude-agent-acp` 等）打进安装包，由用户自己安装。
+- AI 程序本体（Codex、Claude Code、Antigravity 等）不打进安装包，由用户自己安装。安装包只自带 Codex、Claude Code 的转接器（JS，2026-12-13 用户定）和运行它们用的 Node（同日加上，带不带还等用户最后确认）：版本钉死在 `app/scripts/bundled-agents/package-lock.json`，Node 只从 nodejs.org 下载并核对哈希（`app/scripts/prepare-agents.js`）；程序运行时不下载、不安装任何东西。
 - 判断「是不是白板工具」只认固定的工具名格式，不看 AI 程序填的命令参数。
 
 ## 检查（改完代码必须跑，不要 build）

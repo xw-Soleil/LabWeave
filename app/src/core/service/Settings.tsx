@@ -137,6 +137,7 @@ export const settingsSchema = z.object({
     .union([
       z.literal("codex"),
       z.literal("claude"),
+      z.literal("antigravity"),
       z.literal("gemini"),
       z.literal("kimi"),
       z.literal("cursor"),

@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm --filter @graphif/project-graph dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "",
+    "beforeBuildCommand": "node ./scripts/prepare-agents.js",
     "beforeBundleCommand": "node ./scripts/prepare-bundle.js",
     "frontendDist": "../dist",
     "removeUnusedCommands": false
@@ -35,6 +35,7 @@
     "active": true,
     "targets": ["nsis", "deb", "appimage", "rpm", "dmg", "app"],
     "createUpdaterArtifacts": false,
+    "resources": ["agents/**/*"],
     "homepage": "https://github.com/xw-Soleil/LabWeave",
     "category": "Productivity",
     "longDescription": "A local-only research workbench based on Project Graph: papers, images and notes from one research folder on a whiteboard.",

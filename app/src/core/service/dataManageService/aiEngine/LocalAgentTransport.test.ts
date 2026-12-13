@@ -107,7 +107,7 @@ const info: LocalAgentInfo = {
   resolvedPath: "/bin/codex-acp",
   hostFound: true,
   loginCommand: "codex login",
-  installCommand: null,
+  needsNode: false,
   homepage: "",
   tested: true,
 };
@@ -1316,7 +1316,7 @@ describe("AIEngine backend selection and settings", () => {
     });
     const valid = {
       aiBackend: ["api", "localAgent"],
-      aiLocalAgent: ["codex", "claude", "gemini", "kimi", "cursor", "opencode", "qodercn"],
+      aiLocalAgent: ["codex", "claude", "antigravity", "gemini", "kimi", "cursor", "opencode", "qodercn"],
       aiLocalAgentPaths: [{ codex: "/bin/codex-acp" }],
     };
     for (const [key, values] of Object.entries(valid))

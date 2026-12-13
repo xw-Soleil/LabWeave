@@ -1382,6 +1382,7 @@ settings:
     options:
       codex: Codex
       claude: Claude Code
+      antigravity: Antigravity（未實測）
       gemini: Gemini CLI（未實測）
       kimi: Kimi Code（未實測）
       cursor: Cursor（未實測）
@@ -4137,7 +4138,7 @@ research:
       searching: 正在查找…
       manage: 管理本機 AI 程序…
       starting: 正在啟動 {{name}}
-      notFound: 沒找到 {{name}}。在設置裡裝好以後就能在這裡用。
+      notFound: 沒找到 {{name}}。在這臺電腦上裝好並登錄後，回到這裡就能用。
       needsLogin: "{{name}} 還沒登錄，或者接口設置沒生效。用官方賬號的，在終端裡登錄一次再發消息；用第三方接口的，檢查它自己的設置文件（Claude Code 是 ~/.claude/settings.json，Codex 是 ~/.codex/config.toml）。"
       noWhiteboardTools: "{{name}} 現在讀改不了白板，只能根據白板的文字版回答。白板還沒保存時先保存一次；已經保存過的，說明這個程序不支持連接白板工具。"
       resumeFailed: 沒接上上次的對話
@@ -4669,7 +4670,7 @@ research:
         button: 查看方法…
       localAgents:
         title: 本機 AI 程序
-        description: 這臺電腦上裝了哪些；沒裝的可以在終端裡一鍵安裝、登錄
+        description: 這臺電腦上裝了哪些、能不能用；還沒登錄的可以從這裡打開終端登錄
         button: 管理…
     aiConnection:
       preset: 服務商
@@ -4712,18 +4713,17 @@ research:
       appHomeNote: 命令裡的 --app-home（{{home}}）是這個程序存設置的位置，外部 AI 要靠它找到正開著的白板，不要刪掉。
     localAgents:
       intro: 用你自己在這臺電腦上裝好、登錄好的 AI 程序。Claude Code 的用量按 Anthropic 的規則算在你的訂閱裡。
-      adapterNote: Codex 和 Claude Code 除了本體，還要裝一個「轉接器」才能接進來。點「在終端中安裝」會打開終端並填好命令，按回車就行；裝好後回到這裡會自動刷新。
+      adapterNote: Codex 和 Claude Code 要經過「轉接器」才能接進來，轉接器已隨 LabWeave 自帶，不用另外安裝。在這臺電腦上裝好本體並登錄後，回到這裡就會顯示「已找到」。
       untested: 未實測
       state:
         found: 已找到
         custom: 手動指定
         noAdapter: 缺轉接器
+        noNode: 缺 Node.js
         missing: 沒找到
-      noAdapterHint: 找到了 {{name}} 本體，還缺轉接器。
-      installByHomepage: 按官網說明安裝：
-      install: 在終端中安裝
-      copyInstall: 複製安裝命令
-      copied: 已複製
+      noAdapterHint: 找到了 {{name}} 本體，但這個版本的 LabWeave 沒帶上它的轉接器。
+      noNodeHint: 找到了 {{name}} 本體，還需要 Node.js 22 或更新的版本，裝好後回到這裡：
+      installByHomepage: 按官網說明安裝並登錄，裝好後回到這裡：
       login: 在終端中登錄
       choosePath: 指定位置…
       clearPath: 改回自動查找

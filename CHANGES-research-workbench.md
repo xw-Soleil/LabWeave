@@ -2139,3 +2139,14 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 ### 174. 0.3.4 本机安装包（2026-12-12）
 
 - 在 0.3.3 的基础上加入第 173 条 Zotero 同步修复。将 `app/src-tauri/tauri.conf.json` 中的版本号更新为 `0.3.4`，用于本机 Apple 芯片版 Mac 安装包。
+
+### 178. 安装包自带 Codex、Claude Code 的转接器，新增 Antigravity（2026-12-13）
+
+（175～177 在分支 `feat/whiteboard-docked-preview` 上，这条从 `main` 另起分支做，编号接着往后排。）
+
+- 原来：用 Codex、Claude Code 之前，要先在终端里用 npm 各装一个「转接器」。Windows 上这条命令、找程序的办法都没适配，启动时还会弹黑窗口。
+- 现在：两个转接器（`@agentclientprotocol/codex-acp` 2.5.0、`@agentclientprotocol/claude-agent-acp` 0.100.0，只有 JS，不含各平台的本体）和运行它们的 Node 26.15.0 随安装包发布，装在程序资源目录的 `agents/` 下。打包前由 `app/scripts/prepare-agents.js` 生成（`tauri.conf.json` 的 `beforeBuildCommand`）：转接器的版本钉在 `app/scripts/bundled-agents/package-lock.json`，Node 从 nodejs.org 下载并核对 SHA-256。程序优先用自带的转接器，配用户自己装的 `codex`、`claude`；本体仍不打包。
+- 设置页「本机 AI 程序」去掉「在终端中安装」「复制安装命令」。Codex、Claude Code 的「指定位置」改为指本体在哪（仍认用户自己装的转接器）。
+- 新增 Antigravity：直接启动用户装的 `agy`（`agy acp --process-per-session`），不需要转接器。
+- Windows：启动本机 AI 不再弹黑窗口；除了 PATH，再找几个常见的安装位置；Claude Code 是用 npm 装的时，把 `claude.cmd` 换成它背后的 `claude.exe` 或 `cli.js` 再交给转接器；「在终端中登录」会打开命令行窗口。
+- 第三方组件的许可：两个转接器是 Apache-2.0；Node 是 MIT，许可文件随包放在 `agents/NODE-LICENSE.txt`；Claude 转接器依赖的 `@anthropic-ai/claude-agent-sdk`（只带了 JS 部分）按 Anthropic 的条款发布，不是开源许可。这些组件是独立的程序，LabWeave 通过标准输入输出和它们通信。

@@ -4,18 +4,18 @@ import {
   getLocalAgentCatalog,
   openLocalAgentTerminal,
   type LocalAgentInfo,
-  type LocalAgentTerminalAction,
 } from "@/core/service/dataManageService/aiEngine/LocalAgent";
 import { Settings } from "@/core/service/Settings";
 import { cn } from "@/utils/cn";
 import { open } from "@tauri-apps/plugin-dialog";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Check, Copy, FolderOpen, LogIn, RotateCcw, SquareTerminal } from "lucide-react";
+import { FolderOpen, LogIn, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-/** 本机装了哪些 AI 程序。用户在终端里装完切回来时重新找一遍 */
+const NODE_HOMEPAGE = "https://nodejs.org/";
+
+/** 本机装了哪些 AI 程序。用户装完、登录完切回来时重新找一遍 */
 export function useLocalAgentCatalog(): [LocalAgentInfo[] | null, () => void] {
   const [catalog, setCatalog] = useState<LocalAgentInfo[] | null>(null);
   const refresh = useCallback(() => {
@@ -32,7 +32,7 @@ export function useLocalAgentCatalog(): [LocalAgentInfo[] | null, () => void] {
   return [catalog, refresh];
 }
 
-/** 设置 → AI → 本机 AI 程序：每个程序找没找到、怎么装、怎么登录 */
+/** 设置 → AI → 本机 AI 程序：每个程序找没找到、去哪装、怎么登录 */
 export default function LocalAgentsPage() {
   const { t } = useTranslation("research");
   const [catalog] = useLocalAgentCatalog();
@@ -56,10 +56,8 @@ function AgentRow({ agent }: { agent: LocalAgentInfo }) {
   const [paths] = Settings.use("aiLocalAgentPaths");
   const customPath = paths[agent.id];
   const path = customPath ?? agent.resolvedPath;
-  const state = path ? "found" : agent.hostFound ? "noAdapter" : "missing";
-
-  const runInTerminal = (action: LocalAgentTerminalAction) =>
-    openLocalAgentTerminal(agent.id, action).catch((error) => toast.error(String(error)));
+  // noNode、noAdapter 都是本体已经找到、还差一样才能用
+  const state = path ? "found" : agent.needsNode ? "noNode" : agent.hostFound ? "noAdapter" : "missing";
 
   const choosePath = async () => {
     const picked = await open({ directory: false, multiple: false, title: t("settings.localAgents.choosePath") });
@@ -90,34 +88,36 @@ function AgentRow({ agent }: { agent: LocalAgentInfo }) {
           <span
             className={cn(
               "size-1.5 rounded-full",
-              state === "found" ? "bg-emerald-500" : state === "noAdapter" ? "bg-amber-500" : "bg-muted-foreground/40",
+              state === "found" ? "bg-emerald-500" : state === "missing" ? "bg-muted-foreground/40" : "bg-amber-500",
             )}
           />
           {t(`settings.localAgents.state.${customPath ? "custom" : state}`)}
         </span>
       </div>
       {path && <code className="text-muted-foreground font-mono text-[12px] break-all select-text">{path}</code>}
-      {state === "noAdapter" && (
-        <p className="text-muted-foreground">{t("settings.localAgents.noAdapterHint", { name: agent.name })}</p>
-      )}
-      {state !== "found" && !agent.installCommand && (
+      {state === "missing" && (
         <p className="text-muted-foreground">
           {t("settings.localAgents.installByHomepage")}
           <span className="font-mono text-[12px] break-all select-text">{agent.homepage}</span>
         </p>
       )}
+      {state === "noNode" && (
+        <p className="text-muted-foreground">
+          {t("settings.localAgents.noNodeHint", { name: agent.name })}
+          <span className="font-mono text-[12px] break-all select-text">{NODE_HOMEPAGE}</span>
+        </p>
+      )}
+      {state === "noAdapter" && (
+        <p className="text-muted-foreground">{t("settings.localAgents.noAdapterHint", { name: agent.name })}</p>
+      )}
       <div className="flex flex-wrap gap-1.5">
-        {agent.installCommand && !agent.resolvedPath && (
-          <>
-            <Button variant="outline" size="sm" className="h-7 text-[13px]" onClick={() => runInTerminal("install")}>
-              <SquareTerminal className="size-3.5" />
-              {t("settings.localAgents.install")}
-            </Button>
-            <CopyButton text={agent.installCommand} />
-          </>
-        )}
         {agent.loginCommand && (path || agent.hostFound) && (
-          <Button variant="outline" size="sm" className="h-7 text-[13px]" onClick={() => runInTerminal("login")}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 text-[13px]"
+            onClick={() => void openLocalAgentTerminal(agent.id).catch((error) => toast.error(String(error)))}
+          >
             <LogIn className="size-3.5" />
             {t("settings.localAgents.login")}
           </Button>
@@ -135,25 +135,5 @@ function AgentRow({ agent }: { agent: LocalAgentInfo }) {
         )}
       </div>
     </li>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const { t } = useTranslation("research");
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch (error) {
-      toast.error(String(error));
-    }
-  };
-  return (
-    <Button variant="ghost" size="sm" className="h-7 text-[13px]" onClick={() => void copy()}>
-      {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-      {copied ? t("settings.localAgents.copied") : t("settings.localAgents.copyInstall")}
-    </Button>
   );
 }

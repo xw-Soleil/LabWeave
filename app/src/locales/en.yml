@@ -1148,6 +1148,7 @@ settings:
     options:
       codex: Codex
       claude: Claude Code
+      antigravity: Antigravity (untested)
       gemini: Gemini CLI (untested)
       kimi: Kimi Code (untested)
       cursor: Cursor (untested)
@@ -3922,7 +3923,7 @@ research:
       searching: Searching…
       manage: Manage local AI apps…
       starting: "Starting {{name}}"
-      notFound: "{{name}} was not found. Install it in Settings and you can use it here."
+      notFound: "{{name}} was not found. Install it on this computer and sign in, then come back here."
       needsLogin: "{{name}} is not signed in, or its API settings did not take effect. With an official account, sign in once in a terminal and send again; with a third-party API, check its own settings file (~/.claude/settings.json for Claude Code, ~/.codex/config.toml for Codex)."
       noWhiteboardTools: "{{name}} cannot read or edit this board right now and only answers from its text version. Save the board first if it is still a draft; if it is saved, this program does not support the board tools."
       resumeFailed: The previous conversation was not restored
@@ -4454,7 +4455,7 @@ research:
         button: Show how…
       localAgents:
         title: Local AI apps
-        description: Which ones are installed on this computer; install or sign in to the others from a terminal
+        description: Which ones are installed on this computer and ready to use; sign in from here if needed
         button: Manage…
     aiConnection:
       preset: Provider
@@ -4497,18 +4498,17 @@ research:
       appHomeNote: "--app-home ({{home}}) in the command is where this app keeps its settings; the external AI needs it to find open boards. Do not remove it."
     localAgents:
       intro: Use AI apps you have installed and signed in to on this computer. Claude Code usage counts toward your subscription under Anthropic's terms.
-      adapterNote: Besides the app itself, Codex and Claude Code need an adapter to connect. "Install in Terminal" opens a terminal with the command filled in; press Return. This page refreshes when you come back.
+      adapterNote: Codex and Claude Code connect through an adapter, which already comes with LabWeave. Install the app itself on this computer and sign in; it shows as "Found" when you come back to this page.
       untested: Untested
       state:
         found: Found
         custom: Set manually
         noAdapter: Adapter missing
+        noNode: Node.js missing
         missing: Not found
-      noAdapterHint: "{{name}} is installed, but its adapter is missing."
-      installByHomepage: "Install it as described at "
-      install: Install in Terminal
-      copyInstall: Copy install command
-      copied: Copied
+      noAdapterHint: "{{name}} is installed, but this build of LabWeave does not include its adapter."
+      noNodeHint: "{{name}} is installed, but it also needs Node.js 22 or later. Install it and come back: "
+      installByHomepage: "Install it and sign in as described on its website, then come back: "
       login: Sign in in Terminal
       choosePath: Choose location…
       clearPath: Find automatically

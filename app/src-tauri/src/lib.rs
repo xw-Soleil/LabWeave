@@ -139,6 +139,10 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 macos_resize_cursor::install(&window)?;
             }
+            if let Ok(resources) = app.path().resource_dir() {
+                app.state::<local_agent::LocalAgentManager>()
+                    .load_bundle(&resources.join("agents"));
+            }
             app.manage(project_runtime_bridge::ProjectRuntimeBridgeManager::start(
                 app.handle().clone(),
             )?);

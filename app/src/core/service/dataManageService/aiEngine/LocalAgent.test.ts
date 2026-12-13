@@ -53,7 +53,7 @@ const info: LocalAgentInfo = {
   resolvedPath: "/bin/codex-acp",
   hostFound: true,
   loginCommand: "codex login",
-  installCommand: null,
+  needsNode: false,
   homepage: "",
   tested: true,
 };
@@ -576,7 +576,7 @@ describe("LocalAgent IPC stream", () => {
     const reader = process.events.getReader();
     expect(await reader.read()).toEqual({ done: false, value: { kind: "stdout", line } });
     await reader.cancel();
-    await openLocalAgentTerminal("codex", "login");
+    await openLocalAgentTerminal("codex");
     await stopLocalAgent(process.handle);
     expect(invoke).toHaveBeenCalledWith("local_agent_catalog");
     expect(invoke).toHaveBeenCalledWith("local_agent_start", {
@@ -584,7 +584,7 @@ describe("LocalAgent IPC stream", () => {
       pathOverride: "/custom/codex-acp",
       onEvent: expect.anything(),
     });
-    expect(invoke).toHaveBeenCalledWith("local_agent_open_terminal", { agentId: "codex", action: "login" });
+    expect(invoke).toHaveBeenCalledWith("local_agent_open_terminal", { agentId: "codex" });
     expect(invoke).toHaveBeenCalledWith("local_agent_stop", { handle: 42 });
   });
 

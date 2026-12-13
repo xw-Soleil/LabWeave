@@ -26,7 +26,6 @@ import z from "zod";
 import type { AIMessageMetadata } from "./AIEngine";
 
 export type LocalAgentId = Settings["aiLocalAgent"];
-export type LocalAgentTerminalAction = "login" | "install";
 export const RESEARCH_WORKBENCH_MCP_NAME = "research-workbench";
 
 export type LocalAgentChoice = { id: string; name: string; description?: string };
@@ -128,10 +127,12 @@ type SessionControlState = {
 export type LocalAgentInfo = {
   id: LocalAgentId;
   name: string;
+  /** 现在就能启动时，用户装的那个程序在哪 */
   resolvedPath: string | null;
   hostFound: boolean;
+  /** 本体和自带的转接器都在，只差一个够新的 Node（安装包没带 Node 时才会出现） */
+  needsNode: boolean;
   loginCommand: string | null;
-  installCommand: string | null;
   homepage: string;
   tested: boolean;
 };
@@ -215,8 +216,9 @@ export function stopLocalAgent(handle: number): Promise<void> {
   return invoke("local_agent_stop", { handle });
 }
 
-export function openLocalAgentTerminal(agentId: LocalAgentId, action: LocalAgentTerminalAction): Promise<void> {
-  return invoke("local_agent_open_terminal", { agentId, action });
+/** 打开终端并运行这个程序的登录命令 */
+export function openLocalAgentTerminal(agentId: LocalAgentId): Promise<void> {
+  return invoke("local_agent_open_terminal", { agentId });
 }
 
 export function createLocalAgentStream(

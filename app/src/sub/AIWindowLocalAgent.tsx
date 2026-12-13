@@ -357,7 +357,7 @@ export function LocalAgentNotice({
     if (status.loginCommand)
       action = {
         label: t("ai.localAgent.login"),
-        run: () => void openLocalAgentTerminal(Settings.aiLocalAgent, "login").catch(toastError),
+        run: () => void openLocalAgentTerminal(Settings.aiLocalAgent).catch(toastError),
       };
   } else if (status?.kind === "agent-error" && status.reason === "no-research-folder") {
     text = t("ai.localAgent.errors.no-research-folder");
