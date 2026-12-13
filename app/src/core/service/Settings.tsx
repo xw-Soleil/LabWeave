@@ -154,7 +154,18 @@ export const settingsSchema = z.object({
   aiAutoApproveMcpTools: z.boolean().default(false),
   aiApiFormat: projectToolSettingSchemas.aiApiFormat,
   aiPdfTextPages: projectToolSettingSchemas.aiPdfTextPages,
-  translateService: z.union([z.literal("google"), z.literal("bing"), z.literal("ai")]).default("google"),
+  // 360、火山、小牛是国内的服务，不用代理；360 最快，所以默认用它。小牛要填密钥
+  translateService: z
+    .union([
+      z.literal("qihoo"),
+      z.literal("volcano"),
+      z.literal("niutrans"),
+      z.literal("google"),
+      z.literal("bing"),
+      z.literal("ai"),
+    ])
+    .default("qihoo"),
+  translateNiutransKey: z.string().default(""),
   translateOnSelect: z.boolean().default(false),
   translateProxy: z.union([z.literal("system"), z.literal("direct"), z.literal("custom")]).default("system"),
   translateProxyUrl: z.string().default("http://127.0.0.1:7890"),

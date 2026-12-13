@@ -194,7 +194,7 @@ export function SettingField({ settingKey, extra }: { settingKey: keyof Settings
           rows={3}
           className="w-56 px-2 font-mono text-[12px] md:text-[12px]"
         />
-      ) : settingKey === "aiApiKey" ? (
+      ) : settingKey === "aiApiKey" || settingKey === "translateNiutransKey" ? (
         <SecretInput value={value} onChange={update} />
       ) : (
         <Input
