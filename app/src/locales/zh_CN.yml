@@ -344,6 +344,8 @@ settings:
       zh_TW: 繁體中文
   themeMode:
     title: 主题模式
+    toDark: 切换到深色模式
+    toLight: 切换到浅色模式
     researchTitle: 浅色 / 深色
     researchDescription: |
       界面和白板用浅色还是深色。标题栏右边的按钮也能切换
@@ -3264,6 +3266,9 @@ research:
     pinSidePanel: 固定面板
     unpinSidePanel: 收起面板，鼠标移到窗口边上再弹出
     showSidePanel: 展开面板
+    closeSidePanel: 收起侧栏
+    focusMode: 专注模式
+    exitFocus: 退出专注模式
   statusBar:
     outsideFolder: 研究文件夹外
     outsideFolderHint: 这块白板不在当前项目里，是临时打开的。照常保存，但不生成 AI 文字版，不进最近文件，下次启动不会自动打开，外部 AI 也改不了它。想纳入当前项目，用「另存为」存进研究文件夹。
@@ -4389,6 +4394,8 @@ research:
       onlySelectedHint: 仅显示与画布上所选内容关联的项
       onlyTag: "仅显示带 #{{tag}} 标签的项"
       empty: 暂无任务和备注。在上方输入内容，按回车添加。
+      emptyTasks: 还没有任务。在上方输入任务，按回车添加。
+      emptyNotes: 还没有备注。在上方输入备注，按回车添加。
       noMatch: 没有符合筛选条件的项
       clearFilter: 清除筛选
       locate: "在画布上定位「{{label}}」"

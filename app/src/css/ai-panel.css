@@ -175,6 +175,20 @@
   min-width: 0;
   font-size: var(--ai-fs-3);
 }
+.ai-panel {
+  container-type: inline-size;
+}
+.ai-head .ai-iconbtn:has(span) {
+  width: auto;
+  gap: 4px;
+  padding: 0 5px;
+  font-size: var(--ai-fs-2);
+}
+@container (width < 350px) {
+  .ai-head .ai-iconbtn span {
+    display: none;
+  }
+}
 .ai-head__where svg {
   width: 14px;
   height: 14px;

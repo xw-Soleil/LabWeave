@@ -1,7 +1,7 @@
 import { Vector } from "@graphif/data-structures";
 import { cn } from "@udecode/cn";
 import { useAtomValue } from "jotai";
-import { FolderOutput, X } from "lucide-react";
+import { FolderOutput, Waypoints, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -19,7 +19,31 @@ import { TabWorkspace } from "./core/TabWorkspace";
 import { activeResourceTabAtom, store } from "./state";
 import { replaceTextWhenProtect } from "./utils/font";
 
-// 将 ProjectTabs 移出 App 组件，作为独立组件
+export function startTabDrag(tab: Tab, groupId: string, e: React.MouseEvent) {
+  const start = new Vector(e.clientX, e.clientY);
+  let dragged = false;
+  const inSide = isFixedSideGroupId(groupId);
+  const onMouseUp = (event: MouseEvent) => {
+    window.removeEventListener("mousemove", onMouseMove);
+    window.removeEventListener("mouseup", onMouseUp);
+    const target = TabWorkspace.getDropTarget(event.clientX, event.clientY);
+    TabWorkspace.clearDropPreview();
+    if (inSide && dragged && finishSideDrop(tab.id, event.clientX, event.clientY)) return;
+    store.set(sideDropPreviewAtom, null);
+    if (!dragged) return;
+    if (target) TabWorkspace.moveTab(tab.id, target);
+    else TabWorkspace.float(tab.id, new Vector(event.clientX - 80, event.clientY - 12));
+  };
+  const onMouseMove = (event: MouseEvent) => {
+    if (new Vector(event.clientX, event.clientY).subtract(start).magnitude() < 8) return;
+    dragged = true;
+    if (inSide && previewSideDrop(tab.id, event.clientX, event.clientY)) TabWorkspace.clearDropPreview();
+    else TabWorkspace.previewDrop(event.clientX, event.clientY);
+  };
+  window.addEventListener("mousemove", onMouseMove);
+  window.addEventListener("mouseup", onMouseUp);
+}
+
 export const ProjectTabs = memo(function ProjectTabs({
   groupId,
   tabs,
@@ -36,9 +60,10 @@ export const ProjectTabs = memo(function ProjectTabs({
   onTabClose: (tab: Tab) => void;
   isClassroomMode: boolean;
   /** floating：浮在白板上的一串圆角小药丸；strip：照 Obsidian 排在顶上那一条里，当前标签和下面的正文连成一片 */
-  variant?: "floating" | "strip";
+  variant?: "floating" | "strip" | "side";
 }) {
   const strip = variant === "strip";
+  const side = variant === "side";
   const tabsContainerRef = useRef<HTMLDivElement>(null);
   const scrollPositionRef = useRef(0);
   const [protectingPrivacy, setProtectingPrivacy] = useState(Settings.protectingPrivacy);
@@ -101,32 +126,7 @@ export const ProjectTabs = memo(function ProjectTabs({
       if (e.button === 0) {
         SoundService.play.mouseClickButton();
         handleTabClick(tab);
-        const start = new Vector(e.clientX, e.clientY);
-        let dragged = false;
-        // 侧栏里的面板拖到另一边的侧栏（或窗口另一侧边缘）上，就换到那一边，和 Obsidian 一样
-        const inSide = isFixedSideGroupId(groupId);
-        const onMouseUp = (event: MouseEvent) => {
-          window.removeEventListener("mousemove", onMouseMove);
-          window.removeEventListener("mouseup", onMouseUp);
-          const target = TabWorkspace.getDropTarget(event.clientX, event.clientY);
-          TabWorkspace.clearDropPreview();
-          if (inSide && dragged && finishSideDrop(tab.id, event.clientX, event.clientY)) return;
-          store.set(sideDropPreviewAtom, null);
-          if (!dragged) return;
-          if (target) {
-            TabWorkspace.moveTab(tab.id, target);
-          } else {
-            TabWorkspace.float(tab.id, new Vector(event.clientX - 80, event.clientY - 12));
-          }
-        };
-        const onMouseMove = (event: MouseEvent) => {
-          if (new Vector(event.clientX, event.clientY).subtract(start).magnitude() < 8) return;
-          dragged = true;
-          if (inSide && previewSideDrop(tab.id, event.clientX, event.clientY)) TabWorkspace.clearDropPreview();
-          else TabWorkspace.previewDrop(event.clientX, event.clientY);
-        };
-        window.addEventListener("mousemove", onMouseMove);
-        window.addEventListener("mouseup", onMouseUp);
+        startTabDrag(tab, groupId, e);
       } else if (e.button === 1) {
         e.preventDefault();
         if (!tab.closable) return;
@@ -185,9 +185,7 @@ export const ProjectTabs = memo(function ProjectTabs({
       data-pg-tab-group-bar-id={groupId}
       className={cn(
         "pointer-events-auto z-10 flex max-w-full min-w-0 transition-opacity hover:opacity-100",
-        // 两种样子一样高（28px），切换时标签不跳
-        "h-7",
-        !strip && "bg-background/95 border-border/60 rounded-full border p-0.5 shadow-xs",
+        side || strip ? "h-full" : "bg-background/95 border-border/60 h-7 rounded-full border p-0.5 shadow-xs",
         isClassroomMode && "opacity-0",
       )}
     >
@@ -197,7 +195,7 @@ export const ProjectTabs = memo(function ProjectTabs({
         role="tablist"
         className={cn(
           "scrollbar-hide relative flex min-w-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden",
-          !strip && "rounded-full",
+          !strip && !side && "rounded-full",
         )}
         style={edgeFadeMask(overflow)}
         onScroll={handleScroll}
@@ -223,19 +221,24 @@ export const ProjectTabs = memo(function ProjectTabs({
                 data-pg-docked-tab-id={tab.id}
                 className={cn(
                   "group/tab relative flex h-full max-w-[220px] min-w-24 cursor-pointer items-center gap-1.5 text-[12px] font-medium whitespace-nowrap select-none",
-                  strip
+                  side
                     ? cn(
-                        "rounded-t-[8px] border border-b-0 px-3",
+                        "min-w-fit border-b-2 px-2",
                         active
-                          ? "bg-background text-foreground border-border/70"
-                          : "text-muted-foreground hover:bg-accent/70 hover:text-foreground border-transparent",
+                          ? "border-primary text-primary"
+                          : "text-muted-foreground hover:text-foreground border-transparent",
                       )
-                    : cn(
-                        "rounded-full px-2.5",
-                        active
-                          ? "bg-primary/10 text-primary"
-                          : "text-muted-foreground hover:bg-accent hover:text-foreground",
-                      ),
+                    : strip
+                      ? cn(
+                          "px-3 text-[13px] after:absolute after:inset-x-2 after:bottom-0 after:h-0.5",
+                          active ? "text-foreground after:bg-primary" : "text-muted-foreground hover:text-foreground",
+                        )
+                      : cn(
+                          "rounded-full px-2.5",
+                          active
+                            ? "bg-primary/10 text-primary"
+                            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                        ),
                 )}
                 onMouseDown={(e) => handleTabMouseDown(tab, e)}
                 onMouseEnter={() => SoundService.play.mouseEnterButton()}
@@ -248,7 +251,12 @@ export const ProjectTabs = memo(function ProjectTabs({
                     className={cn("size-1.5 shrink-0 rounded-full bg-current", project?.isSaving && "animate-pulse")}
                   />
                 )}
-                {!project && tab.icon && <tab.icon className="size-3.5 shrink-0" />}
+                {strip && project && (
+                  <Waypoints aria-hidden="true" className={cn("size-3.5 shrink-0", active && "text-primary")} />
+                )}
+                {!project && tab.icon && (
+                  <tab.icon className={cn("size-3.5 shrink-0", strip && active && "text-primary")} />
+                )}
                 {temporary && <FolderOutput aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />}
                 <FileName name={shown(label.name)} title={shown(label.title)} className={cn(temporary && "italic")} />
                 {label.context && (
@@ -263,8 +271,8 @@ export const ProjectTabs = memo(function ProjectTabs({
                     aria-label={t("tabs.close")}
                     title={t("tabs.close")}
                     className={cn(
-                      "hover:bg-foreground/10 focus-visible:ring-primary/50 -mr-1 ml-auto flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full opacity-0 outline-none group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:ring-2",
-                      active && "opacity-100",
+                      "hover:bg-foreground/10 focus-visible:ring-primary/50 -mr-1 ml-auto flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[4px] opacity-0 outline-none group-hover/tab:opacity-100 focus-visible:opacity-100 focus-visible:ring-2",
+                      active && "text-muted-foreground opacity-100",
                     )}
                     // 点 × 只关闭，不先切过去；中键照常冒泡给标签处理
                     onMouseDown={(e) => {

@@ -38,7 +38,7 @@ import {
 } from "@/core/research/ResearchWorkspace";
 import { renameResearchFile } from "@/core/research/ResearchRename";
 import { restoreLastResearchFile } from "@/core/research/ResearchTrash";
-import { hidePeekForDrag } from "@/core/research/SidePanels";
+import { hidePeekForDrag, panelChromeContext, setSidePanelPinned } from "@/core/research/SidePanels";
 import { Settings } from "@/core/service/Settings";
 import { createSubWindow } from "@/core/subWindowOpen";
 import { TabWorkspace } from "@/core/TabWorkspace";
@@ -301,6 +301,7 @@ function CreateItems({
 }
 
 export default function FileManagerWindow() {
+  const fileSide = React.useContext(panelChromeContext);
   const { t } = useTranslation("research");
   const [root] = Settings.use("researchFolderPath");
   const data = useAtomValue(researchWorkspaceAtom);
@@ -644,7 +645,7 @@ export default function FileManagerWindow() {
         if (Date.now() - lastRefresh.current > 3000) refresh();
       }}
     >
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b px-2">
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b px-2">
         <Button
           variant="ghost"
           size="icon"
@@ -715,6 +716,18 @@ export default function FileManagerWindow() {
             <CreateItems Item={DropdownMenuItem} directory={createTarget()} />
           </DropdownMenuContent>
         </DropdownMenu>
+        {(fileSide === "left" || fileSide === "right") && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground size-7"
+            aria-label={t("shell.closeSidePanel")}
+            title={t("shell.closeSidePanel")}
+            onClick={() => setSidePanelPinned(fileSide, false)}
+          >
+            <X />
+          </Button>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
         <Search className="text-muted-foreground size-3.5 shrink-0" />

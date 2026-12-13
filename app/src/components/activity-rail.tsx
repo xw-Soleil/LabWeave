@@ -19,7 +19,7 @@ import { enterStageReview, leaveStageReview, stageReviewAtom } from "@/core/rese
 import { stageReviewFailed } from "@/core/research/StageReviewTray";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { Settings } from "@/core/service/Settings";
-import { findTabGroupByTabId, getTabGroups, separateFixedSideGroups, type FixedSideEdge } from "@/core/TabGroup";
+import { findTabGroupByTabId, type FixedSideEdge } from "@/core/TabGroup";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { InspirationTab, openInspirationTab } from "@/core/research/InspirationTab";
 import { LibraryTab, openLibraryTab, warmLibrary } from "@/core/research/LibraryTab";
@@ -28,7 +28,7 @@ import SettingsWindow from "@/sub/SettingsWindow";
 import { cn } from "@/utils/cn";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
 import { isMac } from "@/utils/platform";
-import { atom, useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
   ClipboardList,
   FolderOpen,
@@ -47,7 +47,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 /*
- * 画布铺满整个窗口，竖栏、标签、侧栏都浮在上面。这些都不在缩放层里，所以手动乘 UI 缩放。
+ * 演示模式下画布铺满窗口，工具栏在悬停时浮出。这些都不在缩放层里，所以手动乘 UI 缩放。
  * 最上面一行（约 36px）留给红绿灯、标签和右上角的按钮；竖栏和侧栏从它下面开始。
  */
 export const RESEARCH_FLOAT_TOP = "calc(2.75rem * var(--pg-ui-scale, 1))";
@@ -55,24 +55,10 @@ export const RESEARCH_FLOAT_TOP = "calc(2.75rem * var(--pg-ui-scale, 1))";
 export const RESEARCH_SIDE_PANEL_LEFT = "calc(1rem + 2.25rem * var(--pg-ui-scale, 1))";
 
 /*
- * 没有白板露在外面时（笔记、PDF、文献库、欢迎页）照 Obsidian 排：
- * 顶上一条放标签，竖栏、左右侧栏都贴着窗口边，彼此用细线隔开，不再浮着。
- *
- * 两种排法里，标签和右上角的按钮都占同一条带子：离窗口上边 6px、高 28px（中线 20px，和 macOS 的红绿灯在一条线上），
- * 在白板和其他页面之间切换时标签不会上下跳、忽大忽小。贴边排法的这一条就是 6 + 28 = 34px 高，标签贴着它的下边。
+ * 白板和文档共用同一条标题栏，切换时不用挪动标签和两个侧栏。
  */
-export const DOCKED_TOP = "2.125rem";
+export const DOCKED_TOP = "2.5rem";
 export const RIBBON_WIDTH = "calc(2.5rem * var(--pg-ui-scale, 1))";
-
-/** 主编辑区里有没有白板露在外面；没有就用贴边的排法 */
-export const dockedChromeAtom = atom((get) => {
-  const tabs = get(tabsAtom);
-  const { main } = separateFixedSideGroups(get(tabGroupRootAtom));
-  return !getTabGroups(main).some((group) => {
-    const groupTabs = group.tabIds.flatMap((id) => tabs.filter((tab) => tab.id === id && tab.layout === "docked"));
-    return (groupTabs.find((tab) => tab.id === group.activeTabId) ?? groupTabs.at(-1)) instanceof Project;
-  });
-});
 
 /** 快捷键的显示文本（macOS 上写成「⌘2」）；没绑或停用时为空。改键后自动更新 */
 export function useShortcutText(keyBindId: string): string {
@@ -119,8 +105,9 @@ function RailButton({
 }) {
   const shortcut = useShortcutText(keyBindId ?? "");
   const unavailable = unavailableHint !== undefined;
+  const [tooltipOpen, setTooltipOpen] = useState(false);
   return (
-    <Tooltip open={hideTooltip ? false : undefined}>
+    <Tooltip open={!hideTooltip && tooltipOpen} onOpenChange={setTooltipOpen}>
       <TooltipTrigger>
         <Button
           ref={buttonRef}
@@ -292,7 +279,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   // 没打开工作区时阶段小结的按钮变灰；AI 对话照样能开
   const hasWorkspace = tabs.some((tab) => tab instanceof Project && !tab.closing);
   const activeTab = useAtomValue(activeTabAtom);
-  const docked = useAtomValue(dockedChromeAtom);
+  const docked = !isClassroomMode;
 
   const toggleReview = () => {
     if (review) {
@@ -327,7 +314,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
           : "bg-background/95 border-border/60 left-2 rounded-[10px] border p-[calc(0.1875rem*var(--pg-ui-scale,1))] shadow-xs",
         isClassroomMode && "opacity-0",
       )}
-      style={docked ? { top: DOCKED_TOP, width: RIBBON_WIDTH } : { top: RESEARCH_FLOAT_TOP }}
+      style={docked ? { top: `calc(${DOCKED_TOP} - 1px)`, width: RIBBON_WIDTH } : { top: RESEARCH_FLOAT_TOP }}
     >
       {/* 共用一个 Provider：在相邻按钮之间移动时提示框立刻切换，不用每个都再等一次 */}
       <TooltipProvider>

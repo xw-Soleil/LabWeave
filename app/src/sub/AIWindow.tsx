@@ -134,9 +134,10 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { panelChromeContext } from "@/core/research/SidePanels";
 import { toast } from "sonner";
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
@@ -338,6 +339,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
   const [sessionState, setSessionState] = useState<AIChatSessionProjectState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const inSidebar = useContext(panelChromeContext) === "assistant";
   const [requesting, setRequesting] = useState(false);
   const [operationInProgress, setOperationInProgress] = useState(false);
   const operationInProgressRef = useRef(false);
@@ -520,6 +522,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
               onClick={() => setHistoryOpen(true)}
             >
               <History />
+              {inSidebar && <span>{t("ai.chat.history")}</span>}
             </button>
           </TooltipTrigger>
           <TooltipContent>{t("ai.chat.history")}</TooltipContent>
@@ -538,20 +541,22 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
           </TooltipTrigger>
           <TooltipContent>{t("ai.chat.new")}</TooltipContent>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              className="ai-iconbtn"
-              aria-label={t("ai.chat.close")}
-              disabled={requesting || operationInProgress}
-              onClick={handleClose}
-            >
-              <X />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent>{t("ai.chat.close")}</TooltipContent>
-        </Tooltip>
+        {!inSidebar && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                className="ai-iconbtn"
+                aria-label={t("ai.chat.close")}
+                disabled={requesting || operationInProgress}
+                onClick={handleClose}
+              >
+                <X />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{t("ai.chat.close")}</TooltipContent>
+          </Tooltip>
+        )}
       </div>
 
       {loadError ? (

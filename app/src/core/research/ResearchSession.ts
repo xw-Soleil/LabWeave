@@ -21,6 +21,7 @@ import {
   registerSidePanels,
   setSidePanelPinned,
   sideEdgeOfGroup,
+  taskKindAtom,
   withoutAutoPin,
 } from "@/core/research/SidePanels";
 import { closeEmptyDrafts, onOpenFile } from "@/core/service/GlobalMenu";
@@ -461,6 +462,8 @@ export async function toggleResearchPanel(panel: ResearchPanel) {
   const tab = findResearchPanelTab(panel);
   const group = tab ? findTabGroupByTabId(store.get(tabGroupRootAtom), tab.id) : undefined;
   const edge = sideEdgeOfGroup(group?.id);
+  const fromNotes = panel === "tasks" && store.get(taskKindAtom) === "note";
+  if (fromNotes) store.set(taskKindAtom, "task");
   if (tab && !edge) {
     if (panel === "files") await FileManagerWindow.toggle();
     else if (panel === "tasks") await (await import("./TaskPanel")).default.toggle();
@@ -470,7 +473,7 @@ export async function toggleResearchPanel(panel: ResearchPanel) {
   const decision = decidePanelToggle({
     open: !!tab,
     pinned: getSidePanelStates()[edge ?? PANEL_EDGE[panel]].pinned,
-    frontmost: !!tab && group?.activeTabId === tab.id,
+    frontmost: !fromNotes && !!tab && group?.activeTabId === tab.id,
   });
   if (decision === "open" || !tab || !edge) {
     // 打开后焦点落在收着的侧栏上，SidePanels 会把它固定下来

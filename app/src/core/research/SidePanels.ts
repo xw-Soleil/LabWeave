@@ -2,6 +2,11 @@ import { setViewInsetsProvider, type ViewInsets } from "@/core/research/ViewInse
 import { findTabGroupByTabId, FIXED_SIDE_GROUP_IDS, type FixedSideEdge } from "@/core/TabGroup";
 import { activeTabAtom, store, tabGroupRootAtom } from "@/state";
 import { atom, useAtomValue } from "jotai";
+import { createContext } from "react";
+import type { RecordKind } from "./NodeRecord";
+
+export const panelChromeContext = createContext<FixedSideEdge | "assistant" | null>(null);
+export const taskKindAtom = atom<RecordKind>("task");
 
 /**
  * 左右两个侧栏浮在画布上面。固定（pinned）时一直显示；没固定时平时收起，
@@ -25,8 +30,7 @@ const PINNED_STORAGE_KEY = {
   right: "pg-research-side-pinned-right",
 } as const satisfies Record<FixedSideEdge, string>;
 
-// 文件面板平时收起，用的时候弹出来；AI 对话一打开就一直在，聊着天不能自己缩回去
-const DEFAULT_PINNED: Record<FixedSideEdge, boolean> = { left: false, right: true };
+const DEFAULT_PINNED: Record<FixedSideEdge, boolean> = { left: true, right: true };
 
 /** 鼠标停在这些元素上时，临时弹出的面板不收回：面板本身、触发区，以及从面板里弹出来的菜单和对话框 */
 function holdSelector(edge: FixedSideEdge) {
@@ -51,17 +55,39 @@ function initialStates(): SidePanelStates {
 }
 
 const sidePanelStatesAtom = atom<SidePanelStates | null>(null);
+export const focusModeAtom = atom(false);
+const compactLeftAtom = atom(false);
+
+// 专注、窗口变窄只临时收起面板，不改用户固定的宽度和开关。
+const visibleStatesAtom = atom((get): SidePanelStates => {
+  const states = get(sidePanelStatesAtom) ?? initialStates();
+  const hidden = { pinned: false, peek: false };
+  if (get(focusModeAtom)) return { left: hidden, right: hidden };
+  return get(compactLeftAtom) ? { ...states, left: { ...states.left, pinned: false } } : states;
+});
+
+export function setCompactLeft(compact: boolean) {
+  store.set(compactLeftAtom, compact);
+}
+
+export function toggleFocusMode() {
+  for (const edge of ["left", "right"] as const) {
+    cancelTimers(edge);
+    update(edge, { peek: false });
+  }
+  store.set(focusModeAtom, (focus) => !focus);
+}
 
 export function getSidePanelStates(): SidePanelStates {
-  return store.get(sidePanelStatesAtom) ?? initialStates();
+  return store.get(visibleStatesAtom);
 }
 
 export function useSidePanelStates(): SidePanelStates {
-  return useAtomValue(sidePanelStatesAtom, { store }) ?? initialStates();
+  return useAtomValue(visibleStatesAtom, { store });
 }
 
 function update(edge: FixedSideEdge, patch: Partial<SidePanelState>) {
-  const states = getSidePanelStates();
+  const states = store.get(sidePanelStatesAtom) ?? initialStates();
   const next = { ...states[edge], ...patch };
   if (next.pinned === states[edge].pinned && next.peek === states[edge].peek) return;
   store.set(sidePanelStatesAtom, { ...states, [edge]: next });
@@ -73,6 +99,8 @@ export function isSidePanelShown(state: SidePanelState) {
 
 export function setSidePanelPinned(edge: FixedSideEdge, pinned: boolean) {
   cancelTimers(edge);
+  if (pinned) store.set(focusModeAtom, false);
+  if (edge === "left" && pinned) setCompactLeft(false);
   update(edge, { pinned, peek: false });
   if (typeof localStorage !== "undefined") localStorage.setItem(PINNED_STORAGE_KEY[edge], String(pinned));
 }
@@ -156,6 +184,7 @@ function cancelTimers(edge: FixedSideEdge) {
  * beforeShow 在弹出状态设好之后执行（比如先打开文件面板），这样打开面板抢到焦点也不会被当成要固定。
  */
 export function enterSidePeekTrigger(edge: FixedSideEdge, beforeShow?: () => void) {
+  if (store.get(focusModeAtom)) return;
   window.clearTimeout(hideTimers[edge]);
   hideTimers[edge] = undefined;
   const state = getSidePanelStates()[edge];

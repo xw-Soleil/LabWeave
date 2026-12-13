@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // 真的 @/state 会顺带加载 Tauri 接口；这里只测纯函数，给一个空的 store
 vi.mock("@/state", async () => {
@@ -11,10 +11,57 @@ vi.mock("@/state", async () => {
 import {
   decidePanelToggle,
   edgeToRevealOnActivate,
+  getSidePanelStates,
   isPeekHeld,
   occludedInsets,
+  setCompactLeft,
+  setSidePanelPinned,
+  toggleFocusMode,
   type SidePanelStates,
 } from "./SidePanels";
+
+describe("temporary sidebar layout", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("restores the same pinned sides after focus mode without modifying preferences", () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", false);
+    toggleFocusMode();
+    expect(getSidePanelStates().left.pinned).toBe(false);
+    expect(getSidePanelStates().right.pinned).toBe(false);
+    expect(localStorage.getItem("pg-research-side-pinned-left")).toBe("true");
+    toggleFocusMode();
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    expect(getSidePanelStates().right.pinned).toBe(false);
+  });
+
+  it("restores the workspace after widening unless it was explicitly closed", () => {
+    setSidePanelPinned("left", true);
+    setCompactLeft(true);
+    expect(getSidePanelStates().left.pinned).toBe(false);
+    setCompactLeft(false);
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    setCompactLeft(true);
+    setSidePanelPinned("left", false);
+    setCompactLeft(false);
+    expect(getSidePanelStates().left.pinned).toBe(false);
+  });
+
+  it("exits focus mode when the user explicitly reopens a panel", () => {
+    setSidePanelPinned("left", true);
+    toggleFocusMode();
+    setSidePanelPinned("right", true);
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    expect(getSidePanelStates().right.pinned).toBe(true);
+  });
+});
 
 const states = (left: Partial<SidePanelStates["left"]>, right: Partial<SidePanelStates["right"]> = {}) => ({
   left: { pinned: false, peek: false, ...left },

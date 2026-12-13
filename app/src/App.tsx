@@ -1,4 +1,5 @@
-import ActivityRail, { dockedChromeAtom } from "@/components/activity-rail";
+import ActivityRail from "@/components/activity-rail";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import MyContextMenuContent from "@/components/context-menu-content";
 import FloatingTabs from "@/components/floating-tabs";
 import PieMenu from "@/components/pie-menu";
@@ -16,7 +17,8 @@ import {
   scheduleStartupUpdateCheck,
 } from "@/core/research/AppUpdate";
 import { startSnapshotSchedule } from "@/core/research/Snapshot";
-import { persistResearchSession, registerResearchSession } from "@/core/research/ResearchSession";
+import { persistResearchSession, registerResearchSession, toggleResearchPanel } from "@/core/research/ResearchSession";
+import { focusModeAtom, setSidePanelPinned, toggleFocusMode, useSidePanelStates } from "@/core/research/SidePanels";
 import { isResourceTab, Tab } from "@/core/Tab";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { GlobalMenu } from "@/core/service/GlobalMenu";
@@ -34,7 +36,7 @@ import {
   tabGroupRootAtom,
   tabsAtom,
 } from "@/state";
-import { findTabGroupByTabId, isFixedSideGroupId } from "@/core/TabGroup";
+import { findTabGroupByTabId, isFixedSideGroupId, separateFixedSideGroups } from "@/core/TabGroup";
 import { CLOSE_ACTIVE_TAB_EVENT } from "@/components/native-macos-menu";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
@@ -42,7 +44,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { arch, platform, version } from "@tauri-apps/plugin-os";
 import { restoreStateCurrent, saveWindowState, StateFlags } from "@tauri-apps/plugin-window-state";
 import { useAtom, useAtomValue } from "jotai";
-import { Copy, Minus, Square, X } from "lucide-react";
+import { Copy, Minimize, Minus, PanelRight, Scan, Square, X } from "lucide-react";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -75,7 +77,13 @@ const MAC_TRAFFIC_LIGHTS_WIDTH = 78;
 function FloatingCorners() {
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
-  const docked = useAtomValue(dockedChromeAtom);
+  const { t } = useTranslation("research");
+  const focus = useAtomValue(focusModeAtom);
+  const sideStates = useSidePanelStates();
+  const { sides } = separateFixedSideGroups(useAtomValue(tabGroupRootAtom));
+  const rightOpen = !!sides.right && sideStates.right.pinned;
+  const focusLabel = t(focus ? "shell.exitFocus" : "shell.focusMode");
+  const sideLabel = t(rightOpen ? "shell.closeSidePanel" : "shell.showSidePanel");
 
   useLayoutEffect(() => {
     const left = leftRef.current;
@@ -107,16 +115,41 @@ function FloatingCorners() {
       >
         <GlobalMenu />
       </div>
-      <div
-        ref={rightRef}
-        className={cn(
-          // 和标签占同一条带子（离上边 6px、高 28px），两种排法位置不变
-          "absolute top-1.5 right-2 z-30 flex h-7 items-center gap-1 rounded-full border px-1",
-          // 贴边排法里放在顶上那一条里，不要浮起来的边框
-          docked ? "border-transparent" : "bg-background/95 border-border/60 shadow-xs",
-        )}
-      >
+      <div ref={rightRef} className="text-muted-foreground absolute top-1.5 right-2 z-30 flex h-7 items-center gap-1">
+        <Tooltip>
+          <TooltipTrigger>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              aria-label={focusLabel}
+              aria-pressed={focus}
+              onClick={toggleFocusMode}
+            >
+              {focus ? <Minimize /> : <Scan />}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{focusLabel}</TooltipContent>
+        </Tooltip>
         <ThemeModeSwitch />
+        <Tooltip>
+          <TooltipTrigger>
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn("size-7", rightOpen && "text-primary")}
+              aria-label={sideLabel}
+              aria-expanded={rightOpen}
+              onClick={() => {
+                if (sides.right) setSidePanelPinned("right", !rightOpen);
+                else void toggleResearchPanel("tasks").catch((error) => toast.error(String(error)));
+              }}
+            >
+              <PanelRight />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{sideLabel}</TooltipContent>
+        </Tooltip>
         {!isMac && <WindowButtons />}
       </div>
     </>
