@@ -133,6 +133,8 @@ export function formatLocalAgentHistory(messages: UIMessage<AIMessageMetadata>[]
 type SendOptions = Parameters<ChatTransport<UIMessage<AIMessageMetadata>>["sendMessages"]>[0];
 type ChatSession = LocalAgentSession & {
   firstPrompt: boolean;
+  /** 还没往程序里发过消息（见 AIChatSessionStore 里同名的标记） */
+  unused: boolean;
   cwd: string;
   mcpServers: McpServer[];
   /** 上一次发给程序时白板的文字版，用来看这之后白板改没改 */
@@ -306,6 +308,7 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       });
       if (boardText !== undefined) session.boardText = boardText;
       signal.throwIfAborted();
+      await this.markSessionUsed(options.chatId, session, signal);
       this.update = (update) => {
         const mapped = mapSessionUpdate(update, state);
         state = mapped.state;
@@ -395,19 +398,37 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
     const session = await this.connection.openSession({
       cwd,
       mcpServers,
-      previousSessionId: previous?.sessionId,
+      // 没发过消息的会话程序没存记录，去载入只会报「找不到」，直接新开
+      previousSessionId: previous?.unused ? undefined : previous?.sessionId,
     });
     this.lifetime.signal.throwIfAborted();
+    // 面板里一条消息都没有时，接不上也没丢东西，不提示（旧版留下的空会话没有 unused 标记，靠这一条兜住）
+    const lost =
+      session.recovery?.reason === "not-found" && stored.messages.length === 0 ? undefined : session.recovery;
     // Loading the fallback after a restart doesn't restore the original conversation.
-    const recovery = session.recovery ?? previous?.recovery;
+    const recovery = lost ?? previous?.recovery;
+    const unused = !session.loaded;
     await AIChatSessionStore.setLocalAgentSession(
       getAIChatProjectKey(this.options.project),
       chatId,
-      { agentId: this.options.agentId, sessionId: session.sessionId, ...(recovery ? { recovery } : {}) },
+      {
+        agentId: this.options.agentId,
+        sessionId: session.sessionId,
+        ...(recovery ? { recovery } : {}),
+        ...(unused ? { unused: true as const } : {}),
+      },
       this.lifetime.signal,
     );
     this.lifetime.signal.throwIfAborted();
-    const chatSession = { ...session, ...(recovery ? { recovery } : {}), firstPrompt: true, cwd, mcpServers };
+    const chatSession = {
+      sessionId: session.sessionId,
+      loaded: session.loaded,
+      ...(recovery ? { recovery } : {}),
+      firstPrompt: true,
+      unused,
+      cwd,
+      mcpServers,
+    };
     this.sessions.set(chatId, chatSession);
     this.setStatus({
       kind: "ready",
@@ -416,6 +437,20 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       ...(recovery ? { recovery } : {}),
     });
     return chatSession;
+  }
+
+  /** 第一次往程序里发消息之前去掉「没用过」的标记：从这以后程序里有记录，下次启动可以接着聊 */
+  private async markSessionUsed(chatId: string, session: ChatSession, signal: AbortSignal): Promise<void> {
+    if (!session.unused) return;
+    const projectKey = getAIChatProjectKey(this.options.project);
+    const binding = getStoredLocalAgentSession(
+      await AIChatSessionStore.loadSession(projectKey, chatId),
+      this.options.agentId,
+    );
+    signal.throwIfAborted();
+    if (binding?.sessionId === session.sessionId)
+      await AIChatSessionStore.setLocalAgentSession(projectKey, chatId, { ...binding, unused: undefined }, signal);
+    session.unused = false;
   }
 
   // 程序能连 HTTP 就用 LabWeave 自己开的地址（安装包里也有）；不能时只有开发版能退回 Node 命令行

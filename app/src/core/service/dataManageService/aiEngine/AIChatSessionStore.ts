@@ -21,7 +21,13 @@ export type AIChatSessionIndex = {
   sessions: AIChatSessionSummary[];
 };
 
-type StoredLocalAgentSession = { agentId: string; sessionId: string; recovery?: LocalAgentSessionRecovery };
+/** unused：在这个程序里还没发过消息。程序这时不存记录，下次启动去载入必然报「找不到」，所以不载入、直接新开 */
+type StoredLocalAgentSession = {
+  agentId: string;
+  sessionId: string;
+  recovery?: LocalAgentSessionRecovery;
+  unused?: true;
+};
 
 export type StoredAIChatSession = {
   version: 1;
@@ -51,6 +57,7 @@ export function getStoredLocalAgentSession(session: StoredAIChatSession, agentId
     agentId: binding.agentId,
     sessionId: binding.sessionId,
     ...(recovery ? { recovery: { previousSessionId: recovery.previousSessionId, reason: recovery.reason } } : {}),
+    ...(binding.unused ? { unused: true as const } : {}),
   };
 }
 
@@ -258,6 +265,7 @@ function isLocalAgentSession(value: unknown): value is NonNullable<StoredAIChatS
     session.agentId.length > 0 &&
     typeof session.sessionId === "string" &&
     session.sessionId.length > 0 &&
+    (session.unused === undefined || session.unused === true) &&
     (recovery === undefined ||
       (recovery !== null &&
         typeof recovery === "object" &&

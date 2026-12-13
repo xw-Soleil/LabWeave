@@ -344,25 +344,38 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
     expect(promptText(f.prompts[2])).not.toContain("recent-history");
   });
 
-  it("同一聊天切换 Codex、Claude Code 再切回时分别恢复各自的会话", async () => {
+  it("同一聊天切换 Codex、Claude Code 再切回：发过消息的接着聊，没发过消息的不去载入、也不报找不到", async () => {
     const f = await setup();
     f.catalog.push({ ...info, id: "claude", name: "Claude Code" });
     f.newSession
       .mockReturnValueOnce({ sessionId: "codex-original" })
-      .mockReturnValueOnce({ sessionId: "claude-original" });
-    await f.transport.prepareSession(f.chatId);
+      .mockReturnValueOnce({ sessionId: "claude-original" })
+      .mockReturnValueOnce({ sessionId: "claude-again" });
+    await collect(await f.send());
     await f.transport.dispose();
-    const claude = new LocalAgentTransport({ project: f.project, references: f.references, agentId: "claude" });
-    cleanups.push(() => claude.dispose());
-    await claude.prepareSession(f.chatId);
-    await claude.dispose();
-    const codex = new LocalAgentTransport({ project: f.project, references: f.references, agentId: "codex" });
-    cleanups.push(() => codex.dispose());
-    await codex.prepareSession(f.chatId);
+    const open = async (agentId: "codex" | "claude") => {
+      const transport = new LocalAgentTransport({ project: f.project, references: f.references, agentId });
+      cleanups.push(() => transport.dispose());
+      const statuses: LocalAgentStatus[] = [];
+      transport.onStatus((status) => statuses.push(status));
+      await transport.prepareSession(f.chatId);
+      await transport.dispose();
+      return statuses;
+    };
+    // Claude Code 只是打开了面板，一条消息都没发：程序里没有这个会话的记录
+    await open("claude");
+    await open("codex");
+    expect(f.load).toHaveBeenCalledTimes(1);
     expect(f.load).toHaveBeenCalledWith(
       expect.objectContaining({ params: expect.objectContaining({ sessionId: "codex-original" }) }),
     );
-    expect(f.newSession).toHaveBeenCalledTimes(2);
+    const statuses = await open("claude");
+    expect(f.load).toHaveBeenCalledTimes(1);
+    expect(f.newSession).toHaveBeenCalledTimes(3);
+    expect(statuses.some((status) => status.kind === "ready" && status.recovery)).toBe(false);
+    const bindings = (await actualStore.AIChatSessionStore.loadSession(f.key, f.chatId)).localAgents;
+    expect(bindings?.codex).toEqual({ agentId: "codex", sessionId: "codex-original" });
+    expect(bindings?.claude).toEqual({ agentId: "claude", sessionId: "claude-again", unused: true });
   });
   it("控制项立即回放和退订；沿用程序默认，切换只改当前会话，失败不变", async () => {
     let configOptions = [
@@ -646,6 +659,8 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
         agentId: mode === "other-agent" ? "claude" : "codex",
         sessionId: "old",
       });
+      // 面板里已经有聊过的记录，接不上才算丢了对话
+      await actualStore.AIChatSessionStore.saveSession(f.key, f.chatId, [user("previous"), assistant("past answer")]);
       const chunks = await collect(await f.send([user("previous"), assistant("past answer"), user("current")]));
       expect(chunks.some((chunk) => chunk.type === "text-delta")).toBe(false);
       expect(load).toHaveBeenCalledTimes(mode === "unsupported" || mode === "other-agent" ? 0 : 1);
@@ -671,6 +686,26 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
       }
     },
   );
+
+  it("旧版留下的空会话：面板里没有消息，程序说找不到也不提示，下次不再去载入", async () => {
+    const load = vi.fn(async () => {
+      throw RequestError.sessionNotFound("old");
+    });
+    const f = await setup((app) =>
+      app
+        .onRequest(methods.agent.initialize, () => ({ protocolVersion: 1, agentCapabilities: { loadSession: true } }))
+        .onRequest(methods.agent.session.load, load),
+    );
+    await actualStore.AIChatSessionStore.setLocalAgentSession(f.key, f.chatId, { agentId: "codex", sessionId: "old" });
+    await f.transport.prepareSession(f.chatId);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(f.statuses.at(-1)).toEqual({ kind: "ready", chatId: f.chatId, whiteboardTools: true });
+    expect((await actualStore.AIChatSessionStore.loadSession(f.key, f.chatId)).localAgents?.codex).toEqual({
+      agentId: "codex",
+      sessionId: "acp-new",
+      unused: true,
+    });
+  });
 
   it.each(["no-mcp", "draft", "no-root"])("环境 %s 的提示和状态", async (mode) => {
     const f = await setup(undefined, mode === "draft");
