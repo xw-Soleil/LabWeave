@@ -154,6 +154,20 @@ function StatusBarButton({
   );
 }
 
+/**
+ * 版面的几层容器只负责裁切，不该滚动。可是 scrollIntoView 和 focus 会连裁切着的容器一起滚：
+ * 收在窗口外的侧栏里一聚焦，或者回看的节点条滚到当前节点，整页就被推出窗口一截，
+ * 标签和状态条缺了头、右边露出白边，而且没有滚动条能拉回来。
+ * 新内核用 overflow: clip 直接不让滚；macOS 11、12 自带的内核不认 clip，滚了就拨回去。
+ */
+const CLIPPED = "overflow-hidden supports-[overflow:clip]:overflow-clip";
+
+function keepUnscrolled(event: React.UIEvent<HTMLElement>) {
+  const element = event.currentTarget;
+  if (event.target !== element) return;
+  if (element.scrollLeft !== 0 || element.scrollTop !== 0) element.scrollTo(0, 0);
+}
+
 const STATUS_HEIGHT = "2.125rem";
 
 function ResearchStatusBar({
@@ -527,7 +541,8 @@ function SidePanelOverlay({
     >
       <section
         className={cn(
-          "flex size-full min-h-0 min-w-0 flex-col overflow-hidden",
+          "flex size-full min-h-0 min-w-0 flex-col",
+          CLIPPED,
           docked
             ? cn(
                 "bg-background border-border/70",
@@ -537,6 +552,7 @@ function SidePanelOverlay({
               )
             : "bg-background border-border/70 rounded-[12px] border shadow-lg",
         )}
+        onScroll={keepUnscrolled}
       >
         {!filesOnly && (
           <div className="border-border/70 flex h-10 shrink-0 items-center gap-1 border-b pr-2 pl-3">
@@ -572,7 +588,7 @@ function SidePanelOverlay({
             </Button>
           </div>
         )}
-        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div className={cn("relative min-h-0 min-w-0 flex-1", CLIPPED)} onScroll={keepUnscrolled}>
           <panelChromeContext.Provider value={assistant ? "assistant" : filesOnly ? edge : null}>
             {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
           </panelChromeContext.Provider>
@@ -782,8 +798,9 @@ export default function DockedArea({
       <section
         key={group.id}
         data-pg-tab-group-id={group.id}
-        className="relative size-full min-h-0 min-w-0 overflow-hidden"
+        className={cn("relative size-full min-h-0 min-w-0", CLIPPED)}
         onPointerDownCapture={() => focusGroupTab(activeTab)}
+        onScroll={keepUnscrolled}
       >
         {docked && <TabStrip />}
         <div
@@ -859,7 +876,7 @@ export default function DockedArea({
   const rightActive = sides.right ? shownTabOf(sides.right, rightTabs) : undefined;
 
   return (
-    <div className="absolute inset-0 min-h-0 min-w-0 overflow-hidden">
+    <div className={cn("absolute inset-0 min-h-0 min-w-0", CLIPPED)} onScroll={keepUnscrolled}>
       {main && mainHasTabs ? (
         <div
           className="absolute inset-y-0"

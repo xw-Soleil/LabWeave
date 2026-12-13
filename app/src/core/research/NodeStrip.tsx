@@ -43,9 +43,15 @@ function Strip({ board, left, right }: { board: LookbackBoard } & Insets) {
   const { nodes, node, base, counts, report } = board.lookback;
   const [busy, setBusy] = useState(false);
   const current = useRef<HTMLButtonElement>(null);
-  // 节点多的时候条子能横着滚：把正在看的那个滚到看得见的地方
+  const chips = useRef<HTMLDivElement>(null);
+  // 节点多的时候条子能横着滚：把正在看的那个滚到中间。
+  // 只滚条子自己，不用 scrollIntoView：它会连外面只裁切、不该滚的版面一起滚，页签和状态条就被推出窗口
   useEffect(() => {
-    current.current?.scrollIntoView({ block: "nearest", inline: "center" });
+    const strip = chips.current;
+    const chip = current.current;
+    if (!strip || !chip) return;
+    const offset = chip.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+    strip.scrollLeft += offset - (strip.clientWidth - chip.offsetWidth) / 2;
   }, []);
 
   const run = (task: () => Promise<unknown>) => {
@@ -80,7 +86,7 @@ function Strip({ board, left, right }: { board: LookbackBoard } & Insets) {
           >
             <ChevronLeft />
           </button>
-          <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+          <div ref={chips} className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             {nodes.map((candidate) => {
               const active = candidate.name === node.name;
               return (

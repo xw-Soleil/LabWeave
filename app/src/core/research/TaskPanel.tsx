@@ -235,7 +235,8 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
     // 只在别处刚要求过的那一次把光标放进来；平常切回这一页不抢光标，按键还归画布
     if (focus === focusHandled) return;
     focusHandled = focus;
-    input.current?.focus();
+    // 侧栏这时可能还在窗口外面往里滑，不能让浏览器为了露出输入框去滚版面
+    input.current?.focus({ preventScroll: true });
   }, [focus]);
 
   /**

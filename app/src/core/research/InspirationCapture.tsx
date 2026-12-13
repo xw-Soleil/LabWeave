@@ -172,7 +172,7 @@ export function InspirationComposer({
   const expanded = !collapsible || focused || hasContent || otherSource !== null;
 
   useEffect(() => {
-    if (autoFocus) field.current?.focus();
+    if (autoFocus) field.current?.focus({ preventScroll: true });
   }, [autoFocus]);
   // 输入框高度跟着字数长，最多十来行
   useEffect(() => {

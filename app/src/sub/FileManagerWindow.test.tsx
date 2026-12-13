@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   load: vi.fn(),
   rename: vi.fn(),
+  pin: vi.fn(),
   platform: { mac: false },
 }));
 vi.mock("@/state", () => ({ store: getDefaultStore(), tabsAtom: atom([]), activeResourceTabAtom: atom(undefined) }));
@@ -64,7 +65,11 @@ vi.mock("@/core/research/ResearchTrash", () => ({
   promptTrashResearchFile: vi.fn(),
 }));
 vi.mock("@/core/research/ResearchDrop", () => ({ dropFilesAtClientPoint: mocks.drop }));
-vi.mock("@/core/research/SidePanels", () => ({ hidePeekForDrag: vi.fn() }));
+vi.mock("@/core/research/SidePanels", async () => {
+  const { createContext } = await import("react");
+  // 默认不在侧栏里；要测侧栏里的收起按钮时，用 Provider 包一层
+  return { hidePeekForDrag: vi.fn(), setSidePanelPinned: mocks.pin, panelChromeContext: createContext(null) };
+});
 vi.mock("@/core/subWindowOpen", () => ({ createSubWindow: vi.fn() }));
 vi.mock("@/core/TabWorkspace", () => ({ TabWorkspace: {} }));
 vi.mock("@/components/ui/dialog", () => ({ Dialog: { confirm: mocks.confirm, input: vi.fn() } }));
@@ -76,6 +81,7 @@ vi.mock("react-i18next", () => ({
 }));
 import { store, tabsAtom } from "@/state";
 import { DocumentTab } from "@/core/research/DocumentTab";
+import { panelChromeContext } from "@/core/research/SidePanels";
 import { createSubWindow } from "@/core/subWindowOpen";
 import FileManagerWindow from "./FileManagerWindow";
 
@@ -462,5 +468,19 @@ describe("workspace file tree", () => {
     await vi.waitFor(() => expect(row("sub/nested.md")).toBeDefined());
     expect(button("projectTree.expand:other").getAttribute("aria-expanded")).toBe("true");
     expect(button("projectTree.expand:sub").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows a collapse button only inside a side panel, and collapses that side", async () => {
+    expect(button("shell.closeSidePanel")).toBeNull();
+
+    await act(async () =>
+      root.render(
+        <panelChromeContext.Provider value="left">
+          <FileManagerWindow />
+        </panelChromeContext.Provider>,
+      ),
+    );
+    await act(async () => button("shell.closeSidePanel").click());
+    expect(mocks.pin).toHaveBeenCalledWith("left", false);
   });
 });
