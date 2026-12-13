@@ -3652,7 +3652,11 @@ research:
     openRecord: 打开同步记录
     rollbackThis: 回退本次同步
     rollbackLast: 回退上次同步
-    unfinished: 上次同步或回退没有完成。请先回退上次同步，再重新预览；回退中断后可以再次执行。
+    recovery: 上次同步或回退没有完成。
+    unfinished: 可以点「回退上次同步」撤销已执行的步骤。若要保留两边现在的内容，可以结束这次同步，重新核对差别。
+    keepAndPreview: 保留现状并重新预览
+    confirmKeep: 已执行的改动会保留，未执行的步骤会停止。本地文件和 Zotero 都不会被改写。同步记录和备份会保留，但不能再一键回退这次同步。确定继续吗？
+    kept: 已保留两边的现状。请核对差别，尤其是新建的文献和附件，再决定要同步哪些内容。
     completed: "上次同步已完成：改了 {{count}} 处，{{skipped}} 处没勾或跳过，留到下次。"
     rolledBack: 已回退，可以重新预览。
     choiceLabel: 处理方式
@@ -3738,7 +3742,7 @@ research:
       redirectRefused: 本机接口返回了重定向，已停止连接，以免访问其他地址。
       requestFailed: Zotero 接口返回错误，请检查 Zotero 后重新预览。
       invalidResponse: Zotero 返回的数据不完整或格式不正确，已停止预览。
-      snapshotChanged: 预览后本地文件、Zotero 数据或同步记录发生了变化，已停止。若有未完成的同步，请先回退，再重新预览。
+      snapshotChanged: 本地文件、Zotero 数据或同步记录发生了变化，已停止。请重新打开同步窗口核对。
       tooManyItems: 条目数量超出本次预览上限。
       invalidCollections: 分类层级缺失、循环、重名，或名称为空／含有斜杠，请检查分类后重新预览。
       baselineMismatch: 同步记录属于另一份文献库或 Zotero 实例，已停止预览。
@@ -3747,16 +3751,16 @@ research:
       storageFailed: 无法安全读取或保存同步授权。请检查程序数据目录及其文件夹权限。
       unsupportedField: 该 Zotero 文献类型不支持要写入的字段，请调整资料后重新预览。
       invalidStatus: Zotero 有多个阅读状态，无法直接使用。请选用本地的有效状态，或先在 Zotero 中只保留一个阅读状态。
-      writeMismatch: 写入后的内容与预期不同，已停止。请先回退本次同步，再重新预览。
+      writeMismatch: 写入后的内容与预期不同，已停止。请在同步窗口核对并选择如何处理。
       attachmentAddress: 附件地址不是本机的普通文件，已停止读取。
       uploadAddress: Zotero 返回的上传地址不是指定的本机上传接口，已停止上传。
       uploadFormat: Zotero 返回了带前缀或后缀的上传格式，目前不支持。
-      operationFailed: 操作未完成。请检查文件权限和 Zotero 是否正常运行；如果有未完成的同步，请先回退。
+      operationFailed: 操作未完成。请检查文件权限和 Zotero 是否正常运行。
       backupInside: 备份不能放在文献库里面，请换一个文件夹。
-      unfinished: 上次同步尚未完成，请先回退。
+      unfinished: 上次同步尚未完成，请先在同步窗口选择回退或保留现状。
       busy: 这个文献库正在同步或回退，请等待完成。
       noBackup: 没有可回退的同步记录。
-      rollbackChanged: 以下文件或 Zotero 字段有后续修改，已停止回退，没有强行覆盖。请先核对这些改动。
+      rollbackChanged: 以下文件或 Zotero 条目与同步记录不一致。回退已停止，没有强行覆盖。请先核对这些差别。
   files:
     title: 文件
     placeholder: 文件面板（建设中）

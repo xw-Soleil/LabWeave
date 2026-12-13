@@ -25,6 +25,7 @@ import { libraryStatuses } from "./LibraryFormat";
 import {
   applyZoteroSync,
   captureSyncFiles,
+  keepInterruptedSync,
   pendingSync,
   planZoteroSync,
   readSyncHistory,
@@ -54,6 +55,14 @@ function previewPath(root: string, path: string): string {
   return documentKey(path).startsWith(documentKey(prefix).replace(/\/$/, "") + "/")
     ? documentPath(path).slice(prefix.length)
     : documentPath(path);
+}
+
+function rollbackLabel(root: string, path: string, history?: SyncHistory): string {
+  const key = path.split("/")[0];
+  const run = history?.run;
+  if (!run || !/^[A-Z0-9]{8}$/.test(key)) return previewPath(root, path);
+  const title = run.next.pairs[key]?.remote.title || run.next.collections[key]?.remote;
+  return title ? `${title} · ${path}` : path;
 }
 
 /** 「保留／跳过」里的行只是提示，不能勾 */
@@ -210,6 +219,20 @@ export default function ZoteroSyncDialog({ snapshot, onClose }: { snapshot: Libr
       rollbackZoteroSync(snapshot.root, signal, progressOf(progress)),
     );
   };
+  const keepAndPreview = async () => {
+    if (!history || busy || running) return;
+    if (!(await confirm(t("confirmKeep"), { title: t("title"), kind: "warning" }))) return;
+    if (store.get(syncTaskAtom)?.state === "running") return;
+    setBusy(true);
+    try {
+      await keepInterruptedSync(snapshot.root, history);
+      if (own && own.kind !== "backup" && store.get(syncTaskAtom) === own) store.set(syncTaskAtom, null);
+      setAttempt((value) => value + 1);
+    } catch (cause) {
+      reportError(cause);
+      setBusy(false);
+    }
+  };
   /** 「备份」：每次都让你选放哪，默认上次选的文件夹 */
   const backup = async () => {
     const folder = await openDialog({
@@ -248,7 +271,11 @@ export default function ZoteroSyncDialog({ snapshot, onClose }: { snapshot: Libr
         <DialogHeader>
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>
-            {preview ? t("connected", { local: preview.source.local.items.length, remote: papers }) : t("description")}
+            {preview
+              ? t("connected", { local: preview.source.local.items.length, remote: papers })
+              : pendingSync(history?.run) && !running
+                ? t("recovery")
+                : t("description")}
           </DialogDescription>
         </DialogHeader>
         {preview && !preview.blocked && (
@@ -286,16 +313,26 @@ export default function ZoteroSyncDialog({ snapshot, onClose }: { snapshot: Libr
             </Alert>
           )}
           {!!changed.length && (
-            <ul className="text-sm">
+            <ul className="text-sm [overflow-wrap:anywhere]">
               {changed.map((path) => (
-                <li key={path}>{previewPath(snapshot.root, path)}</li>
+                <li key={path}>{rollbackLabel(snapshot.root, path, history)}</li>
               ))}
             </ul>
           )}
-          {pendingSync(history?.run) && (
+          {pendingSync(history?.run) && !running && (
             <Alert>
-              <AlertDescription>{t("unfinished")}</AlertDescription>
+              <AlertDescription>
+                <p>{t("unfinished")}</p>
+                <Button variant="outline" disabled={busy} onClick={() => void keepAndPreview().catch(reportError)}>
+                  {t("keepAndPreview")}
+                </Button>
+              </AlertDescription>
             </Alert>
+          )}
+          {history?.run?.status === "kept" && (
+            <p role="status" className="text-sm">
+              {t("kept")}
+            </p>
           )}
           {history?.run?.status === "complete" && (
             <p role="status" className="text-sm">
@@ -372,7 +409,7 @@ export default function ZoteroSyncDialog({ snapshot, onClose }: { snapshot: Libr
               {t("openRecord")}
             </Button>
           )}
-          {history?.run && history.run.status !== "rolled-back" && (
+          {history?.run && history.run.status !== "rolled-back" && history.run.status !== "kept" && (
             <Button variant="outline" disabled={busy || running} onClick={() => void rollback()}>
               {t(preview || pendingSync(history.run) ? "rollbackLast" : "rollbackThis")}
             </Button>

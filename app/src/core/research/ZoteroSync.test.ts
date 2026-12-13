@@ -144,6 +144,7 @@ import {
   readSyncHistory,
   resolveZoteroSync,
   applyZoteroSync,
+  keepInterruptedSync,
   rollbackZoteroSync,
   pendingSync,
   rowId,
@@ -1753,6 +1754,82 @@ print(json.dumps(out, ensure_ascii=False))
     expect(items[0].title).toBe("Remote");
   });
 
+  it("accepts Zotero's sparse response and single-line title without editing the local title", async () => {
+    await note("new", { title: "Folded\nMulti-Operator PEs" });
+    afterWrite = () => {
+      for (const [field, value] of Object.entries(items[0])) if (value === "") delete items[0][field];
+    };
+    await sync();
+    expect(items[0].title).toBe("Folded Multi-Operator PEs");
+    expect(items[0]).not.toHaveProperty("DOI");
+    expect((await loadLibrary(root)).items[0].frontmatter?.title).toBe("Folded\nMulti-Operator PEs");
+    expect(await changedRows()).toEqual([]);
+    await rollbackZoteroSync(root, signal(), vi.fn());
+    expect(items[0].deleted).toBe(true);
+  });
+
+  it("can resume one preprint and three PDF uploads after a local-only sync with two recovered matches", async () => {
+    items.push(paper("PAPER001", { title: "First paper" }), paper("PAPER002", { title: "Second paper" }));
+    await note("first", { title: "First\npaper" });
+    await note("second", { title: "Second paper" });
+    await note("third", { title: "Third paper", itemType: "预印本", year: 2024, venue: "arXiv" });
+    for (const name of ["first", "second", "third"])
+      await writeFile(join(root, "条目", name, name + ".pdf"), "%PDF-" + name);
+    await syncWithout((r) => r.group === "push" || r.reason === "upload");
+    expect(items).toHaveLength(2);
+    expect(files.size).toBe(0);
+    expect(await changedRows()).toHaveLength(4);
+    afterWrite = () => {
+      const preprint = items.find((d) => d.itemType === "preprint")!;
+      for (const [field, value] of Object.entries(preprint)) if (value === "") delete preprint[field];
+    };
+    await sync();
+    expect(items.filter((d) => d.itemType === "preprint")).toHaveLength(1);
+    expect(files.size).toBe(3);
+    expect(new Set(items.filter((d) => d.itemType === "attachment").map((d) => d.parentItem))).toEqual(
+      new Set(items.filter((d) => d.itemType !== "attachment").map((d) => d.key)),
+    );
+    expect(await changedRows()).toEqual([]);
+  });
+
+  it("recovers a legacy pending creation with omitted fields and a flattened title, but protects real changes", async () => {
+    await note("new", { title: "Folded Multi-Operator PEs" });
+    const p = await preview(),
+      run = await resolveZoteroSync(p, {}, signal());
+    const op = run.actions.find((a) => a.kind === "api")!;
+    op.fields.title = "Folded\nMulti-Operator PEs";
+    afterWrite = () => {
+      items[0].title = "Folded Multi-Operator PEs";
+      delete items[0].DOI;
+      throw new Error("interrupted");
+    };
+    await expect(applyZoteroSync(p, run, signal(), vi.fn())).rejects.toThrow("requestFailed");
+    afterWrite = undefined;
+    expect((await readSyncHistory(root)).run?.actions[0].status).toBe("pending");
+    items[0].DOI = "10.1234/later";
+    await expect(rollbackZoteroSync(root, signal(), vi.fn())).rejects.toMatchObject({ changes: [op.key] });
+    expect(items[0].deleted).toBeUndefined();
+    delete items[0].DOI;
+    items[0].extra = "A note added after the interrupted creation";
+    await expect(rollbackZoteroSync(root, signal(), vi.fn())).rejects.toMatchObject({ changes: [op.key] });
+    delete items[0].extra;
+    await rollbackZoteroSync(root, signal(), vi.fn());
+    expect(items[0].deleted).toBe(true);
+    expect(pendingSync((await readSyncHistory(root)).run)).toBe(false);
+  });
+
+  it("can clear an existing field Zotero omits on read and restore it on rollback", async () => {
+    items.push(paper("PAPER001", { title: "Paper", DOI: "10.1234/original" }));
+    await note("one", { title: "Paper", zotero_key: "PAPER001" });
+    afterWrite = () => {
+      if (items[0].DOI === "") delete items[0].DOI;
+    };
+    await sync("local");
+    expect(items[0]).not.toHaveProperty("DOI");
+    await rollbackZoteroSync(root, signal(), vi.fn());
+    expect(items[0].DOI).toBe("10.1234/original");
+  });
+
   it("recovers an interrupted sync and an interrupted rollback, including the response-before-journal gap", async () => {
     items.push(paper("PAPER001", { title: "Remote", abstractNote: "remote abstract" }));
     await note("one", { title: "Local", zotero_key: "PAPER001" });
@@ -1786,6 +1863,45 @@ print(json.dumps(out, ensure_ascii=False))
     mocks.beforeRename = undefined;
     await rollbackZoteroSync(root, signal(), vi.fn());
     expect(await readFile(notePath("one"))).toEqual(bytes);
+  });
+
+  it("pairs the item and collection left by an interrupted creation instead of creating duplicates", async () => {
+    await writeFile(manifest(), JSON.stringify({ version: 1, collections: ["New category"] }));
+    await note("new", { title: "Folded\nMulti-Operator PEs", collections: ["New category"] });
+    afterWrite = () => {
+      if (items.length) throw new Error("interrupted");
+    };
+    await expect(sync()).rejects.toThrow("requestFailed");
+    afterWrite = undefined;
+    const history = await readSyncHistory(root);
+    expect(history.run?.actions.slice(0, 2).map((a) => a.status)).toEqual(["done", "pending"]);
+    await keepInterruptedSync(root, history);
+    const { p, run } = await sync();
+    expect(p.pairs[items[0].key].matchedBy).toBe("title");
+    expect(run.actions.some((a) => a.kind === "api")).toBe(false);
+    expect(items).toHaveLength(1);
+    expect(collections).toHaveLength(1);
+    expect((await loadLibrary(root)).items[0].extra.zotero_key).toBe(items[0].key);
+    expect(await changedRows()).toEqual([]);
+  });
+
+  it("only closes the interrupted run as reviewed, even when rollback was also interrupted", async () => {
+    await note("new");
+    afterWrite = () => {
+      throw new Error("interrupted");
+    };
+    await expect(sync()).rejects.toThrow("requestFailed");
+    const applying = await readSyncHistory(root);
+    await expect(rollbackZoteroSync(root, signal(), vi.fn())).rejects.toThrow("requestFailed");
+    await expect(keepInterruptedSync(root, applying)).rejects.toThrow("snapshotChanged");
+    const rollingBack = await readSyncHistory(root);
+    expect(rollingBack.run?.status).toBe("rolling-back");
+    await keepInterruptedSync(root, rollingBack);
+    const kept = await readSyncHistory(root);
+    expect(kept.run).toEqual({ ...rollingBack.run, status: "kept", keptFrom: "rolling-back" });
+    expect(kept.baseline).toBeUndefined();
+    await expect(keepInterruptedSync(root, kept)).rejects.toThrow("snapshotChanged");
+    await expect(rollbackZoteroSync(root, signal(), vi.fn())).rejects.toThrow("noBackup");
   });
 
   it("lists later local and remote edits and performs no rollback writes", async () => {
@@ -2145,6 +2261,56 @@ print(json.dumps(out, ensure_ascii=False))
       expect(section.textContent).toContain("paper.pdf");
       expect(section.textContent).toContain("上传 · 19 B");
       expect(section.querySelector('svg[aria-label="↑ 写到 Zotero"]')).not.toBeNull();
+    } finally {
+      await ui.close();
+    }
+  });
+
+  it("lets a blocked rollback keep both sides and re-preview without writing to either side", async () => {
+    items.push(paper("PAPER001", { title: "Original" }));
+    await note("one", { title: "Original", zotero_key: "PAPER001" });
+    await sync();
+    await localEdit("one", { title: "Local" });
+    afterWrite = () => {
+      throw new Error("interrupted");
+    };
+    await expect(sync()).rejects.toThrow("requestFailed");
+    afterWrite = undefined;
+    items[0].title = "Later edit";
+    items[0].version = ++version;
+    const before = await readSyncHistory(root);
+    const originalBytes = await readFile(notePath("one"));
+    const ui = await showWindow();
+    try {
+      mocks.confirm.mockResolvedValue(true);
+      await ui.click("回退上次同步");
+      await windowText("Local · PAPER001/title");
+      expect(document.body.textContent).not.toContain("正在读取两边的差别");
+      mocks.confirm.mockResolvedValue(false);
+      await ui.click("保留现状并重新预览");
+      expect(mocks.confirm).toHaveBeenLastCalledWith(
+        expect.stringContaining("不能再一键回退"),
+        expect.objectContaining({ kind: "warning" }),
+      );
+      expect(await readSyncHistory(root)).toEqual(before);
+      mocks.fetch.mockClear();
+      mocks.confirm.mockResolvedValue(true);
+      await ui.click("保留现状并重新预览");
+      await windowText("已连接本机 Zotero");
+      await windowText("Later edit");
+      expect(document.body.textContent).not.toContain("回退上次同步");
+      expect(document.body.textContent).not.toContain("回退已停止");
+      expect(await readSyncHistory(root)).toEqual({
+        ...before,
+        run: { ...before.run, status: "kept", keptFrom: "applying" },
+      });
+      expect(mocks.fetch.mock.calls.every(([, o]) => o.method === "GET")).toBe(true);
+      expect(await readFile(notePath("one"))).toEqual(originalBytes);
+      expect(items[0].title).toBe("Later edit");
+      await ui.click("全部用 Zotero");
+      await ui.click("同步（1 处）");
+      await taskState("done");
+      expect((await loadLibrary(root)).items[0].title).toBe("Later edit");
     } finally {
       await ui.close();
     }

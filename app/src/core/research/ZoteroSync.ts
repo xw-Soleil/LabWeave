@@ -152,6 +152,15 @@ const doi = (value: unknown) =>
 const arxiv = (value: unknown) =>
   text(value).match(/(?:arxiv[: /]*|arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5})(?:v\d+)?/i)?.[1] ?? "";
 const titleKey = (value: unknown) => text(value).replace(/\s+/gu, " ").toLowerCase();
+// Zotero stores titles on one line and omits empty text fields in API responses.
+const singleLineTitle = (value: string) => value.replace(/\r\n?|\n/g, " ");
+function matchesZoteroField(field: string, actual: unknown, expected: unknown): boolean {
+  if (actual === undefined) return expected === "" || (Array.isArray(expected) && !expected.length);
+  if (field === "title" && typeof expected === "string" && typeof actual === "string")
+    return singleLineTitle(actual) === singleLineTitle(expected);
+  if (field === "deleted" && expected === true) return actual === true || actual === 1;
+  return equal(actual, expected);
+}
 const child = (item: ZoteroData) => !!item.parentItem || item.itemType === "annotation";
 const special = (item: ZoteroData) => item.itemType === "note" || item.itemType === "attachment";
 
@@ -173,7 +182,7 @@ export function localValues(item: LibraryItem, pathKeys: Map<string, string>): S
   const array = (value: unknown): string[] =>
     (Array.isArray(value) ? value : value == null || value === "" ? [] : [value]).map(text).filter(Boolean);
   return {
-    title: text(fm.title),
+    title: singleLineTitle(text(fm.title)),
     authors: array(fm.authors),
     year: text(fm.year),
     venue: text(fm.venue),
@@ -668,7 +677,8 @@ export interface SyncRun {
   schema: 1;
   root: string;
   serverId: string;
-  status: "applying" | "complete" | "rolling-back" | "rolled-back";
+  status: "applying" | "complete" | "rolling-back" | "rolled-back" | "kept";
+  keptFrom?: "applying" | "rolling-back";
   before: SyncBaseline | null;
   next: SyncBaseline;
   actions: SyncAction[];
@@ -1007,7 +1017,7 @@ function client(serverId: string, signal: AbortSignal) {
       }
       const result = validatePage([await data(`${path}/${op.key}`)], op.resource)[0];
       if (result.version <= version) fail("snapshotChanged");
-      if (!Object.entries(fields).every(([f, value]) => equal(result[f], value))) fail("writeMismatch");
+      if (!Object.entries(fields).every(([f, value]) => matchesZoteroField(f, result[f], value))) fail("writeMismatch");
       return result;
     },
   };
@@ -1899,6 +1909,27 @@ export async function applyZoteroSync(
   });
 }
 
+/** Close only the interrupted run the user reviewed. Keep the last saved baseline for the next comparison. */
+export async function keepInterruptedSync(root: string, expected: SyncHistory): Promise<void> {
+  return exclusive(root, async () => {
+    const { run, runPath, directory, baseline } = await readSyncHistory(root);
+    if (
+      !runPath ||
+      runPath !== expected.runPath ||
+      !run ||
+      (run.status !== "applying" && run.status !== "rolling-back") ||
+      !equal(baseline, expected.baseline)
+    )
+      return fail("snapshotChanged");
+    const path = `${runPath}/journal.json`;
+    const raw = await readFile(await checkedPath(directory, path));
+    if (!equal(JSON.parse(decode(raw)), expected.run) || !equal(run, expected.run)) fail("snapshotChanged");
+    // Old journals have inline file backups. Re-serializing through writeJournal would strip those.
+    const kept: SyncRun = { ...run, keptFrom: run.status, status: "kept" };
+    await atomicWrite(directory, path, encode(JSON.stringify(kept)), raw, 0o600);
+  });
+}
+
 export class SyncRollbackError extends Error {
   constructor(readonly changes: string[]) {
     super("zoteroSync.rollbackChanged");
@@ -1913,7 +1944,7 @@ export async function rollbackZoteroSync(
     const history = await readSyncHistory(root),
       run = history.run,
       runPath = history.runPath;
-    if (!run || !runPath) return fail("noBackup");
+    if (!run || !runPath || run.status === "kept") return fail("noBackup");
     if (run.status === "rolled-back") return;
     // Journals since 11-13 keep an overwritten file's old text in before/<index> instead of inline.
     for (const [index, op] of run.actions.entries())
@@ -1938,10 +1969,23 @@ export async function rollbackZoteroSync(
       );
     const changes: string[] = [];
     const api = client(run.serverId, signal);
-    const clean = (d: Record<string, unknown>) =>
-      Object.fromEntries(
-        Object.entries(d).filter(([f]) => !["version", "dateModified", "dateAdded", "lastRead", "charset"].includes(f)),
+    const matchesCreation = (op: APIAction, value: ZoteroData) => {
+      const metadata = ["version", "dateModified", "dateAdded", "lastRead", "charset"];
+      if (op.upload) metadata.push("md5", "mtime");
+      const comparable = (d: ZoteroData) =>
+        Object.fromEntries(Object.entries(d).filter(([field]) => !metadata.includes(field)));
+      const actual = comparable(value);
+      if (op.after) return equal(actual, comparable(op.after));
+      // A pending creation has only the submitted fields. Protect new data outside that template too.
+      const expected = { key: op.key, ...op.fields };
+      return (
+        Object.entries(expected).every(([f, v]) => matchesZoteroField(f, actual[f], v)) &&
+        Object.entries(actual).every(
+          ([f, v]) =>
+            Object.hasOwn(expected, f) || matchesZoteroField(f, undefined, v) || (f === "relations" && equal(v, {})),
+        )
       );
+    };
     for (const op of operations) {
       if (op.kind === "file") {
         const value = await fileHash(root, op);
@@ -1952,16 +1996,7 @@ export async function rollbackZoteroSync(
         if (op.before === null) {
           const uploaded = op.upload && value && !value.deleted ? await api.attachment(op.key) : null;
           if (uploaded && (await fileStamp(uploaded)).hash !== op.upload!.hash) changes.push(op.key);
-          const comparable = (d: ZoteroData) =>
-            clean(op.upload ? Object.fromEntries(Object.entries(d).filter(([f]) => !["md5", "mtime"].includes(f))) : d);
-          if (
-            value &&
-            !value.deleted &&
-            (op.status === "restored" ||
-              (op.after
-                ? !equal(comparable(value), comparable(op.after))
-                : !Object.entries(op.fields).every(([f, v]) => equal(value[f], v))))
-          )
+          if (value && !value.deleted && (op.status === "restored" || !matchesCreation(op, value)))
             changes.push(op.key);
           const children = [...current.items, ...current.collections].filter((d) => {
             if (d.deleted) return false;
@@ -1978,8 +2013,8 @@ export async function rollbackZoteroSync(
         else
           for (const [f, before] of Object.entries(op.before))
             if (
-              !equal(value[f] ?? (Array.isArray(before) ? [] : ""), before) &&
-              (op.status === "restored" || !equal(value[f], op.fields[f]))
+              !matchesZoteroField(f, value[f], before) &&
+              (op.status === "restored" || !matchesZoteroField(f, value[f], op.fields[f]))
             )
               changes.push(`${op.key}/${f}`);
       }
@@ -2014,7 +2049,7 @@ export async function rollbackZoteroSync(
           value &&
           (op.before === null
             ? !value.deleted
-            : Object.entries(op.before).some(([f, v]) => !equal(value[f] ?? (Array.isArray(v) ? [] : ""), v)))
+            : Object.entries(op.before).some(([f, v]) => !matchesZoteroField(f, value[f], v)))
         ) {
           const after = await api.write(op, op.before ?? { deleted: true }, value.version, false);
           maps[op.resource].set(op.key, after);

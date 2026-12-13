@@ -3437,7 +3437,11 @@ research:
     openRecord: Open sync record
     rollbackThis: Roll back this sync
     rollbackLast: Roll back last sync
-    unfinished: The last sync or rollback did not finish. Roll it back before previewing again. An interrupted rollback can be run again.
+    recovery: The last sync or rollback did not finish.
+    unfinished: Choose “Roll back last sync” to undo completed steps. To keep both sides as they are, end this sync and review the differences again.
+    keepAndPreview: Keep changes and preview again
+    confirmKeep: Completed changes will stay in place and the remaining steps will stop. This will leave local files and Zotero untouched. The sync record and backups will remain, but you will no longer be able to roll back this sync automatically. Continue?
+    kept: Changes kept on both sides. Review the differences, especially new items and attachments, before syncing.
     completed: "Last sync completed: {{count}} changes made; {{skipped}} unticked or skipped, left for next time."
     rolledBack: Rollback completed. You can preview again.
     choiceLabel: Resolution
@@ -3523,7 +3527,7 @@ research:
       redirectRefused: The local API returned a redirect. The connection was stopped to avoid accessing another address.
       requestFailed: The Zotero API returned an error. Check Zotero and preview again.
       invalidResponse: Zotero returned incomplete or invalid data. Preview stopped.
-      snapshotChanged: Local files, Zotero data or sync records changed after the preview. The operation stopped. Roll back any unfinished sync, then preview again.
+      snapshotChanged: Local files, Zotero data or sync records changed. The operation stopped. Reopen the sync window to review.
       tooManyItems: The number of items exceeds the preview limit.
       invalidCollections: Collections have missing parents, cycles, duplicate paths, empty names or slashes in names. Check them and preview again.
       baselineMismatch: The sync record belongs to a different library or Zotero instance. Preview stopped.
@@ -3532,16 +3536,16 @@ research:
       storageFailed: Cannot safely read or save sync authorization. Check the app data directory and its permissions.
       unsupportedField: This Zotero item type does not support a field being written. Adjust its metadata and preview again.
       invalidStatus: Zotero has multiple reading statuses. Use a valid local status or keep only one reading status in Zotero first.
-      writeMismatch: Saved content differs from the intended result. Roll back this sync, then preview again.
+      writeMismatch: Saved content differs from the intended result. Review the sync window and choose how to proceed.
       attachmentAddress: The attachment address is not a regular local file. Reading stopped.
       uploadAddress: Zotero returned an address outside the specified local upload endpoint. Upload stopped.
       uploadFormat: Zotero returned an upload prefix or suffix, which is not supported.
-      operationFailed: The operation did not finish. Check file permissions and Zotero. Roll back any unfinished sync first.
+      operationFailed: The operation did not finish. Check file permissions and Zotero.
       backupInside: A backup cannot go inside the library. Choose another folder.
-      unfinished: The last sync is unfinished. Roll it back first.
+      unfinished: The last sync is unfinished. Choose whether to roll back or keep changes in the sync window.
       busy: This library is already syncing or rolling back. Wait for it to finish.
       noBackup: No sync record is available to roll back.
-      rollbackChanged: These files or Zotero fields have later edits. Rollback stopped without overwriting them. Review the listed changes first.
+      rollbackChanged: These files or Zotero records differ from the sync record. Rollback stopped without overwriting them. Review the differences first.
   files:
     title: Files
     placeholder: File panel (coming soon)
