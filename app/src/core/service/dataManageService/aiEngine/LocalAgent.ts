@@ -1,5 +1,5 @@
 import type { Settings } from "@/core/service/Settings";
-import type { ExternalAiMcpLaunch } from "@/sub/SettingsWindow/externalAiCommands";
+import { externalAiMcpArguments, type ExternalAiMcpLaunch } from "@/sub/SettingsWindow/externalAiCommands";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import {
   client,
@@ -279,15 +279,9 @@ export function createLocalAgentStream(
 }
 
 export function buildLocalAgentMcpServers(launch: ExternalAiMcpLaunch): McpServer[] {
-  if (!launch.script) return [];
-  return [
-    {
-      name: RESEARCH_WORKBENCH_MCP_NAME,
-      command: launch.node ?? "node",
-      args: [launch.script, "mcp", ...(launch.appHome ? ["--app-home", launch.appHome] : [])],
-      env: [],
-    },
-  ];
+  const args = externalAiMcpArguments(launch);
+  if (!args) return [];
+  return [{ name: RESEARCH_WORKBENCH_MCP_NAME, command: launch.node ?? "node", args, env: [] }];
 }
 
 export type LocalAgentConnectionOptions = {

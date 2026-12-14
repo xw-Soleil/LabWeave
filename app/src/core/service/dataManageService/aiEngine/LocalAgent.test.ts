@@ -644,7 +644,12 @@ describe("LocalAgentConnection with SDK agent() and paired TransformStreams", ()
   it("稳定 v1 初始化不声明 fs/terminal，authMethods 本身不代表未登录，多次 prompt 复用连接", async () => {
     const f = fixture();
     const connection = await f.start();
-    const mcpServers = buildLocalAgentMcpServers({ node: null, script: "/cli.js", appHome: "/home" });
+    const mcpServers = buildLocalAgentMcpServers({
+      node: null,
+      script: "/cli.js",
+      appHome: "/home",
+      ownershipHelper: null,
+    });
     expect(await connection.openSession({ ...session, mcpServers })).toEqual({ sessionId: "s1", loaded: false });
     expect(f.sent[0]).toMatchObject({ method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } });
     expect((f.sent[0] as { params: { clientCapabilities: unknown } }).params.clientCapabilities).toEqual({});
@@ -1288,15 +1293,22 @@ describe("mapSessionUpdate", () => {
 describe("research-workbench MCP launch", () => {
   it.each([
     [
-      { node: "/node", script: "/cli.js", appHome: "/home" },
-      [{ name: "research-workbench", command: "/node", args: ["/cli.js", "mcp", "--app-home", "/home"], env: [] }],
+      { node: "/node", script: "/cli.js", appHome: "/home", ownershipHelper: "/app/helper" },
+      [
+        {
+          name: "research-workbench",
+          command: "/node",
+          args: ["/cli.js", "mcp", "--app-home", "/home", "--ownership-helper", "/app/helper"],
+          env: [],
+        },
+      ],
     ],
     [
-      { node: null, script: "/cli.js", appHome: "" },
+      { node: null, script: "/cli.js", appHome: "", ownershipHelper: null },
       [{ name: "research-workbench", command: "node", args: ["/cli.js", "mcp"], env: [] }],
     ],
-    [{ node: null, script: null, appHome: null }, []],
-    [{ node: "/node", script: "", appHome: "/home" }, []],
+    [{ node: null, script: null, appHome: null, ownershipHelper: null }, []],
+    [{ node: "/node", script: "", appHome: "/home", ownershipHelper: "/app/helper" }, []],
   ])("启动参数 %j", (launch, expected) => {
     expect(buildLocalAgentMcpServers(launch)).toEqual(expected);
   });

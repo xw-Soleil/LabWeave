@@ -19,8 +19,10 @@ Commands:
   tool list
   tool describe <tool>
   tool invoke <tool> --project <path> --input <JSON> [--allow-upgrade]
-  mcp [--app-home <dir>]    Serve the tools to an external AI over MCP (stdio).
+  mcp [--app-home <dir>] [--ownership-helper <file>]
+                            Serve the tools to an external AI over MCP (stdio).
                             --app-home: the HOME the desktop app runs with (the dev build uses its own)
+                            --ownership-helper: the helper next to the installed app's executable
 
 Options:
   --help     Show help
@@ -82,13 +84,23 @@ export async function runProjectGraphCli(
     return 0;
   }
   if (args[0] === "mcp") {
-    const appHome = args.length === 3 && args[1] === "--app-home" && args[2] ? args[2] : undefined;
-    if (args.length !== 1 && !appHome) {
-      writeError({ code: "INVALID_COMMAND", message: "Invalid Project Graph CLI command." });
-      return 2;
+    // 选项都是「名字 值」成对出现，顺序随意，各自最多一次
+    const mcpOptions = new Map<string, string>();
+    for (let index = 1; index < args.length; index += 2) {
+      const name = args[index];
+      const value = args[index + 1];
+      if ((name !== "--app-home" && name !== "--ownership-helper") || !value || mcpOptions.has(name)) {
+        writeError({ code: "INVALID_COMMAND", message: "Invalid Project Graph CLI command." });
+        return 2;
+      }
+      mcpOptions.set(name, value);
     }
     // 程序的设置、归属记录、引用表都在 HOME 下面；开发版改过 HOME，要和它用同一个
+    const appHome = mcpOptions.get("--app-home");
     if (appHome) process.env.HOME = appHome;
+    // 随安装包发布时，归属助手在程序旁边而不在命令行旁边，由程序给出的接入命令指明
+    const ownershipHelper = mcpOptions.get("--ownership-helper");
+    if (ownershipHelper) process.env.PROJECT_GRAPH_OWNERSHIP_HELPER_PATH = ownershipHelper;
     const { runExternalAiMcpServer } = await import("./ProjectGraphMcpServer");
     await runExternalAiMcpServer({
       version: options.version,

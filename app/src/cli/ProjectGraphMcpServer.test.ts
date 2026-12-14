@@ -108,7 +108,7 @@ describe("external AI MCP server", () => {
 
     const { tools } = await client.listTools();
     expect(tools[0].name).toBe("list_workspaces");
-    expect(tools).toHaveLength(45);
+    expect(tools).toHaveLength(46);
     // 做汇报的五个工具都只读；说明里有一句让 AI 写小结前先取「怎么做汇报」
     expect(client.getInstructions()).toContain("先调用 read_report_guide");
     for (const name of [

@@ -170,7 +170,8 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     // }
     if (this.sizeAdjust === "auto") {
       this.adjustSizeByText();
-    } else if (this.sizeAdjust === "manual") {
+    } else if (this.sizeAdjust === "manual" && this.project.textRenderer) {
+      // 命令行直接读没打开的白板时，还没有量文字的部件：保留存下来的尺寸，不重新量
       this.resizeHandle(Vector.getZero());
     }
   }

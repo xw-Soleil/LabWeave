@@ -7,7 +7,15 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function encodeModelImageDataUrl(blob: Blob, maxSize: number): Promise<string> {
+/**
+ * 把图片缩到最长边不超过 maxSize，转成 data URL。
+ * format 选 jpeg 时体积小得多（一次给 AI 看几张图时用），透明的地方铺成白底。
+ */
+export async function encodeModelImageDataUrl(
+  blob: Blob,
+  maxSize: number,
+  format: "png" | "jpeg" = "png",
+): Promise<string> {
   const url = URL.createObjectURL(blob);
   try {
     const image = await loadImage(url);
@@ -27,8 +35,12 @@ export async function encodeModelImageDataUrl(blob: Blob, maxSize: number): Prom
     canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("无法获取 canvas 2d 上下文");
+    if (format === "jpeg") {
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+    }
     context.drawImage(image, 0, 0, width, height);
-    return canvas.toDataURL("image/png");
+    return format === "jpeg" ? canvas.toDataURL("image/jpeg", 0.85) : canvas.toDataURL("image/png");
   } finally {
     URL.revokeObjectURL(url);
   }

@@ -6,7 +6,23 @@ describe("buildExternalAiMcpCommands", () => {
     node: "/opt/homebrew/bin/node",
     script: "/Users/me/LabWeave/packages/project-graph-cli/src/cli.mjs",
     appHome: "/Users/me/过程文件/app-home",
+    ownershipHelper: null,
   };
+
+  it("names the helper beside the installed app, which the bundled command line cannot find by itself", () => {
+    const installed = {
+      node: "/Applications/LabWeave.app/Contents/Resources/agents/node",
+      script: "/Applications/LabWeave.app/Contents/Resources/agents/cli/project-graph.mjs",
+      appHome: "/Users/me",
+      ownershipHelper: "/Applications/LabWeave.app/Contents/MacOS/project-graph-ownership-helper",
+    };
+    const args = [installed.script, "mcp", "--app-home", "/Users/me", "--ownership-helper", installed.ownershipHelper];
+    const commands = buildExternalAiMcpCommands(installed)!;
+    expect(commands.claudeCode).toBe(
+      `claude mcp add --scope user research-workbench -- ${[installed.node, ...args].join(" ")}`,
+    );
+    expect(JSON.parse(commands.json).mcpServers["research-workbench"]).toEqual({ command: installed.node, args });
+  });
 
   it("builds commands that paste into a shell as-is, with the app's HOME", () => {
     const commands = buildExternalAiMcpCommands(launch)!;

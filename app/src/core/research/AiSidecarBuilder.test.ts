@@ -180,7 +180,7 @@ describe("buildAiSidecar", () => {
       type: "TextNode",
       title: "用注意力替代循环",
       text: "用注意力替代循环",
-      notes: "第一段 加粗\n要点一\n见 链接",
+      notes: "第一段 加粗\n要点一\n见 链接（https://example.com）",
       rect: { x: 20, y: 40, w: 200, h: 60 },
       sectionId: "section-1",
       color: "#ff0000",
@@ -255,7 +255,9 @@ describe("buildAiSidecar", () => {
   it("writes a markdown outline by section with an edge list", () => {
     const { markdown } = build();
     expect(markdown.startsWith("# Transformer 综述\n\n## 研究问题\n\n注意力机制为什么有效？\n")).toBe(true);
-    expect(markdown).toContain("## 研究方法\n\n- [文本] 用注意力替代循环 — 备注：第一段 加粗 要点一 见 链接\n");
+    expect(markdown).toContain(
+      "## 研究方法\n\n- [文本] 用注意力替代循环 — 备注：第一段 加粗 要点一 见 链接（https://example.com）\n",
+    );
     expect(markdown).toContain(
       "- [PDF] Attention Is All You Need — papers/attention.pdf，15 页；摘要：The dominant sequence transduction models are based on complex recurrent networks.；备注：重点看第 3 节",
     );

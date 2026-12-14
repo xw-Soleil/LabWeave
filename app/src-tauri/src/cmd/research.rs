@@ -212,23 +212,68 @@ pub fn read_clipboard_file_paths() -> Result<Vec<String>, String> {
     }
 }
 
-/// 外部 AI（Claude Code、Codex 等）接入 MCP 时要运行的命令：node、命令行入口、程序用的 HOME。
+/// 外部 AI（Claude Code、Codex 等）接入 MCP 时要运行的命令：node、命令行入口、程序用的 HOME、归属助手。
 /// 设置页据此拼出能直接复制的配置命令。
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalAiMcpLaunch {
     node: Option<String>,
-    /// 安装包还没带命令行，这时为空，界面上说明以后再接
+    /// 安装包里没带上命令行时为空，界面上会说明
     script: Option<String>,
     app_home: Option<String>,
+    /// 安装包里归属助手在程序旁边，命令行自己找不到，要在命令里指明。开发版的命令行自己会找，为空
+    ownership_helper: Option<String>,
 }
 
 #[tauri::command]
-pub fn external_ai_mcp_launch() -> ExternalAiMcpLaunch {
+pub fn external_ai_mcp_launch<R: Runtime>(app: AppHandle<R>) -> ExternalAiMcpLaunch {
+    use tauri::Manager;
+    let app_home = std::env::var("HOME").ok().filter(|home| !home.is_empty());
+    // 开发版直接跑仓库里的源码，改了马上生效
+    if let Some(script) = development_cli_script() {
+        return ExternalAiMcpLaunch {
+            node: find_on_path("node"),
+            script: Some(script),
+            app_home,
+            ownership_helper: None,
+        };
+    }
+    let agents = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|resources| resources.join("agents"));
+    bundled_cli_launch(
+        agents.as_deref(),
+        std::env::current_exe().ok().as_deref(),
+        app_home,
+    )
+}
+
+/// 安装包里随包带的命令行（`agents/cli/`）、Node（`agents/node`）和程序旁边的归属助手。
+/// 没带 Node 的包退回电脑上装的 Node；命令行不在就整个不可用。
+fn bundled_cli_launch(
+    agents: Option<&Path>,
+    executable: Option<&Path>,
+    app_home: Option<String>,
+) -> ExternalAiMcpLaunch {
+    let existing = |path: PathBuf| {
+        let path = crate::local_agent::plain_path(&path);
+        path.is_file().then(|| path.to_string_lossy().into_owned())
+    };
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    let script = agents.and_then(|agents| existing(agents.join("cli").join("project-graph.mjs")));
+    let node = agents
+        .and_then(|agents| existing(agents.join(format!("node{suffix}"))))
+        .or_else(|| find_on_path("node"));
+    let ownership_helper = executable.and_then(Path::parent).and_then(|folder| {
+        existing(folder.join(format!("project-graph-ownership-helper{suffix}")))
+    });
     ExternalAiMcpLaunch {
-        node: find_on_path("node"),
-        script: development_cli_script(),
-        app_home: std::env::var("HOME").ok().filter(|home| !home.is_empty()),
+        node,
+        script,
+        app_home,
+        ownership_helper,
     }
 }
 
@@ -263,8 +308,8 @@ fn find_on_path(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        development_cli_script, display_root, external_ai_mcp_launch, research_directory_aliases,
-        resolve_research_root, strip_windows_verbatim_prefix,
+        bundled_cli_launch, development_cli_script, display_root, research_directory_aliases,
+        resolve_research_root, strip_windows_verbatim_prefix, ExternalAiMcpLaunch,
     };
     use std::path::Path;
 
@@ -395,6 +440,50 @@ mod tests {
     fn development_build_points_external_ai_at_the_repository_cli() {
         let script = development_cli_script().expect("the dev build knows the repository");
         assert!(script.ends_with("cli.mjs") && Path::new(&script).is_file());
-        assert_eq!(external_ai_mcp_launch().script, Some(script));
+    }
+
+    #[test]
+    fn installed_build_offers_the_bundled_cli_with_its_own_node_and_the_helper_beside_the_app() {
+        let suffix = if cfg!(windows) { ".exe" } else { "" };
+        let base = std::env::temp_dir().join(format!("bundled-cli-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let base = base.canonicalize().unwrap();
+        let agents = base.join("resources").join("agents");
+        let program = base.join("bin").join(format!("labweave{suffix}"));
+        std::fs::create_dir_all(agents.join("cli")).unwrap();
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        let text = |path: &Path| {
+            crate::local_agent::plain_path(path)
+                .to_string_lossy()
+                .into_owned()
+        };
+        let home = Some("/home/me".to_owned());
+
+        // 包里什么都没带：没有命令行入口，界面据此显示「不可用」
+        let empty = bundled_cli_launch(Some(&agents), Some(&program), home.clone());
+        assert_eq!(empty.script, None);
+        assert_eq!(empty.ownership_helper, None);
+        assert_eq!(empty.app_home, home);
+        assert_eq!(bundled_cli_launch(None, None, None).script, None);
+
+        let script = agents.join("cli").join("project-graph.mjs");
+        let node = agents.join(format!("node{suffix}"));
+        let helper = program
+            .parent()
+            .unwrap()
+            .join(format!("project-graph-ownership-helper{suffix}"));
+        for file in [&script, &node, &helper] {
+            std::fs::write(file, "").unwrap();
+        }
+        assert_eq!(
+            bundled_cli_launch(Some(&agents), Some(&program), home.clone()),
+            ExternalAiMcpLaunch {
+                node: Some(text(&node)),
+                script: Some(text(&script)),
+                app_home: home,
+                ownership_helper: Some(text(&helper)),
+            }
+        );
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

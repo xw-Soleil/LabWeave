@@ -185,7 +185,7 @@ async function setup(configure?: (app: AgentApp) => void, draft = false) {
     }
   >();
   let nextHandle = 1;
-  const launch = { node: "/node", script: "/cli.js", appHome: "/app-home" };
+  const launch = { node: "/node", script: "/cli.js", appHome: "/app-home", ownershipHelper: null };
   const catalog = [info];
   let beforeStart: ((event: (event: LocalAgentEvent) => void) => Promise<void>) | undefined;
   vi.mocked(invoke).mockImplementation(async (command, args) => {

@@ -166,7 +166,10 @@ export function plateToPlainText(value: unknown): string {
       .map((child) => {
         if (!isRecord(child)) return "";
         if (typeof child.text === "string") return child.text;
-        return Array.isArray(child.children) ? inlineText(child.children) : "";
+        const inner = Array.isArray(child.children) ? inlineText(child.children) : "";
+        // 链接把网址留在文字后面，不然读的人只看得到链接上的那几个字
+        const url = typeof child.url === "string" ? child.url.trim() : "";
+        return url && url !== inner.trim() ? `${inner}（${url}）` : inner;
       })
       .join("");
   const walkBlock = (node: unknown) => {

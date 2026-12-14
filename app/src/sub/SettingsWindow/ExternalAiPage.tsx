@@ -15,7 +15,7 @@ export default function ExternalAiPage() {
   useEffect(() => {
     invoke<ExternalAiMcpLaunch>("external_ai_mcp_launch")
       .then(setLaunch)
-      .catch(() => setLaunch({ node: null, script: null, appHome: null }));
+      .catch(() => setLaunch({ node: null, script: null, appHome: null, ownershipHelper: null }));
   }, []);
 
   if (!launch) return null;

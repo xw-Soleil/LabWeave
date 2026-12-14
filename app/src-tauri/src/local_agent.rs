@@ -626,7 +626,7 @@ fn read_bundle(root: &Path) -> Option<AgentBundle> {
 }
 
 /// Windows 上规范化过的路径带 \\?\ 前缀，Node 按这种路径找模块会出错，去掉它
-fn plain_path(path: &Path) -> PathBuf {
+pub(crate) fn plain_path(path: &Path) -> PathBuf {
     #[cfg(windows)]
     if let Some(rest) = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         if !rest.starts_with(r"UNC\") {

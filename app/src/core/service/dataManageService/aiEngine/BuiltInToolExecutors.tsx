@@ -9,8 +9,13 @@ import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import type { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
+import type { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlockNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
+import type { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
+import type { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
+import { plateToPlainText } from "@/core/research/AiSidecarBuilder";
 import { Color, Vector } from "@graphif/data-structures";
 import { serialize } from "@graphif/serializer";
 import { Rectangle } from "@graphif/shapes";
@@ -34,10 +39,18 @@ export function loadBuiltInToolExecutor(name: string): BuiltInToolExecutor {
 }
 
 for (const name of ["read_pdf_text", "search_pdf"] as const) {
-  addExecutor(name, () => async (_project, input, _references, context) => {
+  addExecutor(name, () => async (project, input, _references, context) => {
     try {
-      const { readPdfText, searchPdf } = await import("@/core/research/PdfTools");
-      return await (name === "read_pdf_text" ? readPdfText : searchPdf)(input, { signal: context.abortSignal });
+      const [{ readPdfText, searchPdf }, { resolveSourcePath }] = await Promise.all([
+        import("@/core/research/PdfTools"),
+        import("@/core/research/FileCardFactory"),
+      ]);
+      // 相对路径按 .prg 所在文件夹解析，和 dump_workspace、卡片信息里的 path 同一个基准
+      const located = {
+        ...input,
+        path: isAbsoluteFsPath(input.path) ? input.path : resolveSourcePath(project, input.path),
+      };
+      return await (name === "read_pdf_text" ? readPdfText : searchPdf)(located, { signal: context.abortSignal });
     } catch (error) {
       if (context.abortSignal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
       const code = error instanceof Error && error.message.startsWith("pdf.") ? error.message : "pdf.readFailed";
@@ -68,6 +81,40 @@ function toModelFacingSourcePath(project: Pick<Project, "uri">, sourcePath: stri
   return posix.slice(posix.lastIndexOf("/") + 1);
 }
 
+/** 链接卡片的地址：网址原样给；指向本机文件的，和文件卡片的路径一样处理 */
+function toModelFacingUrl(project: Pick<Project, "uri">, url: string): string {
+  if (!/^file:/i.test(url)) return isAbsoluteFsPath(url) ? toModelFacingSourcePath(project, url) : url;
+  let path = url.replace(/^file:(\/\/[^/]*)?/i, "");
+  if (URL.canParse(url)) path = decodeURIComponent(new URL(url).pathname);
+  if (/^\/[a-zA-Z]:\//.test(path)) path = path.slice(1);
+  return toModelFacingSourcePath(project, path);
+}
+
+/**
+ * 链接、音视频、矢量图、引用块这几种卡片按类名认，不用 instanceof：它们的模块连着菜单、播放器这些界面代码，
+ * 真引进来会把界面一起带进命令行（命令行没有界面，打包会失败）。类名和序列化用的名字是同一个。
+ */
+function isCardOfType<T extends StageObject>(object: StageObject, type: string): object is T {
+  return object.constructor.name === type;
+}
+
+/** 卡片里能给模型看的那张图：图片本身，或文件卡片的缩略图、灵感卡片的配图、矢量图、引用块的预览 */
+function imageAttachmentOf(object: StageObject): { attachmentId: string; rotation: ImageNode["rotation"] } | undefined {
+  if (object instanceof ImageNode) return { attachmentId: object.attachmentId, rotation: object.rotation };
+  if (
+    object instanceof FileCardNode ||
+    object instanceof InspirationCardNode ||
+    isCardOfType<SvgNode>(object, "SvgNode") ||
+    isCardOfType<ReferenceBlockNode>(object, "ReferenceBlockNode")
+  ) {
+    return object.attachmentId ? { attachmentId: object.attachmentId, rotation: 0 } : undefined;
+  }
+  return undefined;
+}
+
+// 卡片信息里备注只放开头；要全文用 dump_workspace
+const NOTES_HEAD_LENGTH = 1000;
+
 function toAgentObjectInfo(object: StageObject, references: AIObjectReferenceRegistry, project: Pick<Project, "uri">) {
   const rect = object.collisionBox.getRectangle();
   const info: Record<string, unknown> = {
@@ -89,6 +136,8 @@ function toAgentObjectInfo(object: StageObject, references: AIObjectReferenceReg
     info.path = toModelFacingSourcePath(project, object.sourcePath);
     info.pageCount = object.pageCount;
     info.excerpt = object.excerpt.slice(0, FILE_CARD_EXCERPT_HEAD_LENGTH);
+    if (object.caption) info.caption = object.caption;
+    if (object.pdfPage > 0) info.pdfPage = object.pdfPage;
   }
   if (object instanceof InspirationCardNode) {
     info.text = object.text;
@@ -96,6 +145,25 @@ function toAgentObjectInfo(object: StageObject, references: AIObjectReferenceReg
     if (object.source) info.source = object.source;
     if (object.tags.length) info.tags = object.tags;
     if (object.notes) info.notes = object.notes;
+  }
+  if (isCardOfType<UrlNode>(object, "UrlNode")) {
+    info.title = object.title;
+    info.url = toModelFacingUrl(project, object.url);
+  }
+  if (isCardOfType<MediaNode>(object, "MediaNode")) {
+    info.title = object.title;
+    info.mediaKind = object.mediaKind;
+  }
+  if (isCardOfType<ReferenceBlockNode>(object, "ReferenceBlockNode")) {
+    info.fileName = object.fileName;
+    info.sectionName = object.sectionName;
+  }
+  // 能用 view_images 看到图的卡片
+  if (imageAttachmentOf(object)) info.hasImage = true;
+  // 用户写的备注；备注里的链接带着网址
+  if (object instanceof Entity) {
+    const notes = [info.notes, plateToPlainText(object.details)].filter(Boolean).join("\n\n");
+    if (notes) info.notes = notes.length > NOTES_HEAD_LENGTH ? `${notes.slice(0, NOTES_HEAD_LENGTH)}…` : notes;
   }
   if (object instanceof Section) {
     info.childRefs = object.children.map((child) => references.getOrCreateRef(child));
@@ -910,6 +978,59 @@ addExecutor("recognize_image", () => async (project, { ref, prompt }, references
   } catch (e) {
     return { success: false, error: e instanceof Error ? e.message : "图片识别失败" };
   }
+});
+
+// 模型看图时再大也没有用的边长；用户把「粘贴图片最大边长」设得更小时照用户的
+const VIEWED_IMAGE_MAX_SIZE = 1568;
+
+addExecutor("view_images", () => async (project, { refs }, references) => {
+  const [{ encodeModelImageDataUrl }, { Settings }] = await Promise.all([
+    import("@/core/service/dataManageService/aiEngine/ModelImageEncoder"),
+    import("@/core/service/Settings"),
+  ]);
+  const modelImages: { id: string; mediaType: string; data: string }[] = [];
+  const shown: Record<string, unknown>[] = [];
+  const noImage: { ref: string; reason: string }[] = [];
+  for (const ref of [...new Set(refs as string[])]) {
+    const given = references.resolve(ref, "node");
+    // 给的是分组时，看里面的第一张图（和 recognize_image 一样）
+    const object =
+      given instanceof Section
+        ? ((findFirstImageInChildren(
+            given.children,
+            (node) => node instanceof ImageNode,
+            (node) => (node instanceof Section ? node.children : undefined),
+          ) as StageObject | undefined) ?? given)
+        : given;
+    const source = imageAttachmentOf(object);
+    const blob = source && project.attachments.get(source.attachmentId);
+    if (!blob) {
+      noImage.push({ ref, reason: source ? "图片数据未找到（附件可能已丢失）" : "这张卡片里没有图片" });
+      continue;
+    }
+    try {
+      const upright = await rotatedImageBlob(blob, source.rotation);
+      const dataUrl = await encodeModelImageDataUrl(
+        upright,
+        Math.min(Settings.maxPastedImageSize, VIEWED_IMAGE_MAX_SIZE),
+        "jpeg",
+      );
+      modelImages.push({
+        id: ref,
+        mediaType: dataUrl.slice("data:".length, dataUrl.indexOf(";")),
+        data: dataUrl.slice(dataUrl.indexOf(",") + 1),
+      });
+      shown.push({ image: ref, ...toAgentObjectInfo(object, references, project) });
+    } catch (error) {
+      noImage.push({ ref, reason: error instanceof Error ? error.message : "图片读取失败" });
+    }
+  }
+  return {
+    success: modelImages.length > 0,
+    shown,
+    ...(noImage.length ? { noImage } : {}),
+    modelImages,
+  };
 });
 
 addExecutor("dump_workspace", () => async (project) => {

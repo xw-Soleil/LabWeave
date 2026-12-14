@@ -12,6 +12,11 @@ let availableSettings: Record<string, unknown> | undefined;
 
 export const settingsSchema = z.object({});
 
+// 界面代码在退出前会催设置存盘。命令行只读设置，从不改写它，这两个什么都不用做；
+// 留着是因为打包时要和真的设置模块导出同样的名字，少一个就打不出来
+export async function flushSettings(): Promise<void> {}
+export async function flushSettingsLoadErrors(): Promise<void> {}
+
 function loadSettings(): Record<string, unknown> {
   if (availableSettings) return availableSettings;
   let savedSettings: Record<string, unknown> = {};

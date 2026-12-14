@@ -4493,9 +4493,9 @@ research:
       othersHint: Add this to their MCP configuration file
       copy: Copy
       copied: Copied
-      unavailable: The installed build cannot connect external AI yet; this comes with packaging. For now, use the development build started from the repository.
+      unavailable: This installation is missing the component that connects external AI apps. Reinstall LabWeave.
       noNode: Node.js was not found. External AI apps need it to run this interface. Install Node.js, then come back and copy the command.
-      appHomeNote: "--app-home ({{home}}) in the command is where this app keeps its settings; the external AI needs it to find open boards. Do not remove it."
+      appHomeNote: "--app-home ({{home}}) in the command is where this app keeps its settings; the external AI needs it to find open boards. Do not remove it. The command points at where LabWeave is now; run it again after moving LabWeave to another folder."
     localAgents:
       intro: Use AI apps you have installed and signed in to on this computer. Claude Code usage counts toward your subscription under Anthropic's terms.
       adapterNote: Codex and Claude Code connect through an adapter, which already comes with LabWeave. Install the app itself on this computer and sign in; it shows as "Found" when you come back to this page.

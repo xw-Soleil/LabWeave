@@ -4708,9 +4708,9 @@ research:
       othersHint: 把这段加进它们的 MCP 配置文件
       copy: 复制
       copied: 已复制
-      unavailable: 安装包版本还不能连接外部 AI，以后打包时补上。现在请用从仓库启动的开发版。
+      unavailable: 这份安装没有带上连接外部 AI 用的组件，请重新安装 LabWeave。
       noNode: 没找到 Node.js。外部 AI 要靠它运行这个接口，请先安装 Node.js，再回到这里复制命令。
-      appHomeNote: 命令里的 --app-home（{{home}}）是这个程序存设置的位置，外部 AI 要靠它找到正开着的白板，不要删掉。
+      appHomeNote: 命令里的 --app-home（{{home}}）是这个程序存设置的位置，外部 AI 要靠它找到正开着的白板，不要删掉。命令里写的是 LabWeave 现在所在的位置，把它挪到别的文件夹后要重新运行一次。
     localAgents:
       intro: 用你自己在这台电脑上装好、登录好的 AI 程序。Claude Code 的用量按 Anthropic 的规则算在你的订阅里。
       adapterNote: Codex 和 Claude Code 要经过「转接器」才能接进来，转接器已随 LabWeave 自带，不用另外安装。在这台电脑上装好本体并登录后，回到这里就会显示「已找到」。

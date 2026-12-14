@@ -550,7 +550,7 @@ describe("Project Graph CLI process contract", { timeout: 300_000 }, () => {
     const tools = JSON.parse(result.stdout) as Array<Record<string, unknown>>;
 
     expect(result).toMatchObject({ status: 0, stderr: "" });
-    expect(tools).toHaveLength(44);
+    expect(tools).toHaveLength(45);
     expect(tools.map(({ name }) => name)).toEqual(
       expect.arrayContaining([
         "read_pdf_text",
@@ -605,6 +605,15 @@ describe("Project Graph CLI process contract", { timeout: 300_000 }, () => {
       code: "INVALID_COMMAND",
       message: "Invalid Project Graph CLI command.",
     });
+    // mcp 的选项成对出现、各最多一次；认不出来的不启动服务
+    for (const args of [
+      ["mcp", "--app-home"],
+      ["mcp", "--ownership-helper", ""],
+      ["mcp", "--project", "/tmp/example.prg"],
+      ["mcp", "--app-home", "/a", "--app-home", "/b"],
+    ]) {
+      expectCliError(args, { code: "INVALID_COMMAND", message: "Invalid Project Graph CLI command." });
+    }
   });
 
   it("resolves the tool before parsing input or touching the Project Path", () => {
@@ -1295,6 +1304,100 @@ process.stdout.write(JSON.stringify({ status: "error", code: "PROJECT_LOAD_FAILE
     } finally {
       await new Promise<void>((resolve, reject) => modelServer.close((error) => (error ? reject(error) : resolve())));
     }
+  });
+
+  it("hands the pictures on a closed board to the caller, and lists link addresses and notes with their links", async () => {
+    const attachmentId = "66666666-6666-4666-8666-666666666666";
+    const box = (x: number) => ({
+      _: "CollisionBox",
+      shapes: [{ _: "Rectangle", location: { _: "Vector", x, y: 20 }, size: { _: "Vector", x: 100, y: 50 } }],
+    });
+    const projectPath = await createProjectFixture(
+      "2.7.0",
+      [
+        {
+          _: "ImageNode",
+          uuid: "55555555-5555-4555-8555-555555555555",
+          attachmentId,
+          scale: 1,
+          isBackground: false,
+          collisionBox: box(10),
+        },
+        {
+          _: "UrlNode",
+          uuid: "77777777-7777-4777-8777-777777777777",
+          title: "Attention Is All You Need",
+          url: "https://arxiv.org/abs/1706.03762",
+          collisionBox: box(210),
+        },
+        {
+          _: "TextNode",
+          uuid: "88888888-8888-4888-8888-888888888888",
+          text: "Method",
+          // 手动调过宽度的文字卡片：没开程序时读它不该出错，尺寸照存下来的
+          sizeAdjust: "manual",
+          details: [
+            {
+              type: "p",
+              children: [
+                { text: "see " },
+                { type: "a", url: "https://example.com/paper", children: [{ text: "the paper" }] },
+              ],
+            },
+          ],
+          collisionBox: box(410),
+        },
+      ],
+      {
+        id: attachmentId,
+        extension: "svg",
+        data: new TextEncoder().encode(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="2000"><rect width="4000" height="2000" fill="#336699"/></svg>',
+        ),
+      },
+    );
+
+    const listed = runCli("tool", "invoke", "get_all_nodes", "--project", projectPath, "--input", "{}");
+    expect(listed).toMatchObject({ status: 0, stderr: "" });
+    const nodes = (JSON.parse(listed.stdout) as { objects: Array<Record<string, unknown>> }).objects;
+    const byType = (type: string) => nodes.find((node) => node.type === type)!;
+    expect(byType("ImageNode")).toMatchObject({ hasImage: true });
+    expect(byType("UrlNode")).toMatchObject({
+      title: "Attention Is All You Need",
+      url: "https://arxiv.org/abs/1706.03762",
+    });
+    expect(byType("UrlNode")).not.toHaveProperty("hasImage");
+    expect(byType("TextNode")).toMatchObject({
+      text: "Method",
+      notes: "see the paper（https://example.com/paper）",
+      size: { width: 100, height: 50 },
+    });
+
+    const refs = [byType("ImageNode").ref, byType("UrlNode").ref];
+    const result = runCli(
+      "tool",
+      "invoke",
+      "view_images",
+      "--project",
+      projectPath,
+      "--input",
+      JSON.stringify({ refs }),
+    );
+    expect(result).toMatchObject({ status: 0, stderr: "" });
+    const value = JSON.parse(result.stdout) as {
+      success: boolean;
+      shown: Array<Record<string, unknown>>;
+      noImage: unknown[];
+      modelImages: Array<{ id: string; mediaType: string; data: string }>;
+    };
+    expect(value.success).toBe(true);
+    expect(value.shown).toEqual([expect.objectContaining({ image: refs[0], ref: refs[0], type: "ImageNode" })]);
+    expect(value.noImage).toEqual([{ ref: refs[1], reason: "这张卡片里没有图片" }]);
+    expect(value.modelImages).toHaveLength(1);
+    expect(value.modelImages[0]).toMatchObject({ id: refs[0], mediaType: "image/jpeg" });
+    // 缩到模型看得清的大小，压成 JPEG：四张图一起发也不大
+    const metadata = await sharp(Buffer.from(value.modelImages[0].data, "base64")).metadata();
+    expect(metadata).toMatchObject({ format: "jpeg", width: 1568, height: 784 });
   });
 
   it("rejects newer and implicit legacy formats without rewriting the Project", async () => {

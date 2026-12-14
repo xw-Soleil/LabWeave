@@ -560,7 +560,7 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "dump_workspace",
     description:
-      "返回当前工作区的结构化内容：卡片（含文件卡片的路径和文字摘要）、分组、连线、超边和标签，格式与保存时写出的 .ai.json 相同。文件卡片的 file.path 相对工作区 .prg 所在文件夹。每张卡片的文字只给开头，总长度也有上限，超出时 truncated 为 true。只读。",
+      "返回当前工作区的结构化内容：卡片（含文件卡片的路径和文字摘要）、分组、连线、超边和标签，格式与保存时写出的 .ai.json 相同。文件卡片的 file.path 相对工作区 .prg 所在文件夹。链接卡片带 url，备注（notes）里的链接带着网址。图片卡片只有备注，要看图片本身用 view_images。每张卡片的文字只给开头，总长度也有上限，超出时 truncated 为 true。只读。",
     inputSchema: z.object({}),
     capabilities: ["project"],
     projectReferences: { reads: false, allocates: false },
@@ -649,7 +649,7 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "read_pdf_text",
     description:
-      "读取 PDF 指定页的原文，用于阅读当前论文、核对引文或理解当前页。path 必须是绝对路径；pages 为 3 或 3-5，一次最多 10 页、20000 字符，截断时返回 stoppedAt（页码及该页已返回的字符数）。每页带 link：回答里引用这一页时写成 Markdown 链接，例如 [第 5 页](link)；想让用户点开后高亮原句，在 link 末尾加 &quote= 和原句里连续的十来个字（空格写成 %20）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板以使用阅读器；不做 OCR。",
+      "读取 PDF 指定页的原文，用于阅读当前论文、核对引文或理解当前页。path 是绝对路径，或文件卡片的 path（dump_workspace 的 file.path，相对工作区 .prg 所在文件夹）；pages 为 3 或 3-5，一次最多 10 页、20000 字符，截断时返回 stoppedAt（页码及该页已返回的字符数）。每页带 link：回答里引用这一页时写成 Markdown 链接，例如 [第 5 页](link)；想让用户点开后高亮原句，在 link 末尾加 &quote= 和原句里连续的十来个字（空格写成 %20）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板以使用阅读器；不做 OCR。",
     inputSchema: z.object({
       path: z.string().min(1),
       pages: z.string().min(1).describe("从 1 开始的页码或连续页段，例如 3、3-5；最多 10 页"),
@@ -663,13 +663,27 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "search_pdf",
     description:
-      "在 PDF 全文中定位术语或引文，返回命中页码、前后短文和能点回那一页的 link（引用时写法同 read_pdf_text），最多 50 条；需要更多上下文时再用 read_pdf_text 读相应页。path 为绝对路径，query 是不区分大小写的普通文本（非正则）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板；扫描件不做 OCR。",
+      "在 PDF 全文中定位术语或引文，返回命中页码、前后短文和能点回那一页的 link（引用时写法同 read_pdf_text），最多 50 条；需要更多上下文时再用 read_pdf_text 读相应页。path 是绝对路径或文件卡片的 path（同 read_pdf_text），query 是不区分大小写的普通文本（非正则）。只允许已打开文档或已登记项目中的 PDF，包括登记在项目中的文献库。只读，需要桌面端打开一个白板；扫描件不做 OCR。",
     inputSchema: z.object({ path: z.string().min(1), query: z.string().trim().min(1).max(200) }),
     capabilities: ["project", "pdf-reader", "abort-signal"],
     projectReferences: { reads: false, allocates: false },
     cancellation: "cooperative",
     transaction: "none",
     persistence: "none",
+  }),
+  defineTool({
+    name: "view_images",
+    description:
+      "看白板上的图片本身，不是文字描述：图片卡片、图片文件卡片的缩略图、PDF 文件卡片的封面、带图的灵感卡片、矢量图。refs 传这些卡片的引用（get_all_nodes 里 hasImage 为 true 的），一次最多 4 张；返回图片和 shown（每张图对应哪张卡片），noImage 是给了引用但里面没有图的。只想知道图里写了什么、不需要亲眼看时，这个工具同样适用，不要用 recognize_image（它要另外调用用户的 AI 接口）。",
+    inputSchema: z.object({
+      refs: z.array(nodeRefSchema).min(1).max(4).describe('要看的卡片引用，例如 ["n3","n7"]，最多 4 个'),
+    }),
+    capabilities: ["project", "references", "attachments", "dom", "settings", "image"],
+    projectReferences: { reads: true, allocates: false },
+    cancellation: "none",
+    transaction: "none",
+    persistence: "none",
+    returnsImages: true,
   }),
   // 下面五个是做汇报用的，都只读项目文件夹里 .workbench/ 下的记录，程序没开时也能用
   defineTool({

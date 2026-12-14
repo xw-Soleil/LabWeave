@@ -1,0 +1,10 @@
+{
+  "name": "labweave-bundled-cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "随安装包发布的命令行（给外部 AI 接入用）要的两个依赖。版本和 packages/project-graph-cli-runtime 保持一致，由 scripts/prepare-agents.js 安装。",
+  "dependencies": {
+    "jsdom": "29.1.1",
+    "sharp": "0.35.3"
+  }
+}

@@ -51,6 +51,7 @@ const researchToolNames = [
   "move_nodes",
   "read_pdf_text",
   "search_pdf",
+  "view_images",
   "read_report_guide",
   "read_activity_log",
   "list_snapshots",
@@ -183,6 +184,7 @@ describe("Built-in Tool Registry catalog", () => {
       "create_text_node_at",
       "create_section",
       "move_nodes",
+      "view_images",
       "read_report_guide",
       "read_activity_log",
       "list_snapshots",
@@ -225,6 +227,7 @@ describe("Built-in Tool Registry catalog", () => {
     expect(capabilities("view_slide_images")).toEqual(["project", "report"]);
     expect(capabilities("export_slides")).toEqual(["project", "report", "files"]);
     expect(builtInToolCatalog.filter((definition) => definition.returnsImages).map(({ name }) => name)).toEqual([
+      "view_images",
       "view_slide_images",
     ]);
     const exportSlides = builtInToolCatalog.find(({ name }) => name === "export_slides")!;

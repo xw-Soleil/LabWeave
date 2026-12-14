@@ -8,12 +8,15 @@
  *   --omit=optional 不装各平台的本体（每个二三百 MB）：运行时用的是用户自己装的 codex、claude，
  *   程序通过 CODEX_PATH、CLAUDE_CODE_EXECUTABLE 把位置告诉转接器（src-tauri/src/local_agent.rs）。
  * - 跑转接器用的 Node：nodejs.org 的官方版本，下载后核对 SHA-256。
+ * - 给外部 AI（终端里的 Claude Code、Codex 等）接入用的命令行，放在 agents/cli/：从仓库源码打成一个 JS 入口，
+ *   它要的 jsdom 和 sharp 版本钉在 scripts/bundled-cli/package-lock.json。sharp 带目标平台的图片处理库。
+ *   它用的归属助手不放进来，安装包里在程序旁边，由程序给出的接入命令指明（--ownership-helper）。
  *
  * AI 程序本体（Codex、Claude Code、Antigravity 等）不放进来，由用户自己安装。
  *
  * 用法：
- *   node scripts/prepare-agents.js            已经是最新就什么都不做
- *   node scripts/prepare-agents.js --force    重新生成
+ *   node scripts/prepare-agents.js            转接器和 Node 已是最新就不动；命令行每次都重打
+ *   node scripts/prepare-agents.js --force    全部重新生成
  *   node scripts/prepare-agents.js --no-node  不带 Node，运行时用电脑上装的（开发时试用；正式打包不要加）
  */
 import { execFileSync } from "node:child_process";
@@ -73,6 +76,11 @@ const workDir = path.join(
   "bundled-agents",
 );
 const KEPT_IN_OUT = "README.txt";
+const cliPinsDir = path.join(appDir, "scripts", "bundled-cli");
+const CLI_ENTRY = "cli/project-graph.mjs";
+// 命令行的依赖里只有 sharp 该带二进制，都在 @img 下面
+const CLI_NATIVE_HOME = `${path.sep}node_modules${path.sep}@img${path.sep}`;
+const CLI_MAX_BYTES = 120 * 1024 * 1024;
 
 function log(text) {
   console.log(`[prepare-agents] ${text}`);
@@ -184,11 +192,32 @@ function fetchNode(target) {
     const url = `https://nodejs.org/dist/${NODE_VERSION}/${file}`;
     log(`下载 ${url}`);
     const partial = `${archive}.part`;
-    execFileSync(
-      "curl",
-      ["--fail", "--location", "--silent", "--show-error", "--retry", "3", "--output", partial, url],
-      { stdio: "inherit" },
-    );
+    // 几十 MB 的文件经代理下载常在半路断开：断了从断点接着下，最多试 6 次。
+    // 用 HTTP/1.1 是因为有的代理会把 HTTP/2 的长连接掐断
+    for (let attempt = 1; ; attempt++) {
+      try {
+        execFileSync(
+          "curl",
+          [
+            "--fail",
+            "--location",
+            "--silent",
+            "--show-error",
+            "--http1.1",
+            "--continue-at",
+            "-",
+            "--output",
+            partial,
+            url,
+          ],
+          { stdio: "inherit" },
+        );
+        break;
+      } catch (error) {
+        if (attempt === 6) throw error;
+        log(`下载中断，接着下（第 ${attempt + 1} 次）`);
+      }
+    }
     const actual = sha256(partial);
     if (actual !== expected) {
       fs.rmSync(partial);
@@ -210,6 +239,86 @@ function fetchNode(target) {
   return { binary: path.join(extractDir, binary), license: path.join(extractDir, license) };
 }
 
+/**
+ * 外部 AI 接入用的命令行：按钉死的版本装它的两个依赖（sharp 只装目标平台的那份），
+ * 再把命令行本身从仓库源码打成一个 JS 入口。返回装好的文件夹和版本号。
+ */
+function buildCli(target) {
+  const dir = path.join(workDir, "cli");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  for (const file of ["package.json", "package-lock.json"])
+    fs.copyFileSync(path.join(cliPinsDir, file), path.join(dir, file));
+
+  const os = target.includes("windows") ? "win32" : target.includes("darwin") ? "darwin" : "linux";
+  const cpu = target.startsWith("aarch64") ? "arm64" : "x64";
+  log(`npm ci（命令行的依赖，${os}-${cpu}，不跑安装脚本）`);
+  execFileSync(
+    "npm",
+    [
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--loglevel=error",
+      `--os=${os}`,
+      `--cpu=${cpu}`,
+      ...(os === "linux" ? ["--libc=glibc"] : []),
+    ],
+    { cwd: dir, stdio: "inherit", shell: process.platform === "win32" },
+  );
+  const modules = path.join(dir, "node_modules");
+  fs.rmSync(path.join(modules, ".bin"), { recursive: true, force: true });
+  fs.rmSync(path.join(modules, ".package-lock.json"), { force: true });
+  for (const file of ["package.json", "package-lock.json"]) fs.rmSync(path.join(dir, file));
+
+  let bytes = 0;
+  let natives = 0;
+  const walk = (folder) => {
+    for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, item.name);
+      if (item.isSymbolicLink()) fail(`命令行的依赖里有软链接，打包后会失效：${full}`);
+      if (item.isDirectory()) {
+        walk(full);
+        if (fs.readdirSync(full).length === 0) fs.rmdirSync(full);
+      } else if (UNUSED.test(item.name)) {
+        fs.rmSync(full);
+      } else {
+        if (NATIVE.test(item.name)) {
+          if (!full.includes(CLI_NATIVE_HOME)) fail(`命令行的依赖里混进了意料之外的二进制：${full}`);
+          natives++;
+        }
+        bytes += fs.statSync(full).size;
+      }
+    }
+  };
+  walk(modules);
+  if (natives === 0) fail(`没装上 ${os}-${cpu} 的 sharp，图片处理会用不了`);
+
+  const version = JSON.parse(fs.readFileSync(path.join(appDir, "src-tauri", "tauri.conf.json"), "utf8")).version;
+  log("打包命令行（vite，只打命令行这一个入口）");
+  execFileSync("pnpm", ["exec", "vite", "build", "--config", "vite.cli.config.ts", "--outDir", dir], {
+    cwd: appDir,
+    env: { ...process.env, PROJECT_GRAPH_CLI_VERSION: version },
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
+  const entry = path.join(dir, path.basename(CLI_ENTRY));
+  if (!isFile(entry)) fail(`命令行没打出来：${entry}`);
+  const addSize = (folder) => {
+    for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
+      if (item.isDirectory()) addSize(path.join(folder, item.name));
+      else bytes += fs.statSync(path.join(folder, item.name)).size;
+    }
+  };
+  bytes += fs.statSync(entry).size;
+  if (fs.existsSync(path.join(dir, "chunks"))) addSize(path.join(dir, "chunks"));
+  if (bytes > CLI_MAX_BYTES) fail(`命令行有 ${(bytes / 1024 / 1024).toFixed(1)} MB，超过上限，先查清楚多了什么`);
+  log(`命令行 ${version} 共 ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+  return { dir, version };
+}
+
 function main() {
   const withNode = !process.argv.includes("--no-node");
   const target = targetTriple();
@@ -220,29 +329,40 @@ function main() {
     nodeVersion: withNode ? NODE_VERSION : null,
     nodeMajor: NODE_MIN_MAJOR,
   };
-  if (!process.argv.includes("--force") && isCurrent(wanted)) {
-    log(`${outDir} 已是最新（--force 重新生成）`);
-    return;
-  }
+  let adapters = readManifest()?.adapters;
+  if (process.argv.includes("--force") || !isCurrent(wanted)) {
+    const installed = installAdapters();
+    adapters = installed.adapters;
+    const node = withNode ? fetchNode(target) : null;
 
-  const { modules, adapters } = installAdapters();
-  const node = withNode ? fetchNode(target) : null;
-
-  // 先删清单再换内容：中途失败的话没有清单，程序不会去用半截的东西
-  fs.mkdirSync(outDir, { recursive: true });
-  for (const name of fs.readdirSync(outDir))
-    if (name !== KEPT_IN_OUT) fs.rmSync(path.join(outDir, name), { recursive: true, force: true });
-  fs.cpSync(modules, path.join(outDir, "node_modules"), { recursive: true });
-  if (node) {
-    const binary = path.join(outDir, wanted.node);
-    fs.copyFileSync(node.binary, binary);
-    fs.chmodSync(binary, 0o755);
-    fs.copyFileSync(node.license, path.join(outDir, "NODE-LICENSE.txt"));
-    log(`Node ${NODE_VERSION}（${target}）`);
+    // 先删清单再换内容：中途失败的话没有清单，程序不会去用半截的东西
+    fs.mkdirSync(outDir, { recursive: true });
+    for (const name of fs.readdirSync(outDir))
+      if (name !== KEPT_IN_OUT) fs.rmSync(path.join(outDir, name), { recursive: true, force: true });
+    fs.cpSync(installed.modules, path.join(outDir, "node_modules"), { recursive: true });
+    if (node) {
+      const binary = path.join(outDir, wanted.node);
+      fs.copyFileSync(node.binary, binary);
+      fs.chmodSync(binary, 0o755);
+      fs.copyFileSync(node.license, path.join(outDir, "NODE-LICENSE.txt"));
+      log(`Node ${NODE_VERSION}（${target}）`);
+    } else {
+      log("没带 Node：运行时用电脑上装的 Node");
+    }
   } else {
-    log("没带 Node：运行时用电脑上装的 Node");
+    log("转接器和 Node 已是最新（--force 重新生成）");
   }
-  fs.writeFileSync(path.join(outDir, "manifest.json"), `${JSON.stringify({ ...wanted, adapters }, null, 2)}\n`);
+
+  // 命令行是从仓库源码打出来的，源码改没改从外面看不出来，所以每次都重打
+  const cli = buildCli(target);
+  fs.rmSync(path.join(outDir, "manifest.json"), { force: true });
+  const cliOut = path.join(outDir, path.dirname(CLI_ENTRY));
+  fs.rmSync(cliOut, { recursive: true, force: true });
+  fs.cpSync(cli.dir, cliOut, { recursive: true });
+  fs.writeFileSync(
+    path.join(outDir, "manifest.json"),
+    `${JSON.stringify({ ...wanted, adapters, cli: { entry: CLI_ENTRY, version: cli.version } }, null, 2)}\n`,
+  );
   log(`已生成 ${outDir}`);
 }
 

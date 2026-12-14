@@ -2150,3 +2150,18 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 新增 Antigravity：直接启动用户装的 `agy`（`agy acp --process-per-session`），不需要转接器。
 - Windows：启动本机 AI 不再弹黑窗口；除了 PATH，再找几个常见的安装位置；Claude Code 是用 npm 装的时，把 `claude.cmd` 换成它背后的 `claude.exe` 或 `cli.js` 再交给转接器；「在终端中登录」会打开命令行窗口。
 - 第三方组件的许可：两个转接器是 Apache-2.0；Node 是 MIT，许可文件随包放在 `agents/NODE-LICENSE.txt`；Claude 转接器依赖的 `@anthropic-ai/claude-agent-sdk`（只带了 JS 部分）按 Anthropic 的条款发布，不是开源许可。这些组件是独立的程序，LabWeave 通过标准输入输出和它们通信。
+
+### 180. 安装包带上 Node 和外部 AI 用的命令行；外部 AI 能看图片、拿到链接（2026-12-13）
+
+（179 在分支 `feat/translate-sources` 上。这条接在第 178 条后面做，分支 `feat/external-ai-mcp`。）
+
+- 原来：终端里的 Claude Code、Codex 这类外部 AI 要靠一个命令行程序连进来，它只在从仓库启动的开发版里有，安装版的设置页写着「安装包版本还不能连接外部 AI」。
+- 现在：`app/scripts/prepare-agents.js` 在打包前把这个命令行（`app/src/cli/`）打成一个 JS 入口放进 `agents/cli/`，连同它依赖的 jsdom 29.1.1 和 sharp 0.35.3（版本钉在 `app/scripts/bundled-cli/package-lock.json`，sharp 只装目标平台的图片处理库），用随包的 Node 26.15.0 运行。安装版的设置页给出可以直接复制的接入命令。
+- 命令行的 `mcp` 新增 `--ownership-helper <文件>`：安装包里归属助手在程序旁边，由程序给出的接入命令指明。
+- 第 178 条里「带不带 Node」定为带。打包脚本下载 Node 时断了会从断点接着下。
+- 新工具 `view_images`：把白板上的图片本身交给 AI（图片卡片、图片和 PDF 文件卡片的缩略图、带图的灵感卡片、矢量图），一次最多 4 张，缩到最长边 1568 像素、压成 JPEG。白板没开在程序里时也能用。
+- `get_all_nodes`、`get_object_details`：链接卡片带网址和标题；每张卡片带备注开头；能看图的标 `hasImage`；音视频卡片带标题和类型；引用块带文件名和小节名。
+- 白板文字版（`dump_workspace` 和保存时写出的 `.ai.json`、`.md`）：备注里的链接把网址留在文字后面。
+- `list_workspaces` 多给每块白板所在文件夹的绝对路径（`folder`），外部 AI 拼上文件卡片的路径就能自己打开 PDF、图片、Markdown。`read_pdf_text`、`search_pdf` 的 `path` 可以直接填文件卡片的相对路径。
+- 修了两处原来就有的问题：白板里有手动调过宽度的文字卡片时，命令行在白板没打开的情况下读不了它（`TextNode` 构造时要用还没加载的量字部件）；安装包用的命令行打包配置打不出来（`ClosedProjectSettings.ts` 少导出 `flushSettings`）。
+- 第三方组件的许可：jsdom 是 MIT；sharp 是 Apache-2.0，它带的 libvips 是 LGPL-3.0-or-later，以独立的动态库随包发布。

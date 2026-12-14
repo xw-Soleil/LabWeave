@@ -28,7 +28,9 @@ const INSTRUCTIONS = `这是 LabWeave（研究白板）里当前这块白板的�
 - 看整块白板用 dump_workspace；要改某张卡片，先用 get_all_nodes 或 search_text_nodes_by_regex 拿到它的引用（n1、e1 这种）。
 - 坐标是白板的世界坐标：x 向右、y 向下。摆新卡片时先看 get_all_nodes 给的位置和尺寸，避开已有的。
 - 调整位置用 move_nodes，不要删掉重建：删掉重建会换引用，连线也要重连。
-- 核对论文原文用 read_pdf_text（pages 如 3-5，最多 10 页），找术语或引文先用 search_pdf 再按命中页读取。
+- 白板上的图片用 view_images 看：传卡片的引用（get_all_nodes 里 hasImage 为 true 的），一次最多 4 张，返回的是图片本身。
+- 链接卡片的网址在 url 里；文字卡片的原文和备注（notes）里的链接都带着网址。
+- 核对论文原文用 read_pdf_text（path 填文件卡片的 path 就行，pages 如 3-5，最多 10 页），找术语或引文先用 search_pdf 再按命中页读取。
 - ${REPORT_GUIDE_HINT}
 - 做 PPT 用 prepare_slides、view_slide_images、export_slides：程序照组会模板生成，你只写稿子，不要自己拼 PPT 文件。用户点了时间段时，用 list_snapshots 找到对应的定格填 from、to；只讲某几个分组或选中的，填 sections 或 selected。`;
 
