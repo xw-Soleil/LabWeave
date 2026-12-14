@@ -251,6 +251,46 @@ impl LocalAgentManager {
         let _ = self.bundle.set(read_bundle(root).unwrap_or_default());
     }
 
+    /// 外部 AI 接入用：找到用户装的 claude、codex，和启动转接器时找本体的办法一样。
+    /// 设置里手动指定过本体位置、并且名字对得上的，先用那个
+    pub(crate) fn host_program(&self, name: &str, path_override: Option<&Path>) -> Option<PathBuf> {
+        if let Some(path) = path_override.and_then(|path| validate_path_override(path, name).ok()) {
+            return Some(path);
+        }
+        let home = account_home_dir().ok()?;
+        find_executable(name, &self.search_path(&home).ok()?)
+    }
+
+    /// 运行 claude、codex 的命令行。Windows 上 npm 装的 claude 是 claude.cmd，换成它背后的
+    /// claude.exe，或者用 Node 跑 cli.js；都不行时照原样交给系统
+    pub(crate) fn host_command(&self, program: &Path) -> Command {
+        let entry = if program_name(program) == "claude" {
+            claude_entry(program)
+        } else {
+            None
+        };
+        let mut command = match entry {
+            Some(script)
+                if script
+                    .extension()
+                    .is_some_and(|extension| extension == "js") =>
+            {
+                let node = self
+                    .bundle
+                    .get()
+                    .and_then(|bundle| bundle.node.clone())
+                    .unwrap_or_else(|| PathBuf::from("node"));
+                let mut command = Command::new(node);
+                command.arg(script);
+                command
+            }
+            Some(executable) => Command::new(executable),
+            None => Command::new(program),
+        };
+        hide_console(&mut command);
+        command
+    }
+
     /// 跑自带转接器用的 Node：安装包里带了就用那个，没带就在电脑上找一个够新的
     fn node(&self, bundle: &AgentBundle, search_path: &OsStr) -> Option<PathBuf> {
         if let Some(node) = &bundle.node {

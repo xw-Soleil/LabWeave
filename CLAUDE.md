@@ -19,6 +19,7 @@
 - 应用内更新（2026-12-02 加回）：只从 `xw-Soleil/LabWeave` 的发布页取；安装包必须带我们的签名才装（公钥在 `app/src-tauri/tauri.conf.json`，私钥不进仓库、不上 GitHub）；用户点了才装，不在后台自己装。
 - 本机 AI 程序（ACP）只能启动程序目录里列出的程序，不能填自定义命令。
 - AI 程序本体（Codex、Claude Code、Antigravity 等）不打进安装包，由用户自己安装。安装包自带三样（2026-12-13 用户定）：Codex、Claude Code 的转接器（JS）、运行它们用的 Node、给外部 AI 接入用的命令行（连同它依赖的 jsdom 和 sharp，sharp 带目标平台的图片处理库）。版本钉死在 `app/scripts/bundled-agents/` 和 `app/scripts/bundled-cli/` 的 `package-lock.json`，Node 只从 nodejs.org 下载并核对哈希（`app/scripts/prepare-agents.js`）；程序运行时不下载、不安装任何东西。
+- 外部 AI 一键接入（2026-12-14 用户定，`app/src-tauri/src/external_ai_clients.rs`）：只在用户点「连接 / 断开连接」时做这几件固定的事——运行用户装的 `claude`、`codex` 自己的 `mcp add / remove`（名字固定 `labweave`，登记的命令由程序自己按安装包里的接入组件拼，不接受界面传来的命令）；改 Claude Desktop 配置文件里 `mcpServers.labweave` 这一项，别的不动，改前备份；往 Claude Code 的技能目录放、删 `labweave` 技能（只删带我们标记的）。看状态只读这些配置，不改。
 - 判断「是不是白板工具」只认固定的工具名格式，不看 AI 程序填的命令参数。
 
 ## 检查（改完代码必须跑，不要 build）

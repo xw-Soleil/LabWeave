@@ -4700,11 +4700,54 @@ research:
       ok: "连接正常，{{ms}} 毫秒收到回答"
       failed: "{{title}}。{{fix}}"
     externalAi:
-      intro: Claude Code、Codex 这类 AI 软件可以通过 MCP 读和改你的白板。在终端里运行一次下面的命令，以后在那个软件里直接让它「看看我的白板」就行。
+      intro: 将 LabWeave 的白板提供给本机安装的 Claude Code、Codex 和 Claude Desktop 使用（通过 MCP）。点击「连接」即可完成配置，无需使用终端。
       live: 白板开在这里时，AI 的改动马上出现在白板上，可以按 Cmd+Z 撤销；没开时直接改文件。AI 能做哪些事由上一页的三个开关决定，改了马上生效。
       claudeCode: Claude Code
       codex: Codex
-      others: 其他软件（Claude Desktop、Cursor 等）
+      claudeDesktop: Claude Desktop
+      state:
+        connected: 已连接
+        notConnected: 未连接
+        outdated: 需要更新
+        notInstalled: 未安装
+        error: 出错
+        unsupported: 不支持此系统
+      connect: 连接
+      update: 更新
+      disconnect: 断开连接
+      refresh: 重新检查
+      ready:
+        claudeCode: 新建一个 Claude Code 会话即可使用。
+        codex: 新建一个 Codex 会话即可使用。
+        claudeDesktop: 需要完全退出 Claude Desktop 后重新打开，连接才会生效。
+      connectedToast: "已连接 {{name}}"
+      disconnectedToast: "已断开与 {{name}} 的连接"
+      outdatedHint: 当前配置指向的不是此处的 LabWeave（可能移动过位置或已升级），请点击「更新」。
+      notInstalledHint: "未在此电脑上找到 {{name}}。安装后返回此页面会自动刷新。官网："
+      skillNote: 连接时会为 Claude Code 安装「labweave」技能，说明这些工具的用法；断开连接时一并删除。
+      errors:
+        componentMissing: 此安装缺少连接外部 AI 所需的组件，请重新安装 LabWeave。
+        componentBroken: 连接外部 AI 所需的组件无法运行。
+        programMissing: "未找到 {{name}}。"
+        configInvalid: "{{name}} 的配置文件格式有误，未作修改。请先修正或删除该文件后重试。"
+        commandFailed: "{{name}} 的命令执行失败。"
+        commandTimeout: "{{name}} 的命令 30 秒内未响应，已终止。"
+        writeFailed: 无法写入配置文件。
+        unsupported: "此系统不支持 {{name}}。"
+        homeMissing: 找不到当前用户的主文件夹。
+        unknownClient: 操作失败。
+        failed: 操作失败。
+      usage:
+        title: 使用方法
+        hint: 连接后，在对应软件中直接提问即可，例如：
+        example1: 看看我正在打开的白板讲了什么
+        example2: 白板上那几张图片里写了什么
+        example3: 根据这周的白板写一份阶段小结
+        prompts: 在 Claude Code 中输入 / 还可以使用预设指令：/mcp__labweave__board（读白板）、/mcp__labweave__summary（写阶段小结）、/mcp__labweave__slides（做组会 PPT）。
+      manual:
+        title: 手动配置
+        hint: 适用于其他软件（如 Cursor），或上方连接失败时。
+      others: 其他软件（如 Cursor）
       othersHint: 把这段加进它们的 MCP 配置文件
       copy: 复制
       copied: 已复制

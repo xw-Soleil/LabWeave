@@ -135,6 +135,27 @@ describe("external AI MCP server", () => {
     expect(tools.find(({ name }) => name === "recognize_image")!.annotations).toMatchObject({ openWorldHint: true });
   });
 
+  it("offers ready-made prompts that name the board, or the open one when none is given", async () => {
+    const client = await connect();
+    const { prompts } = await client.listPrompts();
+    expect(prompts.map(({ name, title }) => [name, title])).toEqual([
+      ["board", "读白板"],
+      ["summary", "写阶段小结"],
+      ["slides", "做组会 PPT"],
+    ]);
+    expect(prompts[0].arguments).toEqual([expect.objectContaining({ name: "workspace", required: false })]);
+
+    const named = await client.getPrompt({ name: "board", arguments: { workspace: " ai4pde " } });
+    const text = (named.messages[0].content as { text: string }).text;
+    expect(named.messages[0].role).toBe("user");
+    expect(text).toContain("白板「ai4pde」");
+    expect(text).toContain("view_images");
+    const open = await client.getPrompt({ name: "summary" });
+    expect((open.messages[0].content as { text: string }).text).toContain("正开在 LabWeave 里的那块白板");
+    expect((open.messages[0].content as { text: string }).text).toContain("read_report_guide");
+    await expect(client.getPrompt({ name: "nothing" })).rejects.toThrow("没有这个指令");
+  });
+
   it("hides tool groups the user switched off in settings, and reads the switches on every request", async () => {
     const client = await connect();
     const names = async () => (await client.listTools()).tools.map(({ name }) => name);

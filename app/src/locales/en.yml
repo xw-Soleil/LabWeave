@@ -4485,11 +4485,54 @@ research:
       ok: "Connected; answered in {{ms}} ms"
       failed: "{{title}}. {{fix}}"
     externalAi:
-      intro: AI apps such as Claude Code and Codex can read and edit your boards over MCP. Run the command below once in a terminal; after that, just ask that app to "look at my board".
+      intro: Make your LabWeave boards available to Claude Code, Codex and Claude Desktop installed on this computer (over MCP). Click Connect to set it up; no terminal needed.
       live: While a board is open here, the AI's changes appear right away and can be undone with Cmd+Z; a closed board is changed in its file directly. What the AI may do is set by the three switches on the previous page and takes effect immediately.
       claudeCode: Claude Code
       codex: Codex
-      others: Other apps (Claude Desktop, Cursor, …)
+      claudeDesktop: Claude Desktop
+      state:
+        connected: Connected
+        notConnected: Not connected
+        outdated: Update needed
+        notInstalled: Not installed
+        error: Error
+        unsupported: Not available on this system
+      connect: Connect
+      update: Update
+      disconnect: Disconnect
+      refresh: Check again
+      ready:
+        claudeCode: Start a new Claude Code session to use it.
+        codex: Start a new Codex session to use it.
+        claudeDesktop: Quit Claude Desktop completely and open it again for the connection to take effect.
+      connectedToast: "Connected to {{name}}"
+      disconnectedToast: "Disconnected from {{name}}"
+      outdatedHint: The current configuration points to a different LabWeave (it may have been moved or updated). Click Update.
+      notInstalledHint: "{{name}} was not found on this computer. This page refreshes when you come back after installing it. Website: "
+      skillNote: Connecting also installs a "labweave" skill in Claude Code that explains how to use these tools. Disconnecting removes it.
+      errors:
+        componentMissing: This installation is missing the component for connecting external AI apps. Reinstall LabWeave.
+        componentBroken: The component for connecting external AI apps does not run.
+        programMissing: "{{name}} was not found."
+        configInvalid: "The {{name}} configuration file is not valid, so nothing was changed. Fix or delete the file, then try again."
+        commandFailed: "The {{name}} command failed."
+        commandTimeout: "The {{name}} command did not respond within 30 seconds and was stopped."
+        writeFailed: Could not write the configuration file.
+        unsupported: "{{name}} is not available on this system."
+        homeMissing: Could not find the current user's home folder.
+        unknownClient: The operation failed.
+        failed: The operation failed.
+      usage:
+        title: How to use it
+        hint: "After connecting, just ask in that app, for example:"
+        example1: What is the board I have open about?
+        example2: What do the pictures on the board say?
+        example3: Write a progress summary from this week's board
+        prompts: In Claude Code, type / for preset prompts too, /mcp__labweave__board (read the board), /mcp__labweave__summary (progress summary) and /mcp__labweave__slides (group meeting slides).
+      manual:
+        title: Manual setup
+        hint: For other apps (such as Cursor), or if connecting above did not work.
+      others: Other apps (such as Cursor)
       othersHint: Add this to their MCP configuration file
       copy: Copy
       copied: Copied

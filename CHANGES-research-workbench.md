@@ -2172,3 +2172,15 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 现在：接入名改成 `labweave`，显示名改成「LabWeave」，给 AI 的说明和报错里的「科研工作台」也改成 LabWeave。设置页给出的接入命令、AI 面板里本机 AI 程序连的白板工具都用新名字；自动放行白板工具时只认 `mcp__labweave__…`、`mcp.labweave.…` 这两种写法。
 - 以前的聊天记录里工具名还是 `research-workbench`，聊天界面照样认出来显示（只管显示，不放行）。
 - 已经用旧名字接过的外部 AI 要重新接一次；旧的那一项可以在那个软件里删掉。
+
+### 182. 设置里一键连接 Claude Code、Codex、Claude Desktop，并教 AI 怎么用（2026-12-14）
+
+- 原来：设置 → AI →「外部 AI」只给出几段命令和配置，要用户自己复制到终端运行，或者手改 Claude Desktop 的配置文件；接没接上、路径过没过期都看不出来，接好以后也不知道该怎么用。
+- 现在：每个软件一行，显示「已连接 / 未连接 / 需要更新 / 未安装 / 出错」，点「连接」「更新」「断开连接」即可（`app/src-tauri/src/external_ai_clients.rs`）。
+  - Claude Code：运行它自己的 `claude mcp add --scope user labweave` / `claude mcp remove`；看状态直接读 `~/.claude.json`（它的 list 命令要逐个连一遍，慢）。同时在 `~/.claude/skills/labweave/` 放一个技能（`app/src-tauri/src/labweave_skill.md`），说明这些工具的用法；断开时删掉。用户自己写的同名技能不碰。
+  - Codex：运行它自己的 `codex mcp add labweave` / `codex mcp remove`，看状态用 `codex mcp get labweave --json`。
+  - Claude Desktop：改它的配置文件里 `mcpServers.labweave` 这一项，别的不动；改前把原文件另存为 `.labweave.bak`，先写临时文件再换上；配置文件格式有误时不改。Linux 上不显示。
+  - 登记的命令由程序自己按安装包里的接入组件拼，连接前先运行一次组件确认能用。LabWeave 挪了位置或升级后，状态显示「需要更新」。
+  - 找 `claude`、`codex` 的办法和「本机 AI 程序」一样，也认那里手动指定的位置。
+- 外部 AI 的 MCP 服务新增三个现成指令（MCP prompts）：读白板、写阶段小结、做组会 PPT。Claude Code 里打 `/` 能看到（`/mcp__labweave__board` 等）。
+- 设置页加「使用方法」：三句示例话（可复制）和这几个指令；原来的命令和配置收进「手动配置」，给其他软件或连接失败时用。

@@ -215,6 +215,7 @@ pub fn read_clipboard_file_paths() -> Result<Vec<String>, String> {
 /// 外部 AI（Claude Code、Codex 等）接入 MCP 时要运行的命令：node、命令行入口、程序用的 HOME、归属助手。
 /// 设置页据此拼出能直接复制的配置命令。
 #[derive(serde::Serialize, Debug, PartialEq)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalAiMcpLaunch {
     node: Option<String>,
@@ -223,6 +224,21 @@ pub struct ExternalAiMcpLaunch {
     app_home: Option<String>,
     /// 安装包里归属助手在程序旁边，命令行自己找不到，要在命令里指明。开发版的命令行自己会找，为空
     ownership_helper: Option<String>,
+}
+
+impl ExternalAiMcpLaunch {
+    /// 外部 AI 启动 MCP 服务用的程序和参数；没有命令行入口时为空。
+    /// 拼法和设置页的 externalAiMcpArguments（externalAiCommands.ts）一致
+    pub(crate) fn command(&self) -> Option<(String, Vec<String>)> {
+        let mut args = vec![self.script.clone()?, "mcp".to_owned()];
+        if let Some(home) = &self.app_home {
+            args.extend(["--app-home".to_owned(), home.clone()]);
+        }
+        if let Some(helper) = &self.ownership_helper {
+            args.extend(["--ownership-helper".to_owned(), helper.clone()]);
+        }
+        Some((self.node.clone().unwrap_or_else(|| "node".to_owned()), args))
+    }
 }
 
 #[tauri::command]

@@ -9,10 +9,14 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
   type CallToolResult,
+  type GetPromptResult,
+  type Prompt,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { REPORT_GUIDE_HINT } from "../core/research/ReportGuide";
@@ -70,6 +74,43 @@ const LIST_WORKSPACES_TOOL: Tool = {
   annotations: { readOnlyHint: true, openWorldHint: false },
 };
 
+/**
+ * 现成的指令：Claude Code 里打 / 能看到（/mcp__labweave__board 这样），
+ * 用户不用记该怎么说。每个都只是一段话，交给 AI 照着用工具
+ */
+const PROMPTS: (Prompt & { text: (board: string) => string })[] = [
+  {
+    name: "board",
+    title: "读白板",
+    description: "读一块白板：卡片、图片、文件和链接，用几句话讲清它在讲什么",
+    text: (board) =>
+      `请用 labweave 的工具读${board}：先 list_workspaces 找到它，再 dump_workspace 看全部卡片；图片用 view_images 看；PDF 等文件卡片按 folder 加 path 找到文件，需要时打开看。看完用几句话告诉我这块白板在讲什么、有哪些材料、哪些地方还空着。`,
+  },
+  {
+    name: "summary",
+    title: "写阶段小结",
+    description: "根据白板和这段时间的记录写一份阶段小结",
+    text: (board) =>
+      `请为${board}写一份阶段小结：先调 read_report_guide，照它说的取材料（活动记录、快照对比、批注、白板内容）、分节、带出处链接，写好后先给我看。`,
+  },
+  {
+    name: "slides",
+    title: "做组会 PPT",
+    description: "照组会模板把白板做成 PPT（白板要开在 LabWeave 里）",
+    text: (board) =>
+      `请为${board}做一份组会 PPT：用 prepare_slides 取材料，view_slide_images 看图，写好稿子后用 export_slides 生成，不要自己拼 PPT 文件。这块白板要开在 LabWeave 里，没开的话先告诉我。`,
+  },
+];
+
+const PROMPT_ARGUMENTS: Prompt["arguments"] = [
+  { name: "workspace", description: "白板的名字；不填就用正开在 LabWeave 里的那块", required: false },
+];
+
+function boardPhrase(workspace: unknown): string {
+  const name = typeof workspace === "string" ? workspace.trim() : "";
+  return name ? `白板「${name}」` : "我正开在 LabWeave 里的那块白板（开着的不止一块或者一块都没开时，先问我是哪块）";
+}
+
 type Invoke = (options: PathRoutedInvocationOptions) => ReturnType<ProjectGraphCliRuntime["runPathRoutedInvocation"]>;
 
 export type ExternalAiMcpDependencies = {
@@ -109,8 +150,26 @@ async function listWorkspaces(deps: ExternalAiMcpDependencies, root: string) {
 export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Server {
   const server = new Server(
     { name: MCP_SERVER_NAME, title: "LabWeave", version: deps.version },
-    { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
+    { capabilities: { tools: {}, resources: {}, prompts: {} }, instructions: INSTRUCTIONS },
   );
+
+  server.setRequestHandler(ListPromptsRequestSchema, async () => ({
+    prompts: PROMPTS.map(({ name, title, description }) => ({ name, title, description, arguments: PROMPT_ARGUMENTS })),
+  }));
+
+  server.setRequestHandler(GetPromptRequestSchema, async (request): Promise<GetPromptResult> => {
+    const prompt = PROMPTS.find(({ name }) => name === request.params.name);
+    if (!prompt) throw new Error(`没有这个指令：${request.params.name}`);
+    return {
+      description: prompt.description,
+      messages: [
+        {
+          role: "user",
+          content: { type: "text", text: prompt.text(boardPhrase(request.params.arguments?.workspace)) },
+        },
+      ],
+    };
+  });
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [

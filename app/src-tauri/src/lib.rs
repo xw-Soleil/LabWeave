@@ -5,6 +5,7 @@ mod cli_desktop_acceptance;
 mod cmd;
 #[cfg(target_os = "windows")]
 mod custom_drag_drop;
+mod external_ai_clients;
 mod local_agent;
 mod local_agent_mcp;
 #[cfg(target_os = "macos")]
@@ -200,6 +201,9 @@ pub fn run() {
             cmd::pdf_annotations::save_pdf_annotations,
             cmd::pdf_annotations::move_pdf_annotations,
             cmd::research::external_ai_mcp_launch,
+            external_ai_clients::external_ai_clients,
+            external_ai_clients::external_ai_client_connect,
+            external_ai_clients::external_ai_client_disconnect,
             cmd::research::read_clipboard_file_paths,
             local_agent_mcp::local_agent_mcp_endpoint,
             local_agent_mcp::respond_local_agent_mcp,
