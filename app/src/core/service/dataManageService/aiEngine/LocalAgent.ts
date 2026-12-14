@@ -26,7 +26,7 @@ import z from "zod";
 import type { AIMessageMetadata } from "./AIEngine";
 
 export type LocalAgentId = Settings["aiLocalAgent"];
-export const RESEARCH_WORKBENCH_MCP_NAME = "research-workbench";
+export const RESEARCH_WORKBENCH_MCP_NAME = "labweave";
 
 export type LocalAgentChoice = { id: string; name: string; description?: string };
 /** 程序报上来的斜杠命令（/compact 之类），提示词以「/名字」开头就会被程序当作命令执行 */
@@ -335,7 +335,7 @@ export class LocalAgentConnection {
     signal?: AbortSignal,
   ): Promise<LocalAgentConnection> {
     const instance = new LocalAgentConnection(options);
-    instance.connection = client({ name: "research-workbench" })
+    instance.connection = client({ name: "labweave" })
       .onNotification(methods.client.session.update, ({ params }) => {
         const capture = instance.captures.get(params.sessionId);
         capture?.(params.update);
@@ -389,7 +389,7 @@ export class LocalAgentConnection {
       const response = await instance.connection.agent.request(methods.agent.initialize, {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
-        clientInfo: { name: "research-workbench", version: "1" },
+        clientInfo: { name: "labweave", version: "1" },
       });
       if (response.protocolVersion !== PROTOCOL_VERSION) throw new LocalAgentError("protocol");
       instance.supportsLoad = response.agentCapabilities?.loadSession === true;
@@ -782,8 +782,8 @@ export function isLocalAgentCommand(text: string): boolean {
   return /^\/\S/.test(text.trim());
 }
 
-const CLAUDE_WHITEBOARD_TOOL = /^mcp__research-workbench__[A-Za-z0-9_]+$/;
-const CODEX_WHITEBOARD_TOOL = /^mcp\.research-workbench\.[A-Za-z0-9_]+$/;
+const CLAUDE_WHITEBOARD_TOOL = /^mcp__labweave__[A-Za-z0-9_]+$/;
+const CODEX_WHITEBOARD_TOOL = /^mcp\.labweave\.[A-Za-z0-9_]+$/;
 
 // 只认转接器自己填的固定字段（2026-11-09 用真实 Codex、Claude Code 数据核对过）：
 // Claude 是 _meta.claudeCode.toolName；Codex 是 _meta.is_mcp_tool_call 加点分隔的标题。

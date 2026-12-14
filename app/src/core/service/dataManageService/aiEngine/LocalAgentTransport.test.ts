@@ -520,7 +520,7 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
     expect(chunks[0]).toEqual({ type: "start", messageId: expect.any(String) });
     expect(chunks.at(-1)?.type).toBe("finish");
     const prompt = promptText(f.prompts[0]);
-    expect(prompt).toContain("可以通过 research-workbench 的工具修改白板，改之前先说明要做什么");
+    expect(prompt).toContain("可以通过 labweave 的工具修改白板，改之前先说明要做什么");
     expect(prompt).toContain('"notes/board.prg"');
     expect(prompt).toContain("<whiteboard>n1 paper</whiteboard>");
     expect(prompt.endsWith("[selected: n1] current")).toBe(true);
@@ -533,7 +533,7 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
           cwd: "/research",
           mcpServers: [
             {
-              name: "research-workbench",
+              name: "labweave",
               command: "/node",
               args: ["/cli.js", "mcp", "--app-home", "/app-home"],
               env: [],
@@ -572,7 +572,7 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
     await collect(await f.send([user("/status"), assistant("ok"), user("看看白板")]));
     const next = promptText(f.prompts[1]);
     expect(next).toContain("<whiteboard>n1 paper</whiteboard>");
-    expect(next).toContain("可以通过 research-workbench 的工具修改白板");
+    expect(next).toContain("可以通过 labweave 的工具修改白板");
     expect(next.endsWith("看看白板")).toBe(true);
   });
 
@@ -1120,7 +1120,7 @@ describe("prompt history limits", () => {
   it("没开白板时不提白板工具，只说对话归研究文件夹", () => {
     const text = (buildLocalAgentPrompt(user("q"), { firstPrompt: true, noBoard: true })[0] as { text: string }).text;
     expect(text).toContain("现在没有打开白板");
-    expect(text).not.toContain("research-workbench 的工具修改白板");
+    expect(text).not.toContain("labweave 的工具修改白板");
   });
 
   it("白板在上一条之后改过时附上提醒", () => {

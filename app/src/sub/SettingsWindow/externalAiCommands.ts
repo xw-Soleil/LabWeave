@@ -28,7 +28,7 @@ export type ExternalAiMcpCommands = {
   json: string;
 };
 
-export const EXTERNAL_AI_MCP_NAME = "research-workbench";
+export const EXTERNAL_AI_MCP_NAME = "labweave";
 
 /** 只在需要时加单引号，让命令能原样粘进 zsh / bash */
 export function shellQuote(argument: string): string {

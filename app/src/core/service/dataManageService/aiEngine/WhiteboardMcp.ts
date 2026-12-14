@@ -57,7 +57,7 @@ const ERROR_HINTS: Record<string, string> = {
   PROJECT_MUST_BE_OPEN:
     "这个工具要用到程序里的选中或视野，只能用于开在程序里的工作区。可以改用不依赖选中、视野的工具（例如 create_text_node_at），或请用户先在科研工作台里打开这个工作区。",
   PROJECT_BUSY: "这个工作区正被另一个操作占用，稍后再试。",
-  PROJECT_UPGRADE_REQUIRED: "这个工作区是旧版格式，请用户先在科研工作台里打开并保存一次。",
+  PROJECT_UPGRADE_REQUIRED: "这个工作区是旧版格式，请用户先在 LabWeave 里打开并保存一次。",
   PROJECT_VERSION_UNSUPPORTED: "这个工作区是更新版本的程序存的，当前版本读不了。",
   RUNTIME_HOST_UNAVAILABLE: "工作区开在程序里，但连不上程序。程序可能刚关掉或卡住了，稍后再试。",
   RUNTIME_HOST_UNAUTHORIZED:

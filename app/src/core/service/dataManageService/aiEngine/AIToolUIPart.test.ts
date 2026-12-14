@@ -29,6 +29,9 @@ describe("AI tool UI parts", () => {
 
 describe("tool labels", () => {
   it("maps whiteboard tools called through MCP back to their own names", () => {
+    expect(baseToolName("mcp__labweave__dump_workspace")).toBe("dump_workspace");
+    expect(baseToolName("mcp.labweave.search_pdf")).toBe("search_pdf");
+    // 旧名字留在以前的聊天记录里，照样认
     expect(baseToolName("mcp__research-workbench__dump_workspace")).toBe("dump_workspace");
     expect(baseToolName("mcp.research-workbench.search_pdf")).toBe("search_pdf");
     expect(baseToolName("read_pdf_text")).toBe("read_pdf_text");

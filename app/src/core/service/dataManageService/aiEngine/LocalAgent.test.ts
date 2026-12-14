@@ -831,67 +831,67 @@ const outcome = (optionId?: string) => ({
   outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" },
 });
 const nonWhiteboardTools = [
-  { title: "rm -rf ~/x/research-workbench" },
-  { title: "research-workbench" },
-  { title: "mcp__research-workbench-evil__x" },
-  { title: "xmcp__research-workbench__y" },
-  { title: "mcp__research-workbench__" },
-  { title: "mcp__research-workbench__x\n" },
-  { title: "shell", rawInput: { command: "rm -rf ~/x/research-workbench" } },
-  { rawInput: { server: "research-workbench", tool: "mcp__research-workbench__x" } },
-  { _meta: { source: "research-workbench" } },
-  { _meta: { tool: "xmcp__research-workbench__y" } },
-  { _meta: { tool: "mcp__research-workbench-evil__x" } },
-  { _meta: { server: "research-workbench-evil" } },
-  { _meta: { serverName: " research-workbench" } },
-  { _meta: { mcpServer: "research-workbench\n" } },
-  { _meta: { server: ["research-workbench"] } },
-  { _meta: { "mcp__research-workbench__x": true } },
+  { title: "rm -rf ~/x/labweave" },
+  { title: "labweave" },
+  { title: "mcp__labweave-evil__x" },
+  { title: "xmcp__labweave__y" },
+  { title: "mcp__labweave__" },
+  { title: "mcp__labweave__x\n" },
+  { title: "shell", rawInput: { command: "rm -rf ~/x/labweave" } },
+  { rawInput: { server: "labweave", tool: "mcp__labweave__x" } },
+  { _meta: { source: "labweave" } },
+  { _meta: { tool: "xmcp__labweave__y" } },
+  { _meta: { tool: "mcp__labweave-evil__x" } },
+  { _meta: { server: "labweave-evil" } },
+  { _meta: { serverName: " labweave" } },
+  { _meta: { mcpServer: "labweave\n" } },
+  { _meta: { server: ["labweave"] } },
+  { _meta: { mcp__labweave__x: true } },
   { title: "shell", rawInput: { command: "ls" } },
   // 只有标题或旧规则认的 _meta 结构，不再算数
-  { title: "mcp__research-workbench__add_nodes" },
-  { title: "mcp.research-workbench.list_workspaces" },
-  { _meta: { tool: "mcp__research-workbench__read_1" } },
-  { _meta: { server: "research-workbench" } },
-  { _meta: { serverName: "research-workbench" } },
-  { _meta: { mcpServer: "research-workbench" } },
-  { _meta: { nested: [{ tool: "mcp__research-workbench__x" }] } },
-  { _meta: { nested: { claudeCode: { toolName: "mcp__research-workbench__x" } } } },
+  { title: "mcp__labweave__add_nodes" },
+  { title: "mcp.labweave.list_workspaces" },
+  { _meta: { tool: "mcp__labweave__read_1" } },
+  { _meta: { server: "labweave" } },
+  { _meta: { serverName: "labweave" } },
+  { _meta: { mcpServer: "labweave" } },
+  { _meta: { nested: [{ tool: "mcp__labweave__x" }] } },
+  { _meta: { nested: { claudeCode: { toolName: "mcp__labweave__x" } } } },
   // 真实 Codex：同名终端命令的标题和白板工具一字不差
   {
-    title: "mcp.research-workbench.list_workspaces",
+    title: "mcp.labweave.list_workspaces",
     kind: "execute",
-    rawInput: { command: "mcp.research-workbench.list_workspaces", cwd: "/research" },
+    rawInput: { command: "mcp.labweave.list_workspaces", cwd: "/research" },
     _meta: { terminal_info: { cwd: "/research", terminal_id: "exec-1" } },
   },
-  { title: "mcp.research-workbench.x", _meta: { is_mcp_tool_call: "true" } },
-  { title: "mcp.research-workbench-evil.x", _meta: { is_mcp_tool_call: true } },
-  { title: "mcp.research-workbench.x\n", _meta: { is_mcp_tool_call: true } },
+  { title: "mcp.labweave.x", _meta: { is_mcp_tool_call: "true" } },
+  { title: "mcp.labweave-evil.x", _meta: { is_mcp_tool_call: true } },
+  { title: "mcp.labweave.x\n", _meta: { is_mcp_tool_call: true } },
   // Claude：普通工具的 toolName 是它自己的名字，标题再像也不算
-  { title: "mcp__research-workbench__x", _meta: { claudeCode: { toolName: "Bash" } } },
-  { title: "mcp.research-workbench.x", _meta: { claudeCode: { toolName: "Bash" }, is_mcp_tool_call: true } },
-  { _meta: { claudeCode: { toolName: "mcp__research-workbench-evil__x" } } },
-  { _meta: { claudeCode: { toolName: "mcp__research-workbench__x\n" } } },
+  { title: "mcp__labweave__x", _meta: { claudeCode: { toolName: "Bash" } } },
+  { title: "mcp.labweave.x", _meta: { claudeCode: { toolName: "Bash" }, is_mcp_tool_call: true } },
+  { _meta: { claudeCode: { toolName: "mcp__labweave-evil__x" } } },
+  { _meta: { claudeCode: { toolName: "mcp__labweave__x\n" } } },
   { _meta: { claudeCode: null } },
 ] satisfies Partial<RequestPermissionRequest["toolCall"]>[];
 
 describe("LocalAgent permissions", () => {
   it.each([
     {
-      title: "mcp__research-workbench__list_workspaces",
+      title: "mcp__labweave__list_workspaces",
       kind: "other",
       _meta: {
         claudeCode: {
-          toolName: "mcp__research-workbench__list_workspaces",
-          mcpServer: { name: "research-workbench", source: "dynamic" },
+          toolName: "mcp__labweave__list_workspaces",
+          mcpServer: { name: "labweave", source: "dynamic" },
         },
       },
     },
-    { _meta: { claudeCode: { toolName: "mcp__research-workbench__add_nodes" } } },
+    { _meta: { claudeCode: { toolName: "mcp__labweave__add_nodes" } } },
     {
-      title: "mcp.research-workbench.create_text_node_at",
+      title: "mcp.labweave.create_text_node_at",
       kind: "execute",
-      rawInput: { server: "research-workbench", tool: "create_text_node_at", arguments: {} },
+      rawInput: { server: "labweave", tool: "create_text_node_at", arguments: {} },
       _meta: { is_mcp_tool_call: true },
     },
   ] satisfies Partial<RequestPermissionRequest["toolCall"]>[])(
@@ -908,7 +908,7 @@ describe("LocalAgent permissions", () => {
     const codexCall = (toolCallId: string, extra: Partial<RequestPermissionRequest["toolCall"]>) => ({
       sessionUpdate: "tool_call" as const,
       toolCallId,
-      title: "mcp.research-workbench.list_workspaces",
+      title: "mcp.labweave.list_workspaces",
       kind: "execute" as const,
       ...extra,
     });
@@ -919,7 +919,7 @@ describe("LocalAgent permissions", () => {
     await f.peer.client.notify(methods.client.session.update, {
       sessionId: "s1",
       update: codexCall("shell", {
-        rawInput: { command: "mcp.research-workbench.list_workspaces" },
+        rawInput: { command: "mcp.labweave.list_workspaces" },
         _meta: { terminal_info: {} },
       }),
     });
@@ -968,7 +968,7 @@ describe("LocalAgent permissions", () => {
       request({
         options,
         toolCall: whiteboard
-          ? { toolCallId: "t", _meta: { claudeCode: { toolName: "mcp__research-workbench__x" } } }
+          ? { toolCallId: "t", _meta: { claudeCode: { toolName: "mcp__labweave__x" } } }
           : { toolCallId: "t", title: "shell" },
       }),
     );
@@ -1290,13 +1290,13 @@ describe("mapSessionUpdate", () => {
   });
 });
 
-describe("research-workbench MCP launch", () => {
+describe("labweave MCP launch", () => {
   it.each([
     [
       { node: "/node", script: "/cli.js", appHome: "/home", ownershipHelper: "/app/helper" },
       [
         {
-          name: "research-workbench",
+          name: "labweave",
           command: "/node",
           args: ["/cli.js", "mcp", "--app-home", "/home", "--ownership-helper", "/app/helper"],
           env: [],
@@ -1305,7 +1305,7 @@ describe("research-workbench MCP launch", () => {
     ],
     [
       { node: null, script: "/cli.js", appHome: "", ownershipHelper: null },
-      [{ name: "research-workbench", command: "node", args: ["/cli.js", "mcp"], env: [] }],
+      [{ name: "labweave", command: "node", args: ["/cli.js", "mcp"], env: [] }],
     ],
     [{ node: null, script: null, appHome: null, ownershipHelper: null }, []],
     [{ node: "/node", script: "", appHome: "/home", ownershipHelper: "/app/helper" }, []],

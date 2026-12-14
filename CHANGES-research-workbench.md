@@ -2165,3 +2165,10 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - `list_workspaces` 多给每块白板所在文件夹的绝对路径（`folder`），外部 AI 拼上文件卡片的路径就能自己打开 PDF、图片、Markdown。`read_pdf_text`、`search_pdf` 的 `path` 可以直接填文件卡片的相对路径。
 - 修了两处原来就有的问题：白板里有手动调过宽度的文字卡片时，命令行在白板没打开的情况下读不了它（`TextNode` 构造时要用还没加载的量字部件）；安装包用的命令行打包配置打不出来（`ClosedProjectSettings.ts` 少导出 `flushSettings`）。
 - 第三方组件的许可：jsdom 是 MIT；sharp 是 Apache-2.0，它带的 libvips 是 LGPL-3.0-or-later，以独立的动态库随包发布。
+
+### 181. 外部 AI 接入的名字改成 labweave（2026-12-14）
+
+- 原来：外部 AI（Claude Code、Codex、Claude Desktop 等）里登记的接入名是 `research-workbench`，显示名是「科研工作台」，用户在这些软件里看到的就是这两个旧名字。
+- 现在：接入名改成 `labweave`，显示名改成「LabWeave」，给 AI 的说明和报错里的「科研工作台」也改成 LabWeave。设置页给出的接入命令、AI 面板里本机 AI 程序连的白板工具都用新名字；自动放行白板工具时只认 `mcp__labweave__…`、`mcp.labweave.…` 这两种写法。
+- 以前的聊天记录里工具名还是 `research-workbench`，聊天界面照样认出来显示（只管显示，不放行）。
+- 已经用旧名字接过的外部 AI 要重新接一次；旧的那一项可以在那个软件里删掉。

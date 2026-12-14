@@ -18,20 +18,18 @@ describe("buildExternalAiMcpCommands", () => {
     };
     const args = [installed.script, "mcp", "--app-home", "/Users/me", "--ownership-helper", installed.ownershipHelper];
     const commands = buildExternalAiMcpCommands(installed)!;
-    expect(commands.claudeCode).toBe(
-      `claude mcp add --scope user research-workbench -- ${[installed.node, ...args].join(" ")}`,
-    );
-    expect(JSON.parse(commands.json).mcpServers["research-workbench"]).toEqual({ command: installed.node, args });
+    expect(commands.claudeCode).toBe(`claude mcp add --scope user labweave -- ${[installed.node, ...args].join(" ")}`);
+    expect(JSON.parse(commands.json).mcpServers["labweave"]).toEqual({ command: installed.node, args });
   });
 
   it("builds commands that paste into a shell as-is, with the app's HOME", () => {
     const commands = buildExternalAiMcpCommands(launch)!;
     const line = `/opt/homebrew/bin/node ${launch.script} mcp --app-home '${launch.appHome}'`;
-    expect(commands.claudeCode).toBe(`claude mcp add --scope user research-workbench -- ${line}`);
-    expect(commands.codex).toBe(`codex mcp add research-workbench -- ${line}`);
+    expect(commands.claudeCode).toBe(`claude mcp add --scope user labweave -- ${line}`);
+    expect(commands.codex).toBe(`codex mcp add labweave -- ${line}`);
     expect(JSON.parse(commands.json)).toEqual({
       mcpServers: {
-        "research-workbench": {
+        labweave: {
           command: "/opt/homebrew/bin/node",
           args: [launch.script, "mcp", "--app-home", launch.appHome],
         },
@@ -41,7 +39,7 @@ describe("buildExternalAiMcpCommands", () => {
 
   it("falls back to node on PATH and leaves out --app-home when unknown", () => {
     const commands = buildExternalAiMcpCommands({ ...launch, node: null, appHome: null })!;
-    expect(commands.codex).toBe(`codex mcp add research-workbench -- node ${launch.script} mcp`);
+    expect(commands.codex).toBe(`codex mcp add labweave -- node ${launch.script} mcp`);
   });
 
   it("has nothing to offer when the build carries no command-line entry", () => {

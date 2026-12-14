@@ -19,8 +19,10 @@ export function getAIToolPartName(part: ToolPartLike): string {
   throw new Error("AI tool part does not contain a tool name");
 }
 
-// Claude Code 报 mcp__research-workbench__dump_workspace，Codex 报 mcp.research-workbench.dump_workspace
-const WHITEBOARD_TOOL_PREFIX = /^(?:mcp__research-workbench__|mcp\.research-workbench\.)([A-Za-z0-9_]+)$/;
+// Claude Code 报 mcp__labweave__dump_workspace，Codex 报 mcp.labweave.dump_workspace。
+// 2026-12 以前叫 research-workbench：旧的聊天记录里还是这个名字，照样认出来显示（只管显示，不管放行）
+const WHITEBOARD_TOOL_PREFIX =
+  /^(?:mcp__(?:labweave|research-workbench)__|mcp\.(?:labweave|research-workbench)\.)([A-Za-z0-9_]+)$/;
 
 /** 白板工具（应用内的、本机程序经 MCP 调的）都换回工具本名，界面按本名查白话说明；别的工具原样返回 */
 export function baseToolName(name: string): string {

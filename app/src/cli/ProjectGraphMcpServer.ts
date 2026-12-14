@@ -1,4 +1,4 @@
-// 让外部 AI（Claude Code、Codex、Cursor 等）通过 MCP 操作科研工作台的白板。
+// 让外部 AI（Claude Code、Codex、Cursor 等）通过 MCP 操作 LabWeave 的白板。
 // 工具就是命令行的那套内置工具，每个多一个 workspace 参数；调用时和命令行一样分流：
 // 工作区开在程序里就交给程序执行（改动马上出现、能撤销），没开就直接改文件。
 
@@ -37,9 +37,9 @@ import {
 } from "./ExternalAiWorkspace";
 import type { PathRoutedInvocationOptions, ProjectGraphCliRuntime } from "./ProjectGraphCliRuntime";
 
-export const MCP_SERVER_NAME = "research-workbench";
+export const MCP_SERVER_NAME = "labweave";
 
-const INSTRUCTIONS = `这是「科研工作台」（一个白板程序）的接口。研究文件夹里的每个 .prg 文件是一个工作区，也就是一块白板。
+const INSTRUCTIONS = `这是 LabWeave（研究白板程序）的接口。研究文件夹里的每个 .prg 文件是一个工作区，也就是一块白板。
 
 - 先调用 list_workspaces，看有哪些工作区、哪些正开在程序里。
 - 其他工具都要传 workspace：工作区名字（可以不带 .prg），或相对研究文件夹的路径。
@@ -87,7 +87,7 @@ function workspaceResourceUri(relPath: string): string {
 }
 
 function noFolderResult(): CallToolResult {
-  return errorResult("NO_RESEARCH_FOLDER", "科研工作台还没有选研究文件夹，请用户先在程序里选一个。");
+  return errorResult("NO_RESEARCH_FOLDER", "LabWeave 还没有选研究文件夹，请用户先在程序里选一个。");
 }
 
 async function listWorkspaces(deps: ExternalAiMcpDependencies, root: string) {
@@ -108,7 +108,7 @@ async function listWorkspaces(deps: ExternalAiMcpDependencies, root: string) {
 
 export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Server {
   const server = new Server(
-    { name: MCP_SERVER_NAME, title: "科研工作台", version: deps.version },
+    { name: MCP_SERVER_NAME, title: "LabWeave", version: deps.version },
     { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
   );
 
@@ -134,7 +134,7 @@ export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Serv
     if (!isToolAllowedForExternalAi(definition, readExternalAiPermissions(settings))) {
       return errorResult(
         "TOOL_DISABLED",
-        `用户在科研工作台的设置里关掉了这一类工具（设置 → AI → 外部 AI），${name} 现在不能用。`,
+        `用户在 LabWeave 的设置里关掉了这一类工具（设置 → AI → 外部 AI），${name} 现在不能用。`,
       );
     }
     if (!root) return noFolderResult();
@@ -173,7 +173,7 @@ export function createExternalAiMcpServer(deps: ExternalAiMcpDependencies): Serv
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const { uri } = request.params;
     const root = researchFolderOf(deps.readSettings());
-    if (!root) throw new Error("科研工作台还没有选研究文件夹");
+    if (!root) throw new Error("LabWeave 还没有选研究文件夹");
     if (!uri.startsWith(RESOURCE_PREFIX)) throw new Error(`不认识的资源：${uri}`);
     const relPath = uri.slice(RESOURCE_PREFIX.length).split("/").map(decodeURIComponent).join("/");
     const resolved = resolveWorkspace(root, relPath);

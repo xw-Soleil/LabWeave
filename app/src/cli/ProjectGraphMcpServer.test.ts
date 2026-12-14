@@ -103,7 +103,7 @@ describe("external AI MCP server", () => {
   });
   it("introduces itself and lists every tool with a required workspace parameter", async () => {
     const client = await connect();
-    expect(client.getServerVersion()).toMatchObject({ name: "research-workbench", version: "test" });
+    expect(client.getServerVersion()).toMatchObject({ name: "labweave", version: "test" });
     expect(client.getInstructions()).toContain("list_workspaces");
 
     const { tools } = await client.listTools();

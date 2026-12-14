@@ -71,7 +71,7 @@ function describeWorkspace(context: LocalAgentPromptContext): string {
   if (context.noBoard)
     return "现在没有打开白板，这段对话归研究文件夹，白板工具用不了。用户正在读的文档见 <reading-context>；需要时直接读研究文件夹里的文件。";
   const tools = context.tools ?? (context.workspace ? "workspace" : "none");
-  if (tools === "board") return "research-workbench 的白板工具直接作用于用户正在看的这块白板，不用填 workspace。";
+  if (tools === "board") return "labweave 的白板工具直接作用于用户正在看的这块白板，不用填 workspace。";
   if (tools === "workspace" && context.workspace)
     return `当前工作区相对研究文件夹的路径：${JSON.stringify(context.workspace)}。调用白板工具时 workspace 填这个路径。`;
   return "白板工具现在用不了（白板还没保存，或这个程序连不上），只能根据下面的白板文字版回答。";
@@ -93,7 +93,7 @@ export function buildLocalAgentPrompt(
   if (isLocalAgentCommand(text)) return [{ type: "text", text: text.trim() }];
   const guide = context.noBoard
     ? RESEARCH_ASSISTANT_GUIDE
-    : `${RESEARCH_ASSISTANT_GUIDE}\n需要更细的信息时可以调用工具查看白板对象；提到 n1、e1 这样的对象引用时用反引号包裹，方便用户点击定位。可以通过 research-workbench 的工具修改白板，改之前先说明要做什么。`;
+    : `${RESEARCH_ASSISTANT_GUIDE}\n需要更细的信息时可以调用工具查看白板对象；提到 n1、e1 这样的对象引用时用反引号包裹，方便用户点击定位。可以通过 labweave 的工具修改白板，改之前先说明要做什么。`;
   return [
     {
       type: "text",

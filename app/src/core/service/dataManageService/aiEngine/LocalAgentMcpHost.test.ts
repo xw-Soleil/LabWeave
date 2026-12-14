@@ -106,7 +106,7 @@ describe("LocalAgentMcpHost", () => {
     expect(tools.servers).toEqual([
       {
         type: "http",
-        name: "research-workbench",
+        name: "labweave",
         url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:4321\/mcp\/[0-9a-f-]{36}$/),
         headers: [{ name: "Authorization", value: "Bearer secret" }],
       },
