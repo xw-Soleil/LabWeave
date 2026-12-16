@@ -131,16 +131,20 @@ function FloatingCorners() {
           <TooltipTrigger>
             <Button
               variant="ghost"
-              size="icon"
-              className="size-7"
+              size="sm"
+              className={cn(
+                "h-7 gap-1.5 rounded-md text-[13px] has-[>svg]:px-2",
+                focus && "bg-foreground/[0.075] text-foreground",
+              )}
               aria-label={focusLabel}
               aria-pressed={focus}
               onClick={toggleFocusMode}
             >
               {focus ? <Minimize /> : <Scan />}
+              <span className="max-sm:hidden">{t(focus ? "shell.leaveFocusLabel" : "shell.focusLabel")}</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{focusLabel}</TooltipContent>
+          <TooltipContent>{t(focus ? "shell.leaveFocusHint" : "shell.focusHint")}</TooltipContent>
         </Tooltip>
         <ThemeModeSwitch />
         <Tooltip>

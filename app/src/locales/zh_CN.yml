@@ -3271,6 +3271,10 @@ research:
     hideChat: 收起聊天
     focusMode: 专注模式
     exitFocus: 退出专注模式
+    focusLabel: 专注
+    leaveFocusLabel: 退出专注
+    focusHint: 隐藏左侧工具栏、两侧面板和底部状态栏
+    leaveFocusHint: 退出专注，恢复之前的布局
   statusBar:
     outsideFolder: 研究文件夹外
     outsideFolderHint: 这块白板不在当前项目里，是临时打开的。照常保存，但不生成 AI 文字版，不进最近文件，下次启动不会自动打开，外部 AI 也改不了它。想纳入当前项目，用「另存为」存进研究文件夹。
@@ -3331,7 +3335,7 @@ research:
         title: 在 Finder 中显示
       researchFocusWorkspace:
         title: 白板
-        description: 回到当前白板
+        description: 展开或收起左侧的白板列表
       researchToggleAIChat:
         title: 聊天
         description: 打开或收起右侧的聊天面板
@@ -3899,6 +3903,8 @@ research:
     done: "已导出 {{name}}"
   workspace:
     title: 白板
+    search: 搜索白板
+    noMatch: 没有匹配的白板
     noFolder: 还没有选择研究文件夹
     empty: 当前项目里还没有白板
     opened: 已打开

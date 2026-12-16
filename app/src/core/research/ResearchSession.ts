@@ -51,11 +51,11 @@ import FileManagerWindow, { pickResearchProject } from "@/sub/FileManagerWindow"
 import { exists, readDir } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
 import { atom } from "jotai";
-import { FolderOpen } from "lucide-react";
+import { FolderOpen, LayoutDashboard } from "lucide-react";
 import { toast } from "sonner";
 import { URI } from "vscode-uri";
 
-export type ResearchPanel = "files" | "ai" | "tasks";
+export type ResearchPanel = "boards" | "files" | "ai" | "tasks";
 
 export interface ResearchWorkspaceItem {
   absPath: string;
@@ -66,8 +66,6 @@ export interface ResearchWorkspaceItem {
   mtime?: number;
 }
 
-/** 竖栏「工作区」按钮旁的弹出列表是否打开（快捷键也走 focusWorkspace 事件，所以状态放这里） */
-export const workspacePopoverOpenAtom = atom(false);
 /** 研究文件夹或其中的工作区变了（RESEARCH_FILES_CHANGED_EVENT），列表需要重新读取时加一 */
 export const researchFilesVersionAtom = atom(0);
 
@@ -98,7 +96,12 @@ function toStoredPath(fsPath: string) {
   return ResearchFolder.getRoot() ? ResearchFolder.toRelative(fsPath) : fsPath.replace(/\\/g, "/");
 }
 
-const panelTabIds: Record<ResearchPanel, Set<string>> = { files: new Set(), ai: new Set(), tasks: new Set() };
+const panelTabIds: Record<ResearchPanel, Set<string>> = {
+  boards: new Set(),
+  files: new Set(),
+  ai: new Set(),
+  tasks: new Set(),
+};
 
 /** 面板模块打开标签页后调用，竖栏和会话记录就能准确认出它 */
 export function markResearchPanelTab(panel: ResearchPanel, tabId: string) {
@@ -110,6 +113,7 @@ function looksLikePanel(panel: ResearchPanel, tab: Tab) {
   if (!(tab instanceof ComponentTab) || tab.closable) return false;
   // 「任务」页签一打开就登记了，用不着猜
   if (panel === "tasks") return false;
+  if (panel === "boards") return tab.icon === LayoutDashboard;
   if (panel === "files") return tab.icon === FolderOpen;
   return tab.contextTarget === "activeResourceTab" && tab.titleBarOverlay && !tab.closeOnEscape && tab.title === "";
 }
@@ -152,11 +156,6 @@ export function findMainProject(): Project | undefined {
     if (isProject(any)) return any;
   }
   return tabs.find(isProject);
-}
-
-export function focusMainWorkspace() {
-  const project = findMainProject();
-  if (project) TabWorkspace.focus(project.id);
 }
 
 /** 研究文件夹里的 .prg 加上已打开的非临时工作区 */
@@ -443,7 +442,10 @@ export async function promptNewWorkspace(): Promise<string | null> {
 }
 
 export async function openResearchPanel(panel: ResearchPanel) {
-  if (panel === "files") {
+  if (panel === "boards") {
+    const { openBoardList } = await import("./BoardList");
+    openBoardList();
+  } else if (panel === "files") {
     FileManagerWindow.open();
   } else if (panel === "tasks") {
     (await import("./TaskPanel")).default.open();
@@ -452,7 +454,7 @@ export async function openResearchPanel(panel: ResearchPanel) {
   }
 }
 
-const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { files: "left", ai: "right", tasks: "left" };
+const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { boards: "left", files: "left", ai: "right", tasks: "left" };
 
 /**
  * 竖栏按钮、快捷键切换面板。面板在左右侧栏里时（默认）只切换固定/收起，不关掉，
@@ -465,7 +467,8 @@ export async function toggleResearchPanel(panel: ResearchPanel) {
   const fromNotes = panel === "tasks" && store.get(taskKindAtom) === "note";
   if (fromNotes) store.set(taskKindAtom, "task");
   if (tab && !edge) {
-    if (panel === "files") await FileManagerWindow.toggle();
+    if (panel === "boards") TabWorkspace.focus(tab.id);
+    else if (panel === "files") await FileManagerWindow.toggle();
     else if (panel === "tasks") await (await import("./TaskPanel")).default.toggle();
     else (await import("@/sub/AIWindow")).default.toggle();
     return;
@@ -536,6 +539,8 @@ export function renameSessionWorkspace(oldPath: string, newPath: string) {
 export function persistResearchSession() {
   if (!sessionTracking) return;
   const active = store.get(activeResourceTabAtom);
+  const boards = findResearchPanelTab("boards");
+  const left = findTabGroup(store.get(tabGroupRootAtom), FIXED_SIDE_GROUP_IDS.left);
   const openWorkspaces = openFileProjects()
     .filter((project) => !isTemporaryWorkspace(project))
     .map((project) => toStoredPath(project.uri.fsPath));
@@ -555,6 +560,8 @@ export function persistResearchSession() {
       files: !!findResearchPanelTab("files"),
       ai: !!findResearchPanelTab("ai"),
       tasks: !!findResearchPanelTab("tasks"),
+      // 白板列表按需加载，只有上次停在列表时才恢复，避免它盖住后来切回的文件树。
+      ...(boards && left?.activeTabId === boards.id ? { boards: true } : {}),
     },
   };
   if (JSON.stringify(next) !== JSON.stringify(Settings.researchSession)) {
@@ -607,7 +614,7 @@ export async function startResearchSession(): Promise<boolean> {
   // 面板按上次固定没固定显示：恢复时打开面板不算「要用它」，不自动固定
   await withoutAutoPin(async () => {
     // 同一侧最后打开的面板在前面，默认左边看文件，右边看聊天。
-    for (const panel of ["tasks", "files", "ai"] as const) {
+    for (const panel of ["tasks", "files", "boards", "ai"] as const) {
       if (!session.panels[panel]) continue;
       try {
         await openResearchPanel(panel);
@@ -638,10 +645,10 @@ function handle(task: () => Promise<unknown>) {
 /** 注册竖栏、快捷键、菜单发出的工作区事件；返回取消注册函数 */
 export function registerResearchSession() {
   const unsubscribers = [
-    onResearchEvent("focusWorkspace", () => {
-      focusMainWorkspace();
-      store.set(workspacePopoverOpenAtom, true);
-    }),
+    onResearchEvent(
+      "focusWorkspace",
+      handle(() => toggleResearchPanel("boards")),
+    ),
     onResearchEvent("newWorkspace", handle(promptNewWorkspace)),
     onResearchEvent("chooseFolder", handle(chooseResearchFolder)),
     onResearchEvent("switchProject", (detail) => {

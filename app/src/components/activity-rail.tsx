@@ -1,24 +1,19 @@
 import { Button } from "@/components/ui/button";
-import { FileName } from "@/components/ui/file-name";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Project } from "@/core/Project";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
-import {
-  findResearchPanelTab,
-  listResearchWorkspaces,
-  openResearchWorkspace,
-  peekFilesPanel,
-  researchFilesVersionAtom,
-  workspacePopoverOpenAtom,
-  type ResearchWorkspaceItem,
-} from "@/core/research/ResearchSession";
+import { findResearchPanelTab, peekFilesPanel } from "@/core/research/ResearchSession";
 import { emitResearchEvent } from "@/core/research/ResearchShell";
-import { isSidePanelShown, leaveSidePeekArea, sideEdgeOfGroup, useSidePanelStates } from "@/core/research/SidePanels";
+import {
+  focusModeAtom,
+  isSidePanelShown,
+  leaveSidePeekArea,
+  sideEdgeOfGroup,
+  useSidePanelStates,
+} from "@/core/research/SidePanels";
 import { enterStageReview, leaveStageReview, stageReviewAtom } from "@/core/research/StageReview";
 import { stageReviewFailed } from "@/core/research/StageReviewTray";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
-import { Settings } from "@/core/service/Settings";
 import { findTabGroupByTabId, type FixedSideEdge } from "@/core/TabGroup";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { InspirationTab, openInspirationTab } from "@/core/research/InspirationTab";
@@ -28,22 +23,18 @@ import SettingsWindow from "@/sub/SettingsWindow";
 import { cn } from "@/utils/cn";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
 import { isMac } from "@/utils/platform";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtomValue } from "jotai";
 import {
   ClipboardList,
   FolderOpen,
-  FolderSearch,
   LayoutDashboard,
   Library,
   Lightbulb,
   ListTodo,
-  LoaderCircle,
-  Plus,
   Settings as SettingsIcon,
 } from "lucide-react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
 
 /*
  * 演示模式下画布铺满窗口，工具栏在悬停时浮出。这些都不在缩放层里，所以手动乘 UI 缩放。
@@ -82,7 +73,6 @@ function RailButton({
   active,
   onClick,
   children,
-  buttonRef,
   unavailableHint,
   peekEdge,
   onPeek,
@@ -93,7 +83,6 @@ function RailButton({
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
-  buttonRef?: React.Ref<HTMLButtonElement>;
   /** 有值时按钮变灰、点了没反应，提示框改显示这句说明；不用 disabled，否则悬停时不出提示框 */
   unavailableHint?: string;
   /** 鼠标停在按钮上会弹出这一侧的侧栏 */
@@ -109,7 +98,6 @@ function RailButton({
     <Tooltip open={!hideTooltip && tooltipOpen} onOpenChange={setTooltipOpen}>
       <TooltipTrigger>
         <Button
-          ref={buttonRef}
           variant="ghost"
           aria-label={label}
           aria-pressed={unavailable ? undefined : active}
@@ -136,119 +124,6 @@ function RailButton({
   );
 }
 
-function WorkspaceList({ onOpened }: { onOpened: () => void }) {
-  const { t } = useTranslation("research");
-  const tabs = useAtomValue(tabsAtom);
-  const filesVersion = useAtomValue(researchFilesVersionAtom);
-  const [root, setRoot] = useState(ResearchFolder.getRoot());
-  const [items, setItems] = useState<ResearchWorkspaceItem[] | null>(null);
-  const [error, setError] = useState("");
-  const openCount = tabs.filter((tab) => tab instanceof Project && !tab.closing && tab.uri.scheme === "file").length;
-
-  useEffect(() => Settings.watch("researchFolderPath", setRoot), []);
-
-  useEffect(() => {
-    let disposed = false;
-    setError("");
-    listResearchWorkspaces().then(
-      (result) => !disposed && setItems(result),
-      (reason: unknown) => !disposed && setError(String(reason)),
-    );
-    return () => {
-      disposed = true;
-    };
-  }, [root, filesVersion, openCount]);
-
-  const folderName = root ? (root.split(/[\\/]/).filter(Boolean).pop() ?? root) : "";
-
-  return (
-    <div className="flex flex-col gap-2 text-[13px]">
-      <div className="flex min-w-0 items-baseline justify-between gap-2 px-2">
-        <span className="shrink-0 font-semibold">{t("workspace.title")}</span>
-        {root ? (
-          <FileName
-            name={folderName}
-            title={root}
-            keepExtension={false}
-            className="text-muted-foreground text-[11px]"
-          />
-        ) : (
-          <span className="text-muted-foreground text-[11px]">{t("workspace.noFolder")}</span>
-        )}
-      </div>
-      <div className="flex max-h-72 flex-col overflow-y-auto">
-        {error ? (
-          <span className="text-destructive px-2 text-[12px]">{t("workspace.listFailed", { message: error })}</span>
-        ) : items === null ? (
-          <LoaderCircle className="text-muted-foreground m-2 size-4 animate-spin" />
-        ) : items.length === 0 ? (
-          <span className="text-muted-foreground px-2 text-[12px]">
-            {root ? t("workspace.empty") : t("workspace.noFolder")}
-          </span>
-        ) : (
-          items.map((item) => (
-            <button
-              key={item.absPath}
-              type="button"
-              className="hover:bg-accent flex min-w-0 cursor-pointer flex-col items-stretch rounded-[6px] px-2 py-1 text-left"
-              onClick={() => {
-                onOpened();
-                openResearchWorkspace(item.absPath).catch((reason: unknown) =>
-                  toast.error(t("workspace.failed", { message: String(reason) })),
-                );
-              }}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <FileName name={item.name} title={item.absPath} tailChars={2} className="flex-1" />
-                {/* 和文件面板一样，已打开的工作区只标一个小圆点 */}
-                {item.open && (
-                  <span
-                    role="img"
-                    aria-label={t("workspace.opened")}
-                    title={t("workspace.opened")}
-                    className="bg-primary size-1.5 shrink-0 rounded-full"
-                  />
-                )}
-              </span>
-              <FileName
-                name={item.relPath}
-                title={item.absPath}
-                tailChars={2}
-                className="text-muted-foreground text-[11px]"
-              />
-            </button>
-          ))
-        )}
-      </div>
-      <div className="flex gap-2 border-t px-2 pt-2">
-        <Button
-          size="sm"
-          className="h-7 flex-1 rounded-[6px] text-[13px]"
-          onClick={() => {
-            onOpened();
-            emitResearchEvent("newWorkspace");
-          }}
-        >
-          <Plus />
-          {t("workspace.new")}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-7 rounded-[6px] text-[13px]"
-          onClick={() => {
-            onOpened();
-            emitResearchEvent("chooseFolder");
-          }}
-        >
-          <FolderSearch />
-          {root ? t("workspace.changeFolder") : t("workspace.chooseFolder")}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 /**
  * 左侧切换工作区和各类资料，聊天由右上角的按钮控制。
  * 按钮只发 research 事件，真正干活的模块各自监听。
@@ -257,9 +132,8 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   const { t } = useTranslation("research");
   const tabs = useAtomValue(tabsAtom);
   const root = useAtomValue(tabGroupRootAtom);
+  const focused = useAtomValue(focusModeAtom);
   const sideStates = useSidePanelStates();
-  const [popoverOpen, setPopoverOpen] = useAtom(workspacePopoverOpenAtom);
-  const workspaceButtonRef = useRef<HTMLButtonElement>(null);
   const review = useAtomValue(stageReviewAtom);
   // 启动一秒后（让开恢复标签页那一阵）先把文献库读好，第一次点开直接有内容
   useEffect(() => {
@@ -268,7 +142,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   }, []);
 
   // 面板在侧栏里时，按钮亮着表示「侧栏显示着，最前面就是它」；不在侧栏里（定制成了浮动等）时，打开着就算
-  const panelShown = (panel: "files" | "tasks") => {
+  const panelShown = (panel: "boards" | "files" | "tasks") => {
     const tab = findResearchPanelTab(panel, tabs);
     if (!tab) return false;
     const group = findTabGroupByTabId(root, tab.id);
@@ -279,6 +153,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   const hasWorkspace = tabs.some((tab) => tab instanceof Project && !tab.closing);
   const activeTab = useAtomValue(activeTabAtom);
   const docked = !isClassroomMode;
+  if (focused) return null;
 
   const toggleReview = () => {
     if (review) {
@@ -317,35 +192,14 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
     >
       {/* 共用一个 Provider：在相邻按钮之间移动时提示框立刻切换，不用每个都再等一次 */}
       <TooltipProvider>
-        <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-          <PopoverAnchor asChild>
-            <div>
-              <RailButton
-                label={t("shell.rail.workspace")}
-                keyBindId="researchFocusWorkspace"
-                active={popoverOpen}
-                buttonRef={workspaceButtonRef}
-                onClick={() => {
-                  if (popoverOpen) setPopoverOpen(false);
-                  else emitResearchEvent("focusWorkspace");
-                }}
-              >
-                <LayoutDashboard />
-              </RailButton>
-            </div>
-          </PopoverAnchor>
-          <PopoverContent
-            side="right"
-            align="start"
-            className="w-80 rounded-[8px] p-2"
-            onInteractOutside={(event) => {
-              // 点竖栏按钮本身由按钮自己切换，避免先被关掉又立刻打开
-              if (workspaceButtonRef.current?.contains(event.target as Node)) event.preventDefault();
-            }}
-          >
-            <WorkspaceList onOpened={() => setPopoverOpen(false)} />
-          </PopoverContent>
-        </Popover>
+        <RailButton
+          label={t("shell.rail.workspace")}
+          keyBindId="researchFocusWorkspace"
+          active={panelShown("boards")}
+          onClick={() => emitResearchEvent("focusWorkspace")}
+        >
+          <LayoutDashboard />
+        </RailButton>
         <RailButton
           label={t("shell.rail.files")}
           keyBindId="researchToggleFileManager"

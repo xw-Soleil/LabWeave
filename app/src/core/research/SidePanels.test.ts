@@ -11,6 +11,7 @@ vi.mock("@/state", async () => {
 
 import {
   decidePanelToggle,
+  focusModeAtom,
   edgeToRevealOnActivate,
   getSidePanelStates,
   isPeekHeld,
@@ -49,6 +50,18 @@ describe("temporary sidebar layout", () => {
     expect(localStorage.getItem("pg-research-side-pinned-left")).toBe("true");
     toggleFocusMode();
     expect(getSidePanelStates().left.pinned).toBe(true);
+    expect(getSidePanelStates().right.pinned).toBe(false);
+  });
+
+  it("keeps focus mode distinct from a workspace with both panels already closed", async () => {
+    const { store } = await import("@/state");
+    setSidePanelPinned("left", false);
+    setSidePanelPinned("right", false);
+    toggleFocusMode();
+    expect(store.get(focusModeAtom)).toBe(true);
+    toggleFocusMode();
+    expect(store.get(focusModeAtom)).toBe(false);
+    expect(getSidePanelStates().left.pinned).toBe(false);
     expect(getSidePanelStates().right.pinned).toBe(false);
   });
 

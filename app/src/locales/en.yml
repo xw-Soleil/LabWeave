@@ -3056,6 +3056,10 @@ research:
     hideChat: Hide chat
     focusMode: Focus mode
     exitFocus: Exit focus mode
+    focusLabel: Focus
+    leaveFocusLabel: Exit focus
+    focusHint: Hide the activity bar, side panels and status bar
+    leaveFocusHint: Exit focus and restore the previous layout
   statusBar:
     outsideFolder: Outside research folder
     outsideFolderHint: This board is outside the current project and was opened temporarily. It saves as usual, but gets no AI text copy, stays out of recent files, is not reopened on the next launch, and external AI cannot change it. To include it in the current project, use Save As to store it in the research folder.
@@ -3116,7 +3120,7 @@ research:
         title: Show in Finder
       researchFocusWorkspace:
         title: Boards
-        description: Go back to the current board
+        description: Show or hide the board list on the left
       researchToggleAIChat:
         title: Chat
         description: Show or hide chat on the right
@@ -3684,6 +3688,8 @@ research:
     done: "Exported {{name}}"
   workspace:
     title: Boards
+    search: Search boards
+    noMatch: No matching boards
     noFolder: No research folder chosen yet
     empty: No boards in the current project yet
     opened: Open

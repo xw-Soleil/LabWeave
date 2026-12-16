@@ -110,7 +110,11 @@ vi.mock("@/core/service/GlobalMenu", () => ({
 import { Project, ProjectState } from "@/core/Project";
 import { DocumentTab } from "./DocumentTab";
 import { TabWorkspace } from "@/core/TabWorkspace";
+import { FIXED_SIDE_GROUP_IDS, findTabGroupByTabId } from "@/core/TabGroup";
+import { getSidePanelStates, setSidePanelPinned } from "./SidePanels";
 import {
+  findResearchPanelTab,
+  toggleResearchPanel,
   isTabVisibleInWorkspace,
   listResearchWorkspaces,
   persistResearchSession,
@@ -175,6 +179,30 @@ describe("ResearchSession", () => {
     addProject(URI.file("/research/a.prg"));
     persistResearchSession();
     expect(mocks.settings.researchSession.openWorkspaces).toEqual([]);
+  });
+
+  it("toggles a single board list on the left without switching away from the current document", async () => {
+    addProject(URI.file("/research/a.prg"));
+    const doc = Object.assign(new DocumentTab("/research/paper.pdf", "pdf"), { uri: URI.file("/research/paper.pdf") });
+    store.set(tabsAtom, [...store.get(tabsAtom), doc]);
+    store.set(activeResourceTabAtom, doc);
+    store.set(activeTabAtom, doc);
+    setSidePanelPinned("left", true);
+    setResearchSessionTracking(true);
+    await toggleResearchPanel("boards");
+    const list = findResearchPanelTab("boards")!;
+    expect(findTabGroupByTabId(store.get(tabGroupRootAtom), list.id)?.id).toBe(FIXED_SIDE_GROUP_IDS.left);
+    expect(store.get(activeResourceTabAtom)).toBe(doc);
+    expect(mocks.onOpenFile).not.toHaveBeenCalled();
+    persistResearchSession();
+    expect(mocks.settings.researchSession.panels).toMatchObject({ boards: true });
+    await toggleResearchPanel("boards");
+    expect(getSidePanelStates().left.pinned).toBe(false);
+    await toggleResearchPanel("boards");
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    expect(findResearchPanelTab("boards")).toBe(list);
+    expect(store.get(tabsAtom)).toHaveLength(3);
+    expect(store.get(activeResourceTabAtom)).toBe(doc);
   });
 
   it("records open file workspaces relative to the research folder", () => {

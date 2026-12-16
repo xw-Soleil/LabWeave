@@ -437,8 +437,9 @@ function SidePanelOverlay({
   const ai = findResearchPanelTab("ai", tabs);
   const tasks = findResearchPanelTab("tasks", tabs);
   const files = findResearchPanelTab("files", tabs);
-  // 左边的文件和记录用竖栏切换，右边的聊天自带标题栏。用户自行拖入其他面板时保留普通页签。
-  const workspaceTools = tabs.every((tab) => tab === files || tab === tasks || tab === ai);
+  const boards = findResearchPanelTab("boards", tabs);
+  // 白板列表、文件和记录由竖栏切换，聊天自带标题栏。拖入其他面板时保留普通页签。
+  const workspaceTools = tabs.every((tab) => tab === boards || tab === files || tab === tasks || tab === ai);
   const records = workspaceTools && !!tasks && activeTab === tasks;
   const [kind, setKind] = useAtom(taskKindAtom, { store });
 
@@ -752,7 +753,11 @@ export default function DockedArea({
   const leftPinned = leftTabs.length > 0 && sideStates.left.pinned;
   const rightPinned = rightTabs.length > 0 && sideStates.right.pinned;
   // 贴边排法：正文让开竖栏和固定住的侧栏，中间没有空隙
-  const dockedLeft = leftPinned && !compact ? `calc(${RIBBON_WIDTH} + ${sideWidths.left}px)` : RIBBON_WIDTH;
+  const dockedLeft = focused
+    ? "0px"
+    : leftPinned && !compact
+      ? `calc(${RIBBON_WIDTH} + ${sideWidths.left}px)`
+      : RIBBON_WIDTH;
   const dockedRight = rightPinned && viewport >= 530 ? `${sideWidths.right}px` : "0px";
   const splitDocked = docked && main?.type === "split";
 
@@ -762,7 +767,7 @@ export default function DockedArea({
     const activeTab = shownTabOf(group, groupTabs);
     const project = activeTab instanceof Project ? activeTab : undefined;
     const pageLeft =
-      !edges.left || splitDocked
+      focused || !edges.left || splitDocked
         ? "0px"
         : docked
           ? dockedLeft
@@ -807,7 +812,7 @@ export default function DockedArea({
             top: project && !docked ? 0 : pageTop,
             left: dockLeft,
             right: dockRight,
-            bottom: project && docked ? STATUS_HEIGHT : 0,
+            bottom: project && docked && !focused ? STATUS_HEIGHT : 0,
           }}
         >
           {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
@@ -841,7 +846,7 @@ export default function DockedArea({
             variant={docked ? "strip" : "floating"}
           />
         </div>
-        {project && (
+        {project && !focused && (
           <ResearchStatusBar
             key={project.id}
             project={project}
@@ -931,7 +936,7 @@ export default function DockedArea({
         <SideEdgeTrigger edge="right" onPeek={() => enterSidePeekTrigger("right")} docked={docked} />
       )}
       {/* 常规模式由右上角的聊天按钮打开。 */}
-      {!docked && rightTabs.length > 0 && !isSidePanelShown(sideStates.right) && (
+      {!focused && !docked && rightTabs.length > 0 && !isSidePanelShown(sideStates.right) && (
         <SideBubble isAI={rightActive !== undefined && rightActive === aiTab} />
       )}
     </div>
