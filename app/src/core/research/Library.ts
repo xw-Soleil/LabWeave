@@ -932,6 +932,18 @@ export function loadedLibraryTags(root: string): string[] {
   return [...new Set(kept.snapshot.items.filter((item) => !item.trashed).flatMap((item) => item.tags))];
 }
 
+/** 已经读好的那份文献库里带 PDF 的文献（灵感库里挑「文献位置」用）；还没读过就是空的，不为这个去读盘 */
+export function loadedLibraryPapers(root: string): { title: string; detail: string; path: string }[] {
+  if (!root || kept?.root !== root) return [];
+  return kept.snapshot.items
+    .filter((item) => !item.trashed && item.pdfPath)
+    .map((item) => ({
+      title: item.title,
+      detail: [item.authors[0], item.year].filter(Boolean).join(" · "),
+      path: item.pdfPath!,
+    }));
+}
+
 export function useLibrary(root: string | null): LibraryState {
   const [state, setState] = useState<{ root: string | null } & Omit<LibraryState, "refresh" | "reloadAll">>(() => {
     const snapshot = kept?.root === root ? kept.snapshot : null;

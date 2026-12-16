@@ -272,6 +272,7 @@ describe("macOS system menus (research menu)", () => {
       "researchToggleFileManager",
       "researchOpenInspiration",
       "researchQuickCapture",
+      "researchSnipCapture",
       "Separator",
       "researchToggleAlwaysOnTop",
     ]);

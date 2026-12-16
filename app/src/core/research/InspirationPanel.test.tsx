@@ -7,7 +7,10 @@ const mocks = vi.hoisted(() => ({
   disk: new Map<string, string>(),
   root: "/research/课题",
   libraryTags: [] as string[],
+  papers: [] as { title: string; detail: string; path: string }[],
+  openDocuments: [] as { path: string; kind: "pdf" | "markdown"; title: string; page?: number }[],
   toastError: vi.fn(),
+  storeImage: vi.fn(),
   drop: vi.fn(),
   boardAt: vi.fn<(x: number, y: number) => boolean>(() => false),
   preview: vi.fn<(root: string, url: string, deps?: unknown, options?: { retry?: boolean }) => Promise<unknown>>(
@@ -66,7 +69,7 @@ vi.mock("react-i18next", () => {
 });
 // 和程序里一样是 zh_CN（不是合法的语言标签）：卡片上的日期、时间要能照常显示
 vi.mock("i18next", () => ({ default: { exists: () => true, t: (key: string) => key, language: "zh_CN" } }));
-vi.mock("sonner", () => ({ toast: { error: mocks.toastError, warning: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError, warning: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: Object.assign(() => null, { confirm: vi.fn(async () => true) }),
   DialogContent: () => null,
@@ -91,16 +94,19 @@ vi.mock("./InspirationToBoard", () => ({
   revealPlacedInspiration: mocks.reveal,
   sendInspirationToBoard: vi.fn(),
 }));
-vi.mock("./Library", () => ({ loadedLibraryTags: () => mocks.libraryTags }));
+vi.mock("./Library", () => ({
+  loadedLibraryTags: () => mocks.libraryTags,
+  loadedLibraryPapers: () => mocks.papers,
+}));
 vi.mock("./NodeRecordMedia", () => ({
   importProjectImages: vi.fn(),
   loadProjectImagePreview: vi.fn(() => new Promise(() => undefined)),
   pasteProjectImage: vi.fn(),
-  storeProjectImage: vi.fn(),
+  storeProjectImage: mocks.storeImage,
 }));
 vi.mock("./ReadingContext", async () => {
   const { atom } = await import("jotai");
-  return { askAiAboutQuote: mocks.askAi, readingContextAtom: atom(null) };
+  return { askAiAboutQuote: mocks.askAi, readingContextAtom: atom(null), openDocuments: () => mocks.openDocuments };
 });
 vi.mock("./ResearchFolder", () => ({
   ResearchFolder: {
@@ -111,7 +117,14 @@ vi.mock("./ResearchFolder", () => ({
   },
 }));
 
-import { INSPIRATION_CHANGED_EVENT, parseInspirations, serializeInspirations, type Inspiration } from "./Inspiration";
+import {
+  INSPIRATION_ATTACHMENT_DIRECTORY,
+  INSPIRATION_CHANGED_EVENT,
+  parseInspirations,
+  serializeInspirations,
+  type Inspiration,
+} from "./Inspiration";
+import { SnipCaptureCard } from "./InspirationCapture";
 import { dateLocale, openInspirationSource } from "./InspirationCard";
 import InspirationPage from "./InspirationPanel";
 
@@ -155,7 +168,8 @@ function paste(field: HTMLElement, text: string) {
   Object.defineProperty(event, "clipboardData", { value: { items: [], getData: () => text } });
   field.dispatchEvent(event);
 }
-const byLabel = <T extends HTMLElement>(label: string) => host.querySelector<T>(`[aria-label='${label}']`)!;
+const byLabel = <T extends HTMLElement>(label: string, within: ParentNode = host) =>
+  within.querySelector<T>(`[aria-label='${label}']`)!;
 const button = (name: string) =>
   [...host.querySelectorAll("button")].find((element) => element.textContent?.trim().startsWith(name));
 const cards = () => [...host.querySelectorAll<HTMLElement>("[data-inspiration-card]")];
@@ -179,6 +193,8 @@ describe("InspirationPage", () => {
     mocks.disk.clear();
     mocks.root = "/research/课题";
     mocks.libraryTags = [];
+    mocks.papers = [];
+    mocks.openDocuments = [];
     mocks.split = { board: false };
     mocks.preview.mockImplementation(async () => undefined);
     host = document.createElement("div");
@@ -234,6 +250,81 @@ describe("InspirationPage", () => {
     expect(item.text).toBe("这里的推导有问题");
     expect(item.source).toMatchObject({ kind: "web", ref: "https://www.zhihu.com/question/123" });
     expect(item.links).toEqual([{ url: "https://github.com/a/b/issues/1", title: "" }]);
+  });
+
+  it("is ready to type as soon as the page opens, with the image, link and paper buttons in view", async () => {
+    await render();
+    // 不用先点一下：光标已经在输入框里，下面那排按钮也一直在
+    expect(document.activeElement).toBe(composer());
+    expect(byLabel("inspiration.addImage").textContent).toBe("inspiration.attachImage");
+    expect(composerButton("inspiration.attachLink")).toBeDefined();
+    expect(composerButton("inspiration.attachDoc")).toBeDefined();
+    expect(composerButton("inspiration.otherSource")).toBeDefined();
+  });
+
+  it("adds a link from the link box, and refuses what is not a web address", async () => {
+    await render();
+    await act(async () => composerButton("inspiration.attachLink")!.click());
+    const linkBox = byLabel<HTMLInputElement>("inspiration.linkInput");
+    expect(document.activeElement).toBe(linkBox);
+
+    await act(async () => type(linkBox, "ftp://example.com"));
+    await act(async () => void press(linkBox, "Enter"));
+    expect(mocks.toastError).toHaveBeenCalledWith("inspiration.errors.badLink");
+    expect(linkBox.value).toBe("ftp://example.com");
+
+    await act(async () => type(linkBox, "https://www.zhihu.com/question/123"));
+    await act(async () => void press(linkBox, "Enter"));
+    expect(linkBox.value).toBe("");
+    expect(host.textContent).toContain("inspiration.sites.zhihu_question");
+    // 只有链接、没写字也能记下
+    await act(async () => void press(composer(), "Enter"));
+    await settle();
+    expect(stored()[0].source).toMatchObject({ kind: "web", ref: "https://www.zhihu.com/question/123" });
+  });
+
+  it("picks an open PDF or a library paper as the source, down to the page", async () => {
+    mocks.openDocuments = [{ path: "论文/RoFormer.pdf", kind: "pdf", title: "RoFormer", page: 7 }];
+    mocks.papers = [
+      { title: "Attention Is All You Need", detail: "Vaswani · 2017", path: "/library/items/a/paper.pdf" },
+      // 已经开着的不再列第二遍
+      { title: "RoFormer", detail: "Su · 2021", path: "论文/RoFormer.pdf" },
+    ];
+    await render();
+    await act(async () => type(composer(), "图 2 的衰减曲线可以拿来对比"));
+    // 先贴的网页不会因为换了出处就丢，挪进相关链接
+    await act(async () => paste(composer(), "https://www.zhihu.com/question/123"));
+
+    await act(async () => composerButton("inspiration.attachDoc")!.click());
+    const options = () =>
+      [...document.body.querySelectorAll<HTMLButtonElement>("[data-slot='popover-content'] button")].map(
+        (option) => option.textContent,
+      );
+    expect(options()).toEqual(["RoFormerinspiration.page 7", "Attention Is All You NeedVaswani · 2017"]);
+    await act(async () => type(byLabel<HTMLInputElement>("inspiration.docSearch", document.body), "attention"));
+    expect(options()).toEqual(["Attention Is All You NeedVaswani · 2017"]);
+    await act(async () => type(byLabel<HTMLInputElement>("inspiration.docSearch", document.body), "ro"));
+    await act(async () =>
+      document.body.querySelector<HTMLButtonElement>("[data-slot='popover-content'] button")!.click(),
+    );
+    await settle();
+    expect(document.body.querySelector("[data-slot='popover-content']")).toBeNull();
+
+    const page = byLabel<HTMLInputElement>("inspiration.docPage");
+    expect(page.value).toBe("7");
+    await act(async () => page.focus());
+    await act(async () => type(page, "abc"));
+    await act(async () => page.blur());
+    expect(page.value).toBe("7");
+    await act(async () => byLabel<HTMLInputElement>("inspiration.docPage").focus());
+    await act(async () => type(byLabel<HTMLInputElement>("inspiration.docPage"), "12"));
+    await act(async () => byLabel<HTMLInputElement>("inspiration.docPage").blur());
+    await act(async () => void press(composer(), "Enter"));
+    await settle();
+
+    const [item] = stored();
+    expect(item.source).toEqual({ kind: "pdf", ref: "论文/RoFormer.pdf", title: "RoFormer", page: 12 });
+    expect(item.links).toEqual([{ url: "https://www.zhihu.com/question/123", title: "" }]);
   });
 
   it("does not add an empty line or a line still being composed by an input method", async () => {
@@ -354,6 +445,47 @@ describe("InspirationPage", () => {
       "inspiration.board.tags#RoPE",
       "inspiration.board.sourceShaw 2018 · inspiration.page 3",
     ]);
+  });
+
+  it("keeps no empty box under the source in the detail pane, shows a saved quote as text and can drop it", async () => {
+    mocks.disk.set(
+      file,
+      serializeInspirations([
+        card({
+          id: "a",
+          text: "视频里讲的",
+          source: { kind: "video", ref: "https://www.bilibili.com/video/BV1g31hzKE31", title: "很长的视频标题" },
+        }),
+        card({
+          id: "b",
+          text: "论文里读到的",
+          source: { kind: "pdf", ref: "论文/shaw.pdf", title: "Shaw 2018", page: 3, quote: "相对位置" },
+        }),
+      ]),
+    );
+    await render();
+    const detail = () => host.querySelector<HTMLElement>("aside[aria-label='inspiration.detail']")!;
+
+    await act(async () => cards()[0].click());
+    // 出处下面只有时间点，没有另一个写东西的框
+    expect(detail().querySelectorAll("textarea")).toHaveLength(1);
+    expect(detail().querySelector("textarea")!.getAttribute("aria-label")).toBe("inspiration.edit");
+    // 名字再长也只省略、不撑开：名字那一格能缩
+    expect(detail().querySelector("b[title='很长的视频标题']")!.className).toContain("truncate");
+    expect(detail().querySelector("b[title='很长的视频标题']")!.className).not.toContain("shrink-0");
+
+    await act(async () => cards()[1].click());
+    expect(detail().querySelectorAll("textarea")).toHaveLength(1);
+    expect(detail().textContent).toContain("相对位置");
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.removeQuote").click());
+    await settle();
+    expect(stored().find((item) => item.id === "b")!.source).toEqual({
+      kind: "pdf",
+      ref: "论文/shaw.pdf",
+      title: "Shaw 2018",
+      page: 3,
+    });
+    expect(byLabel("inspiration.removeQuote")).toBeNull();
   });
 
   it("ticks a to-do, and edits the text, tags and links in the detail pane", async () => {
@@ -666,6 +798,85 @@ describe("InspirationPage", () => {
     await act(async () => bottom.click());
     expect(mocks.joinBoard).toHaveBeenCalledOnce();
     expect(mocks.placeBesideBoard).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the idea card under a PDF snip", () => {
+    const pixels = { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } as Blob;
+    const snip = (loadImage: () => Promise<Blob>, onClose: () => void) =>
+      act(async () =>
+        root.render(
+          <SnipCaptureCard
+            frame={{ left: 700, bottom: 300 }}
+            bounds={{ width: 800, height: 600 }}
+            document={{ path: "论文/RoFormer.pdf", title: "RoFormer", page: 5 }}
+            loadImage={loadImage}
+            onClose={onClose}
+          />,
+        ),
+      );
+
+    it("takes the idea right away and saves the image with the PDF and page it came from", async () => {
+      mocks.storeImage.mockResolvedValue({ path: ".workbench/灵感库附件/snip.webp", width: 640, height: 360 });
+      const onClose = vi.fn();
+      await snip(async () => pixels, onClose);
+      await settle();
+
+      const box = host.querySelector<HTMLElement>("[role='dialog']")!;
+      // 框在右边：卡片贴着框的下边，往左收到不出阅读区
+      expect([box.style.left, box.style.top, box.style.width]).toEqual(["392px", "308px", "400px"]);
+      // 文献名只在出处那一行写一遍（放不下会省略），上面只写页码
+      expect(box.firstElementChild!.textContent).toBe("inspiration.snip.titleinspiration.page 5");
+      expect(box.textContent).toContain("RoFormer");
+      // 小卡片里出处已经定了，不再给「文献位置」「加原文」，也不显示回车提示
+      expect(composerButton("inspiration.attachImage")).toBeDefined();
+      expect(composerButton("inspiration.attachLink")).toBeDefined();
+      expect(composerButton("inspiration.attachDoc")).toBeUndefined();
+      expect(composerButton("inspiration.addQuote")).toBeUndefined();
+      expect(box.textContent).not.toContain("inspiration.enterToSave");
+      expect(composer().placeholder).toBe("inspiration.snip.placeholder");
+      expect(mocks.storeImage).toHaveBeenCalledWith(
+        "/research/课题",
+        INSPIRATION_ATTACHMENT_DIRECTORY,
+        new Uint8Array([1, 2, 3]),
+        "RoFormer",
+      );
+      expect(document.activeElement).toBe(composer());
+
+      // 出处是截图的那一页，再贴链接也不换掉它
+      await act(async () => paste(composer(), "https://www.zhihu.com/question/123"));
+      await act(async () => type(composer(), "衰减曲线和我们的结果对得上"));
+      await act(async () => void press(composer(), "Enter"));
+      await settle();
+
+      const [item] = stored();
+      expect(item.text).toBe("衰减曲线和我们的结果对得上");
+      expect(item.images).toEqual([{ path: ".workbench/灵感库附件/snip.webp", width: 640, height: 360, alt: "" }]);
+      expect(item.source).toEqual({ kind: "pdf", ref: "论文/RoFormer.pdf", title: "RoFormer", page: 5 });
+      expect(item.links).toEqual([{ url: "https://www.zhihu.com/question/123", title: "" }]);
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it("drops the snip on Escape without saving anything", async () => {
+      mocks.storeImage.mockResolvedValue({ path: ".workbench/灵感库附件/snip.webp", width: 640, height: 360 });
+      const onClose = vi.fn();
+      await snip(async () => pixels, onClose);
+      await settle();
+      await act(async () => type(composer(), "写了一半"));
+      await act(async () => void press(composer(), "Escape"));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(mocks.disk.has(file)).toBe(false);
+    });
+
+    it("says why and closes when the region can't be turned into an image", async () => {
+      const onClose = vi.fn();
+      await snip(async () => {
+        throw new Error("nodeRecord.imageWriteFailed");
+      }, onClose);
+      await settle();
+      expect(mocks.toastError).toHaveBeenCalledOnce();
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(mocks.storeImage).not.toHaveBeenCalled();
+    });
   });
 
   it("opens a PDF or note source only when the file really is one, never hands other files to the system", async () => {

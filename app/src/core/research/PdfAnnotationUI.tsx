@@ -18,6 +18,7 @@ import type { SelectionScope } from "@embedpdf/plugin-selection";
 import {
   Bot,
   Copy,
+  Camera,
   Crop,
   Eraser,
   Highlighter,
@@ -63,7 +64,14 @@ import type { PdfReaderEngine } from "./PdfReader";
 import { formattedSelection } from "./PdfSelectionRects";
 import { autoTranslateEnabled } from "./TranslateCard";
 
-type Tool = "select" | AnnotationType | "eraser";
+/** snip：截一块图记到灵感库。框完不留批注，在框下面弹出记灵感的小卡片 */
+type Tool = "select" | AnnotationType | "eraser" | "snip";
+/** 刚截下来的那一块：在哪一页、PDF 坐标里的框、松手时框在屏幕上的位置（小卡片照它摆） */
+export interface PdfSnip {
+  pageIndex: number;
+  box: [number, number, number, number];
+  client: { left: number; top: number; right: number; bottom: number };
+}
 type ExternalAnnotation = { id: string; pageIndex: number; source: PdfAnnotationObject };
 const tools = {
   select: MousePointer2,
@@ -88,6 +96,7 @@ export function usePdfAnnotations(
   const [color, setColor] = useState<string>(annotationColors.yellow);
   const [selected, setSelected] = useState("");
   const [menu, setMenu] = useState(false);
+  const [snip, setSnip] = useState<PdfSnip>();
   const [external, setExternal] = useState<ExternalAnnotation[]>([]);
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState("");
@@ -316,6 +325,8 @@ export function usePdfAnnotations(
     select,
     menu,
     setMenu,
+    snip,
+    setSnip,
     enabled,
     items,
     add,
@@ -444,7 +455,14 @@ function Colors({
   );
 }
 
-export function PdfAnnotationToolbar({ controller: c }: { controller: AnnotationController }) {
+export function PdfAnnotationToolbar({
+  controller: c,
+  onSnip,
+}: {
+  controller: AnnotationController;
+  /** 截图记到灵感库；这份 PDF 不许复制内容时不给 */
+  onSnip?: () => void;
+}) {
   const reload = async () => {
     if (
       c.tab.hasUnsavedChanges &&
@@ -490,6 +508,23 @@ export function PdfAnnotationToolbar({ controller: c }: { controller: Annotation
             <Colors value={c.color} onChange={c.setColor} />
           </PopoverContent>
         </Popover>
+        {onSnip && (
+          <>
+            <div className="mx-1 h-5 border-l" />
+            <Button
+              variant={c.tool === "snip" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 gap-1.5 px-2 text-xs"
+              aria-label={t("annotation.snip")}
+              title={t("annotation.snipHint")}
+              aria-pressed={c.tool === "snip"}
+              onClick={() => (c.tool === "snip" ? c.setTool("select") : onSnip())}
+            >
+              <Camera />
+              {t("annotation.snip")}
+            </Button>
+          </>
+        )}
         <div className="mx-1 h-5 border-l" />
         <Button
           variant="ghost"
@@ -1168,6 +1203,25 @@ function AnnotationShape({
   );
 }
 
+/** 截下来还没记完的那一块：留一个虚线框，知道下面的小卡片记的是哪张图。页面总是白底，颜色写死 */
+function SnipFrame({ page, box, scale }: { page: PdfPageObject; box: PdfSnip["box"]; scale: number }) {
+  const { origin, size } = pdfRectToReader(page, box);
+  return (
+    <rect
+      data-pdf-snip
+      x={origin.x}
+      y={origin.y}
+      width={size.width}
+      height={size.height}
+      fill="rgb(35 131 226 / 0.08)"
+      stroke="#2383e2"
+      strokeWidth={1.5 / scale}
+      strokeDasharray={`${5 / scale} ${3 / scale}`}
+      pointerEvents="none"
+    />
+  );
+}
+
 export function PdfAnnotationLayer({
   controller: c,
   page,
@@ -1180,10 +1234,20 @@ export function PdfAnnotationLayer({
   const [preview, setPreview] = useState<PdfAnnotation>();
   const [erased, setErased] = useState<PdfAnnotation[]>();
   const stroke = useRef<
-    | { id: number; start: PdfPoint; last: PdfPoint; points: number[]; before: PdfAnnotation[]; after: PdfAnnotation[] }
+    | {
+        id: number;
+        start: PdfPoint;
+        last: PdfPoint;
+        points: number[];
+        before: PdfAnnotation[];
+        after: PdfAnnotation[];
+        /** 按下时鼠标在屏幕上的位置，截图用它算框在屏幕上的位置 */
+        client: [number, number];
+      }
     | undefined
   >(undefined);
-  const painting = c.enabled && ["note", "text", "image", "ink", "eraser"].includes(c.tool);
+  // 截图不动批注，批注还没读好、读不了时也能截
+  const painting = c.tool === "snip" || (c.enabled && ["note", "text", "image", "ink", "eraser"].includes(c.tool));
   const point = (event: PointerEvent<SVGSVGElement>) =>
     readerToPdf(page, clientToReader(page, event.currentTarget.getBoundingClientRect(), event.clientX, event.clientY));
   const erase = (from: PdfPoint, to: PdfPoint) => {
@@ -1242,7 +1306,15 @@ export function PdfAnnotationLayer({
         c.selection?.clear();
         const p = point(event);
         event.currentTarget.setPointerCapture(event.pointerId);
-        stroke.current = { id: event.pointerId, start: p, last: p, points: [...p], before: c.items, after: c.items };
+        stroke.current = {
+          id: event.pointerId,
+          start: p,
+          last: p,
+          points: [...p],
+          before: c.items,
+          after: c.items,
+          client: [event.clientX, event.clientY],
+        };
         c.drawing.current = true;
         if (c.tool === "eraser") erase(p, p);
       }}
@@ -1256,7 +1328,11 @@ export function PdfAnnotationLayer({
         gesture.last = p;
         gesture.points.push(...p);
         if (c.tool !== "eraser" && c.tool !== "note")
-          setPreview(newAnnotation(c.tool as AnnotationType, c.color, shape(gesture), page, { runs: [] }));
+          setPreview(
+            newAnnotation(c.tool === "snip" ? "image" : (c.tool as AnnotationType), c.color, shape(gesture), page, {
+              runs: [],
+            }),
+          );
       }}
       onPointerUpCapture={(event) => {
         const gesture = stroke.current;
@@ -1274,6 +1350,23 @@ export function PdfAnnotationLayer({
           void c
             .add("note", { pageIndex: page.index, rects: [[x - 11, y - 11, x + 11, y + 11]] }, "", true)
             .catch(report);
+        } else if (c.tool === "snip") {
+          const box = shape(gesture).rects![0] as PdfSnip["box"];
+          // 太小的当成误点，留在截图状态让用户重新框
+          if (box[2] - box[0] >= 10 && box[3] - box[1] >= 10) {
+            const [startX, startY] = gesture.client;
+            c.setSnip({
+              pageIndex: page.index,
+              box,
+              client: {
+                left: Math.min(startX, event.clientX),
+                top: Math.min(startY, event.clientY),
+                right: Math.max(startX, event.clientX),
+                bottom: Math.max(startY, event.clientY),
+              },
+            });
+            c.setTool("select");
+          }
         } else {
           const position = shape(gesture);
           const box = position.rects?.[0];
@@ -1317,6 +1410,7 @@ export function PdfAnnotationLayer({
           />
         </g>
       )}
+      {c.snip?.pageIndex === page.index && <SnipFrame page={page} box={c.snip.box} scale={scale} />}
     </svg>
   );
 }

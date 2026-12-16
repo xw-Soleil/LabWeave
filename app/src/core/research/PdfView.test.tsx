@@ -13,7 +13,20 @@ const mocks = vi.hoisted(() => ({
   annotationSave: vi.fn(),
   closeAnswer: vi.fn(),
   sendExcerpt: vi.fn(),
+  warning: vi.fn(),
+  info: vi.fn(),
+  projectRoot: "/r",
+  snipCard: vi.fn(),
+  encode: vi.fn(),
 }));
+// 截图后的小卡片（灵感库那一套）在 InspirationPanel.test 里测；这里只看阅读器交给它什么
+vi.mock("./InspirationCapture", () => ({
+  SnipCaptureCard: (props: unknown) => {
+    mocks.snipCard(props);
+    return null;
+  },
+}));
+vi.mock("./FileCardContent", async (original) => ({ ...(await original<object>()), encodePixels: mocks.encode }));
 vi.mock("./PdfExcerpt", () => ({ sendPdfExcerpt: mocks.sendExcerpt }));
 vi.mock("./BoardPicker", () => ({
   listBoards: async () => [
@@ -43,7 +56,7 @@ vi.mock("./PdfDocument", async (original) => ({
   }),
 }));
 vi.mock("@/core/research/ResearchFolder", () => ({
-  ResearchFolder: { ensureRootRegistered: vi.fn(), isInside: () => false },
+  ResearchFolder: { ensureRootRegistered: vi.fn(), isInside: () => false, getRoot: () => mocks.projectRoot },
   notifyResearchFilesChanged: vi.fn(),
 }));
 vi.mock("@/core/service/Settings", () => ({ Settings: {} }));
@@ -55,7 +68,7 @@ vi.mock("i18next", () => ({
       key.endsWith("searchCount") ? `${options.current} / ${options.total}` : key,
   },
 }));
-vi.mock("sonner", () => ({ toast: { error: mocks.error } }));
+vi.mock("sonner", () => ({ toast: { error: mocks.error, warning: mocks.warning, info: mocks.info } }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mocks.writeText }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: mocks.open }));
 import { activeTabAtom, store, tabsAtom } from "@/state";
@@ -64,6 +77,7 @@ import * as documentFile from "./DocumentFile";
 import { DocumentTab, openDocumentFile } from "./DocumentTab";
 import DocumentView from "./DocumentView";
 import { annotationColors, newAnnotation } from "./PdfAnnotations";
+import { emitResearchEvent } from "./ResearchShell";
 
 class TestWorker extends EventTarget {
   static instances: TestWorker[] = [];
@@ -200,6 +214,7 @@ beforeEach(() => {
   TestWorker.externalAnnotations = false;
   resize = [];
   shownTabs = [];
+  mocks.projectRoot = "/r";
   mocks.annotationLoad.mockResolvedValue({ annotations: [], revision: null });
   mocks.annotationSave.mockImplementation(async (_target, _revision, annotations) => ({
     annotations,
@@ -1214,6 +1229,70 @@ describe("PDF annotation tools and persistence", () => {
     expect(excerpt.image.width).toBeGreaterThan(0);
     expect(mocks.error).not.toHaveBeenCalled();
     expect(excerpt.text).toBeUndefined();
+  });
+
+  it("snips a region for the idea inbox: adds no annotation, hands the card the page and the image, and Escape drops it", async () => {
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    tab.pdfLocation.scale = 1;
+    await show(tab);
+    // 快捷键、菜单走的是这个事件；只有眼前这份 PDF 接
+    await act(async () => emitResearchEvent("snipCapture"));
+    expect(pressed("snip")).toBe("true");
+    const layer = container.querySelector<SVGSVGElement>('[data-pdf-annotations="0"]')!;
+    layer.setPointerCapture = vi.fn();
+    layer.releasePointerCapture = vi.fn();
+    vi.spyOn(layer, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: 600, height: 800 } as DOMRect);
+    const drag = async (points: number[][]) => {
+      for (const [index, point] of points.entries()) {
+        const type = index === 0 ? "pointerdown" : index === points.length - 1 ? "pointerup" : "pointermove";
+        await act(async () =>
+          layer.dispatchEvent(
+            new MouseEvent(type, { bubbles: true, cancelable: true, clientX: point[0], clientY: point[1], button: 0 }),
+          ),
+        );
+      }
+    };
+    // 太小的一下当误点：不出卡片，还在截图状态
+    await drag([
+      [100, 100],
+      [103, 104],
+    ]);
+    expect(pressed("snip")).toBe("true");
+    expect(container.querySelector("[data-pdf-snip]")).toBeNull();
+
+    await drag([
+      [100, 100],
+      [240, 180],
+      [240, 180],
+    ]);
+    await vi.waitFor(() => expect(mocks.snipCard).toHaveBeenCalled());
+    expect(pressed("snip")).toBe("false");
+    expect(pressed("select")).toBe("true");
+    expect(tab.annotations!.annotations).toHaveLength(0);
+    expect(tab.hasUnsavedChanges).toBe(false);
+    expect(container.querySelector("[data-pdf-snip]")).not.toBeNull();
+    const card = mocks.snipCard.mock.calls.at(-1)![0];
+    expect(card.document).toEqual({ path: "/r/a.pdf", title: "a", page: 1 });
+    // 卡片贴在截图框的左下角
+    expect(card.frame).toEqual({ left: 100, bottom: 180 });
+
+    const image = new Blob(["图"]);
+    mocks.encode.mockResolvedValue(image);
+    await expect(card.loadImage()).resolves.toBe(image);
+    expect(mocks.encode).toHaveBeenCalledWith(expect.objectContaining({ width: 2, height: 1 }));
+
+    await key(container.querySelector(".pg-document-pdf")!, "Escape");
+    expect(container.querySelector("[data-pdf-snip]")).toBeNull();
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
+
+  it("asks for a project instead of starting a snip when none is chosen", async () => {
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    await show(tab);
+    mocks.projectRoot = "";
+    await click("annotation.snip");
+    expect(mocks.warning).toHaveBeenCalledWith("inspiration.noProject");
+    expect(pressed("snip")).toBe("false");
   });
 
   it("lists embedded PDF annotations as external and read only without adding them to the JSON", async () => {

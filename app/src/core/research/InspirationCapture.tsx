@@ -1,14 +1,35 @@
 import { OverlayHost } from "@/components/overlay-host";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { activeResourceTabAtom, store } from "@/state";
 import { cn } from "@/utils/cn";
 import i18next from "i18next";
-import { CornerDownLeft, ImagePlus, MessageCircle, Quote, X } from "lucide-react";
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import {
+  BookOpen,
+  Camera,
+  CornerDownLeft,
+  FileText,
+  ImagePlus,
+  Link2,
+  MessageCircle,
+  NotebookPen,
+  Quote,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ClipboardEvent,
+  type DragEvent,
+} from "react";
 import { toast } from "sonner";
 import { boardName } from "./BoardPicker";
 import {
@@ -31,20 +52,21 @@ import {
   KIND_ICONS,
   KIND_TEXT,
   matchTags,
+  PageField,
   showInspirationError,
   SourceStrip,
   TagSuggestions,
   useInspirationText,
 } from "./InspirationCard";
 import { describeLink, findUrls, formatVideoTime, parseVideoTime, parseWebUrl } from "./InspirationLinks";
-import { loadedLibraryTags } from "./Library";
+import { loadedLibraryPapers, loadedLibraryTags } from "./Library";
 import { importProjectImages, pasteProjectImage, storeProjectImage } from "./NodeRecordMedia";
-import { readingContextAtom } from "./ReadingContext";
+import { openDocuments, readingContextAtom } from "./ReadingContext";
 import { ResearchFolder } from "./ResearchFolder";
 
 /*
- * 记一条灵感的输入框：灵感库页顶上一个，「记一笔」小窗里一个，是同一个组件。
- * 正文里打 # 弹出已有标签；贴链接、贴截图、拖图片进来都在这里。
+ * 记一条灵感的输入框：灵感库页顶上一个，「记一笔」小窗里一个，PDF 里截图后框下面一个，是同一个组件。
+ * 正文里打 # 弹出已有标签；贴链接、贴截图、拖图片进来都在这里；图片、链接、文献位置各有一个按钮。
  * 出处只有一个，链接可以有多个：贴的第一个链接当出处；没贴链接时用正在读的 PDF、笔记或白板。
  */
 
@@ -58,15 +80,45 @@ interface Draft {
   links: InspirationLink[];
 }
 
-const emptyDraft = (source?: InspirationSource): Draft => ({
+const emptyDraft = (source?: InspirationSource, images: InspirationImage[] = [], pinned = false): Draft => ({
   kind: "idea",
   text: "",
-  images: [],
+  images,
   source,
-  // 带着选中的原文来的，是用户自己选的出处，不让给链接
-  sourceIsContext: !!source && !source.quote,
+  // 带着选中的原文、截的图来的，是用户自己选的出处，不让给链接
+  sourceIsContext: !!source && !source.quote && !pinned,
   links: [],
 });
+
+/** 存进灵感库的文件位置：项目里的写相对路径，项目外的（比如文献库放在别处）写完整路径 */
+const storedPath = (path: string) => (ResearchFolder.isInside(path) ? ResearchFolder.toRelative(path) : path);
+
+/**
+ * 挑了一篇文献或笔记当出处。原来的出处是用户自己贴的网页、视频时，挪进相关链接，不丢。
+ */
+export function attachDocument(
+  draft: Draft,
+  document: { kind: "pdf" | "markdown"; path: string; title: string; page?: number },
+): Draft {
+  const previous = draft.source;
+  const keep =
+    previous && !draft.sourceIsContext && (previous.kind === "web" || previous.kind === "video") && previous.ref;
+  const links =
+    keep && draft.links.length < MAX_INSPIRATION_LINKS && !draft.links.some((link) => link.url === previous.ref)
+      ? [...draft.links, { url: previous.ref, title: previous.title }]
+      : draft.links;
+  return {
+    ...draft,
+    links,
+    sourceIsContext: false,
+    source: {
+      kind: document.kind,
+      ref: storedPath(document.path),
+      title: document.title,
+      ...(document.page !== undefined && { page: document.page }),
+    },
+  };
+}
 
 /** 贴进来或者拖进来一个网址：出处还空着（或只是自动带上的）就当出处，否则放进相关链接 */
 export function attachUrl(draft: Draft, url: string, title = ""): Draft | "full" {
@@ -104,7 +156,7 @@ export function pullUrlsFromText(draft: Draft): Draft {
 
 /** 正在看的 PDF、笔记（连同选中的字和页码），或者正在用的白板 */
 export function currentReadingSource(): InspirationSource | undefined {
-  const relative = (path: string) => (ResearchFolder.isInside(path) ? ResearchFolder.toRelative(path) : path);
+  const relative = storedPath;
   const reading = store.get(readingContextAtom);
   if (reading) {
     const page = reading.selection?.page ?? reading.page;
@@ -132,44 +184,162 @@ function tagBeforeCaret(text: string, caret: number): { start: number; query: st
   return match ? { start: match.index + match[1].length, query: match[2] } : undefined;
 }
 
+/** 输入框下面那一排带字的小按钮：图片、链接、文献位置 */
+function ToolButton({
+  icon: Icon,
+  label,
+  className,
+  ...props
+}: { icon: LucideIcon; label: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "text-muted-foreground hover:bg-accent/60 hover:text-foreground flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-[12px] disabled:cursor-default disabled:opacity-50",
+        className,
+      )}
+      {...props}
+    >
+      <Icon className="size-3.5" />
+      {label}
+    </button>
+  );
+}
+
+type PickedDocument = { kind: "pdf" | "markdown"; path: string; title: string; detail: string; page?: number };
+
+/** 挑一篇文献或笔记当出处：先列开着的 PDF、笔记（带上读到的页），再列文献库里的文献，可以搜 */
+function DocumentPicker({ onPick }: { onPick: (document: PickedDocument) => void }) {
+  const t = useInspirationText();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  // 每次打开时看一眼：开着哪些文件、文献库读好了没有
+  const { opened, papers } = useMemo(() => {
+    if (!open) return { opened: [], papers: [] };
+    const opened: PickedDocument[] = openDocuments().map((document) => ({
+      kind: document.kind,
+      path: document.path,
+      title: document.title,
+      detail: document.page === undefined ? "" : t("page", { n: document.page }),
+      page: document.page,
+    }));
+    const papers: PickedDocument[] = loadedLibraryPapers(Settings.literatureLibraryPath)
+      .filter((paper) => !opened.some((document) => document.path === paper.path))
+      .map((paper) => ({ kind: "pdf", ...paper }));
+    return { opened, papers };
+  }, [open, t]);
+  const needle = query.trim().toLowerCase();
+  const matches = (document: PickedDocument) =>
+    !needle || `${document.title}\n${document.detail}`.toLowerCase().includes(needle);
+  const groups = [
+    { label: t("docOpened"), items: opened.filter(matches) },
+    { label: t("docLibrary"), items: papers.filter(matches).slice(0, 40) },
+  ].filter((group) => group.items.length > 0);
+  const pick = (document: PickedDocument) => {
+    setOpen(false);
+    setQuery("");
+    onPick(document);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <ToolButton icon={BookOpen} label={t("attachDoc")} title={t("attachDocHint")} />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex max-h-80 w-80 flex-col gap-1.5 p-2">
+        <input
+          autoFocus
+          value={query}
+          aria-label={t("docSearch")}
+          placeholder={t("docSearch")}
+          className="bg-muted/60 h-7 shrink-0 rounded-[6px] px-2 text-[12.5px] outline-none"
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            const first = groups[0]?.items[0];
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && first) {
+              event.preventDefault();
+              pick(first);
+            }
+          }}
+        />
+        <div className="flex min-h-0 flex-col overflow-y-auto">
+          {groups.length === 0 && (
+            <p className="text-muted-foreground px-2 py-3 text-[12.5px]">
+              {t(opened.length + papers.length ? "docNoMatch" : "docEmpty")}
+            </p>
+          )}
+          {groups.map((group) => (
+            <div key={group.label} role="group" aria-label={group.label} className="flex flex-col">
+              <h4 className="text-muted-foreground px-2 pt-1.5 pb-0.5 text-[11.5px] font-semibold">{group.label}</h4>
+              {group.items.map((document) => (
+                <button
+                  key={document.path}
+                  type="button"
+                  className="hover:bg-accent flex min-w-0 cursor-pointer items-center gap-2 rounded-[5px] px-2 py-1 text-left text-[12.5px]"
+                  onClick={() => pick(document)}
+                >
+                  {document.kind === "pdf" ? (
+                    <FileText className="text-muted-foreground size-3.5 shrink-0" />
+                  ) : (
+                    <NotebookPen className="text-muted-foreground size-3.5 shrink-0" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{document.title}</span>
+                  {document.detail && (
+                    <span className="text-muted-foreground max-w-[40%] shrink-0 truncate text-[11.5px]">
+                      {document.detail}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function InspirationComposer({
   root,
   knownTags,
   initialSource,
+  initialImages,
+  sourcePinned,
+  compact,
+  placeholder,
   autoFocus,
-  collapsible,
   onSaved,
   onCancel,
 }: {
   root: string;
   knownTags: string[];
   initialSource?: InspirationSource;
+  /** 一开始就带着的图（PDF 里截的那一张） */
+  initialImages?: InspirationImage[];
+  /** 出处是用户自己定的（截图的那一页），贴链接时不让给链接 */
+  sourcePinned?: boolean;
+  /** 窄的小卡片里用（截图框下面那张）：只留加图片、加链接和种类，不显示回车提示 */
+  compact?: boolean;
+  /** 输入框里的提示，不给就用灵感库页的那句 */
+  placeholder?: string;
   autoFocus?: boolean;
-  /** 灵感库页顶上那个：平时一行，点进去才展开 */
-  collapsible?: boolean;
   onSaved?: (item: Inspiration) => void;
   onCancel?: () => void;
 }) {
   const t = useInspirationText();
-  const [draft, setDraft] = useState(() => emptyDraft(initialSource));
+  const [draft, setDraft] = useState(() => emptyDraft(initialSource, initialImages, sourcePinned));
   const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
   const [active, setActive] = useState(0);
   const [suggestionsClosed, setSuggestionsClosed] = useState(false);
   const [otherSource, setOtherSource] = useState<string | null>(null);
+  const [linkDraft, setLinkDraft] = useState<string | null>(null);
   const [quoteOpen, setQuoteOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const container = useRef<HTMLDivElement>(null);
 
   const typing = focused && !suggestionsClosed ? tagBeforeCaret(draft.text, caret) : undefined;
   const suggestions = typing ? matchTags(knownTags, typing.query) : [];
-  const hasContent =
-    !!draft.text.trim() ||
-    draft.images.length > 0 ||
-    draft.links.length > 0 ||
-    (!!draft.source && !draft.sourceIsContext);
-  const expanded = !collapsible || focused || hasContent || otherSource !== null;
 
   useEffect(() => {
     if (autoFocus) field.current?.focus();
@@ -180,7 +350,7 @@ export function InspirationComposer({
     if (!element) return;
     element.style.height = "auto";
     element.style.height = `${Math.min(element.scrollHeight + 2, 240)}px`;
-  }, [draft.text, expanded]);
+  }, [draft.text]);
 
   const update = (change: (current: Draft) => Draft) => setDraft((current) => change(current));
   const addUrl = (url: string, title = "") =>
@@ -313,8 +483,9 @@ export function InspirationComposer({
         source: ready.source,
         links: ready.links,
       });
-      setDraft(emptyDraft(collapsible ? undefined : initialSource));
+      setDraft(emptyDraft(initialSource, [], sourcePinned));
       setOtherSource(null);
+      setLinkDraft(null);
       setQuoteOpen(false);
       onSaved?.(item);
     } catch (cause) {
@@ -324,13 +495,25 @@ export function InspirationComposer({
     }
   };
 
+  const addTypedLink = () => {
+    const typed = (linkDraft ?? "").trim();
+    if (!typed) return;
+    const url = parseWebUrl(typed)?.href;
+    if (!url) {
+      toast.error(inspirationErrorText(new Error("inspiration.badLink")));
+      return;
+    }
+    addUrl(url);
+    setLinkDraft("");
+  };
+
   const source = draft.source;
   return (
     <div
       ref={container}
       className={cn(
         "bg-card flex flex-col rounded-[8px] border transition-shadow",
-        expanded && collapsible && "shadow-[0_4px_16px_rgb(0_0_0/0.08)]",
+        focused && "border-primary/50 shadow-[0_4px_16px_rgb(0_0_0/0.08)]",
       )}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
@@ -347,12 +530,10 @@ export function InspirationComposer({
         <Textarea
           ref={field}
           value={draft.text}
-          rows={1}
+          rows={2}
           aria-label={t("composer")}
-          placeholder={t("composerPlaceholder")}
-          className={cn(
-            "max-h-60 min-h-9 resize-none border-0 bg-transparent px-3 py-2 text-[13px] shadow-none focus-visible:ring-0 md:text-[13px] dark:bg-transparent",
-          )}
+          placeholder={placeholder ?? t("composerPlaceholder")}
+          className="max-h-60 min-h-14 resize-none border-0 bg-transparent px-3 py-2 text-[13.5px] leading-relaxed shadow-none focus-visible:ring-0 md:text-[13.5px] dark:bg-transparent"
           onChange={(event) => {
             const text = event.target.value;
             setDraft((current) => ({ ...current, text }));
@@ -388,118 +569,211 @@ export function InspirationComposer({
           <TagSuggestions tags={suggestions} active={active} onPick={pickTag} />
         </div>
       </div>
-      {expanded && (
-        <div className="flex flex-col gap-2 px-3 pb-2">
-          {draft.images.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {draft.images.map((image) => (
-                <ImageThumb key={image.path} root={root} image={image} className="group/image h-[50px] w-[86px]">
+      <div className="flex flex-col gap-2 px-3 pb-2">
+        {draft.images.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {draft.images.map((image) => (
+              <ImageThumb key={image.path} root={root} image={image} className="group/image h-[50px] w-[86px]">
+                <button
+                  type="button"
+                  aria-label={t("removeImage")}
+                  className="absolute top-0.5 right-0.5 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
+                  onClick={() =>
+                    update((current) => ({
+                      ...current,
+                      images: current.images.filter((other) => other.path !== image.path),
+                    }))
+                  }
+                >
+                  <X className="size-3" />
+                </button>
+              </ImageThumb>
+            ))}
+          </div>
+        )}
+        {source && (
+          <SourceStrip
+            source={source}
+            // PDF 的页码放在后面的小格子里改，前面就不再写一遍
+            hidePage={source.kind === "pdf"}
+            onRemove={() => update((current) => ({ ...current, source: undefined, sourceIsContext: false }))}
+            trailing={
+              source.kind === "video" ? (
+                <input
+                  key={source.time ?? "none"}
+                  aria-label={t("videoTime")}
+                  defaultValue={source.time === undefined ? "" : formatVideoTime(source.time)}
+                  placeholder={t("videoTimePlaceholder")}
+                  className="bg-card text-foreground h-[18px] w-16 rounded-[4px] border px-1 text-[12px] tabular-nums outline-none"
+                  onBlur={(event) => {
+                    const time = parseVideoTime(event.target.value);
+                    update((current) =>
+                      current.source ? { ...current, source: { ...current.source, time } } : current,
+                    );
+                  }}
+                />
+              ) : (
+                source.kind === "pdf" && (
+                  <PageField
+                    page={source.page}
+                    onChange={(page) =>
+                      update((current) =>
+                        current.source
+                          ? { ...current, sourceIsContext: false, source: { ...current.source, page } }
+                          : current,
+                      )
+                    }
+                  />
+                )
+              )
+            }
+          />
+        )}
+        {source && (quoteOpen || source.quote) && (
+          <Textarea
+            value={source.quote ?? ""}
+            rows={2}
+            aria-label={t("quote")}
+            placeholder={t("quotePlaceholder")}
+            className="text-muted-foreground max-h-32 min-h-12 resize-none rounded-none border-0 border-l-2 px-2 py-0.5 text-[12.5px] shadow-none focus-visible:ring-0 md:text-[12.5px]"
+            onChange={(event) =>
+              update((current) =>
+                current.source
+                  ? { ...current, sourceIsContext: false, source: { ...current.source, quote: event.target.value } }
+                  : current,
+              )
+            }
+          />
+        )}
+        {!source && otherSource !== null && (
+          <input
+            autoFocus
+            value={otherSource}
+            aria-label={t("otherSource")}
+            placeholder={t("otherSourcePlaceholder")}
+            className="bg-muted/60 h-7 rounded-[6px] px-2 text-[12.5px] outline-none"
+            onChange={(event) => setOtherSource(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setOtherSource(null);
+                field.current?.focus();
+              } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                field.current?.focus();
+              }
+            }}
+          />
+        )}
+        {linkDraft !== null && (
+          <input
+            autoFocus
+            value={linkDraft}
+            aria-label={t("linkInput")}
+            placeholder={t("addLinkPlaceholder")}
+            className="bg-muted/60 h-7 rounded-[6px] px-2 text-[12.5px] outline-none"
+            onChange={(event) => setLinkDraft(event.target.value)}
+            // 贴进来的网址直接收下，不用再按回车
+            onPaste={(event) => {
+              const pasted = event.clipboardData.getData("text/plain").trim();
+              if (!pasted || /\s/.test(pasted) || !parseWebUrl(pasted)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              addUrl(pasted);
+              setLinkDraft("");
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setLinkDraft(null);
+                field.current?.focus();
+              } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                if (linkDraft.trim()) addTypedLink();
+                else field.current?.focus();
+              }
+            }}
+          />
+        )}
+        {draft.links.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {draft.links.map((link) => {
+              const info = describeLink(link.url);
+              return (
+                <span
+                  key={link.url}
+                  className="bg-muted/70 text-muted-foreground inline-flex h-5 max-w-60 items-center gap-1 rounded-[4px] px-1.5 text-[12px]"
+                >
+                  <span className="truncate">{link.title || info?.detail || link.url}</span>
                   <button
                     type="button"
-                    aria-label={t("removeImage")}
-                    className="absolute top-0.5 right-0.5 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
+                    aria-label={t("removeLink")}
+                    className="cursor-pointer opacity-60 hover:opacity-100"
                     onClick={() =>
                       update((current) => ({
                         ...current,
-                        images: current.images.filter((other) => other.path !== image.path),
+                        links: current.links.filter((other) => other.url !== link.url),
                       }))
                     }
                   >
                     <X className="size-3" />
                   </button>
-                </ImageThumb>
-              ))}
-            </div>
-          )}
-          {source && (
-            <SourceStrip
-              source={source}
-              onRemove={() => update((current) => ({ ...current, source: undefined, sourceIsContext: false }))}
-              trailing={
-                source.kind === "video" && (
-                  <input
-                    key={source.time ?? "none"}
-                    aria-label={t("videoTime")}
-                    defaultValue={source.time === undefined ? "" : formatVideoTime(source.time)}
-                    placeholder={t("videoTimePlaceholder")}
-                    className="bg-card text-foreground h-[18px] w-16 rounded-[4px] border px-1 text-[12px] tabular-nums outline-none"
-                    onBlur={(event) => {
-                      const time = parseVideoTime(event.target.value);
-                      update((current) =>
-                        current.source ? { ...current, source: { ...current.source, time } } : current,
-                      );
-                    }}
-                  />
+                </span>
+              );
+            })}
+          </div>
+        )}
+        {/* 两组按钮：放不下时整组换行，不从一组中间断开 */}
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t pt-2">
+          <div className="flex items-center gap-0.5">
+            <ToolButton
+              icon={ImagePlus}
+              label={t("attachImage")}
+              aria-label={t("addImage")}
+              title={t("addImageHint")}
+              disabled={busy || draft.images.length >= MAX_INSPIRATION_IMAGES}
+              onClick={() =>
+                void addImages(() =>
+                  importProjectImages(
+                    root,
+                    INSPIRATION_ATTACHMENT_DIRECTORY,
+                    MAX_INSPIRATION_IMAGES - draft.images.length,
+                  ),
                 )
               }
             />
-          )}
-          {source && (quoteOpen || source.quote) && (
-            <Textarea
-              value={source.quote ?? ""}
-              rows={2}
-              aria-label={t("quote")}
-              placeholder={t("quotePlaceholder")}
-              className="text-muted-foreground max-h-32 min-h-12 resize-none rounded-none border-0 border-l-2 px-2 py-0.5 text-[12.5px] shadow-none focus-visible:ring-0 md:text-[12.5px]"
-              onChange={(event) =>
-                update((current) =>
-                  current.source
-                    ? { ...current, sourceIsContext: false, source: { ...current.source, quote: event.target.value } }
-                    : current,
-                )
-              }
+            <ToolButton
+              icon={Link2}
+              label={t("attachLink")}
+              title={t("attachLinkHint")}
+              aria-expanded={linkDraft !== null}
+              onClick={() => setLinkDraft((current) => (current === null ? "" : null))}
             />
-          )}
-          {!source && otherSource !== null && (
-            <input
-              autoFocus
-              value={otherSource}
-              aria-label={t("otherSource")}
-              placeholder={t("otherSourcePlaceholder")}
-              className="bg-muted/60 h-7 rounded-[6px] px-2 text-[12.5px] outline-none"
-              onChange={(event) => setOtherSource(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setOtherSource(null);
+            {!compact && (
+              <DocumentPicker
+                onPick={(document) => {
+                  update((current) => attachDocument(current, document));
                   field.current?.focus();
-                } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  field.current?.focus();
-                }
-              }}
-            />
-          )}
-          {draft.links.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {draft.links.map((link) => {
-                const info = describeLink(link.url);
-                return (
-                  <span
-                    key={link.url}
-                    className="bg-muted/70 text-muted-foreground inline-flex h-5 max-w-60 items-center gap-1 rounded-[4px] px-1.5 text-[12px]"
-                  >
-                    <span className="truncate">{link.title || info?.detail || link.url}</span>
-                    <button
-                      type="button"
-                      aria-label={t("removeLink")}
-                      className="cursor-pointer opacity-60 hover:opacity-100"
-                      onClick={() =>
-                        update((current) => ({
-                          ...current,
-                          links: current.links.filter((other) => other.url !== link.url),
-                        }))
-                      }
-                    >
-                      <X className="size-3" />
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          <div className="flex items-center gap-0.5 border-t pt-2">
+                }}
+              />
+            )}
+            {source ? (
+              !compact &&
+              !source.quote &&
+              !quoteOpen && <ToolButton icon={Quote} label={t("addQuote")} onClick={() => setQuoteOpen(true)} />
+            ) : (
+              <ToolButton
+                icon={MessageCircle}
+                label={t("otherSource")}
+                title={t("otherSourceHint")}
+                onClick={() => setOtherSource((current) => current ?? "")}
+              />
+            )}
+            <span className="bg-border mx-1 h-4 w-px" />
+          </div>
+          <div className="flex flex-auto items-center gap-0.5">
             {INSPIRATION_KINDS.map((kind) => {
               const Icon = KIND_ICONS[kind];
               return (
@@ -518,57 +792,19 @@ export function InspirationComposer({
                 </button>
               );
             })}
-            <span className="bg-border mx-1 h-4 w-px" />
-            <Button
-              variant="ghost"
-              size="icon"
-              disabled={busy || draft.images.length >= MAX_INSPIRATION_IMAGES}
-              aria-label={t("addImage")}
-              title={t("addImageHint")}
-              className="text-muted-foreground size-6 rounded-[6px] [&_svg]:size-3.5"
-              onClick={() =>
-                void addImages(() =>
-                  importProjectImages(
-                    root,
-                    INSPIRATION_ATTACHMENT_DIRECTORY,
-                    MAX_INSPIRATION_IMAGES - draft.images.length,
-                  ),
-                )
-              }
-            >
-              <ImagePlus />
-            </Button>
-            {source ? (
-              !source.quote &&
-              !quoteOpen && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t("addQuote")}
-                  title={t("addQuote")}
-                  className="text-muted-foreground size-6 rounded-[6px] [&_svg]:size-3.5"
-                  onClick={() => setQuoteOpen(true)}
-                >
-                  <Quote />
-                </Button>
-              )
-            ) : (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("otherSource")}
-                title={t("otherSourceHint")}
-                className="text-muted-foreground size-6 rounded-[6px] [&_svg]:size-3.5"
-                onClick={() => setOtherSource((current) => current ?? "")}
-              >
-                <MessageCircle />
-              </Button>
+            {!compact && (
+              <span className="text-muted-foreground ml-auto hidden pl-2 text-[11.5px] whitespace-nowrap sm:inline">
+                {t("enterToSave")}
+              </span>
             )}
-            <span className="text-muted-foreground ml-auto hidden text-[11.5px] sm:inline">{t("enterToSave")}</span>
             <Button
               size="sm"
               disabled={busy}
-              className="ml-2 h-6 gap-1 rounded-[6px] px-2 text-[12px]"
+              title={t("enterToSave")}
+              className={cn(
+                "h-6 shrink-0 gap-1 rounded-[6px] px-2 text-[12px]",
+                compact ? "ml-auto" : "ml-auto sm:ml-2",
+              )}
               onClick={() => void submit()}
             >
               <CornerDownLeft className="size-3" />
@@ -576,7 +812,7 @@ export function InspirationComposer({
             </Button>
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -630,6 +866,137 @@ function CaptureDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * PDF 里截完图，贴在截图框下面的小卡片：上面是刚截的图，下面直接写想法。
+ * 记下时图和出处（哪份 PDF、第几页）一起进灵感库。位置按阅读区算，放不下就往上挪，不出界。
+ */
+export function SnipCaptureCard({
+  frame,
+  bounds,
+  document,
+  loadImage,
+  onClose,
+}: {
+  /** 截图框的左边和下边，相对阅读区 */
+  frame: { left: number; bottom: number };
+  bounds: { width: number; height: number };
+  document: { path: string; title: string; page: number };
+  loadImage: () => Promise<Blob>;
+  onClose: () => void;
+}) {
+  const t = useInspirationText();
+  const [root] = useState(() => ResearchFolder.getRoot());
+  const [ready, setReady] = useState<{ image: InspirationImage; knownTags: string[] }>();
+  const [height, setHeight] = useState(0);
+  const card = useRef<HTMLDivElement>(null);
+  const load = useRef(loadImage);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    let stale = false;
+    (async () => {
+      const bytes = new Uint8Array(await (await load.current()).arrayBuffer());
+      const stored = await storeProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY, bytes, document.title);
+      // 已有标签读不出来（灵感库文件坏了）不拦着截图：记的时候会说为什么记不了
+      const tags = await loadInspirations(root).then(
+        (items) => items.flatMap((item) => item.tags),
+        () => [],
+      );
+      if (stale) return;
+      setReady({
+        image: { path: stored.path, width: stored.width, height: stored.height, alt: "" },
+        knownTags: [...new Set([...tags, ...loadedLibraryTags(Settings.literatureLibraryPath)])],
+      });
+    })().catch((cause) => {
+      if (stale) return;
+      showInspirationError(cause);
+      close.current();
+    });
+    return () => {
+      stale = true;
+    };
+  }, [root, document.title]);
+  useEffect(() => {
+    const element = card.current;
+    if (!element) return;
+    const measure = () => setHeight(element.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const width = Math.min(400, bounds.width - 16);
+  const left = Math.max(8, Math.min(frame.left, bounds.width - width - 8));
+  const top = Math.max(8, Math.min(frame.bottom + 8, bounds.height - height - 8));
+  return (
+    <div
+      ref={card}
+      role="dialog"
+      aria-label={t("snip.title")}
+      className="bg-popover text-popover-foreground absolute z-50 flex flex-col gap-2 rounded-xl border p-2 shadow-xl"
+      style={{ left, top, width }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <div className="flex items-center gap-1.5 px-1 text-[12.5px]">
+        <Camera className="text-muted-foreground size-3.5 shrink-0" />
+        <b className="shrink-0 font-medium">{t("snip.title")}</b>
+        {/* 文献名在下面出处那一行里（放不下会省略），这里只写页码，不重复 */}
+        <span className="text-muted-foreground min-w-0 flex-1 truncate" title={document.title}>
+          {t("page", { n: document.page })}
+        </span>
+        <button
+          type="button"
+          aria-label={t("snip.cancel")}
+          title={t("snip.cancel")}
+          className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded p-0.5"
+          onClick={onClose}
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+      {ready ? (
+        <InspirationComposer
+          root={root}
+          knownTags={ready.knownTags}
+          initialImages={[ready.image]}
+          initialSource={{
+            kind: "pdf",
+            ref: storedPath(document.path),
+            title: document.title,
+            page: document.page,
+          }}
+          sourcePinned
+          compact
+          placeholder={t("snip.placeholder")}
+          autoFocus
+          onCancel={onClose}
+          onSaved={() => {
+            onClose();
+            toast.success(t("capture.saved"), {
+              action: {
+                label: t("capture.open"),
+                onClick: () => void import("./InspirationTab").then((module) => module.openInspirationTab()),
+              },
+            });
+          }}
+        />
+      ) : (
+        <p role="status" className="text-muted-foreground px-1 py-3 text-[12.5px]">
+          {t("snip.rendering")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** 按了截图快捷键，可眼前不是 PDF：说一句去哪儿用。眼前是 PDF 时由那份 PDF 自己接（PdfView） */
+export function remindSnipNeedsPdf(): void {
+  const tab = store.get(activeResourceTabAtom);
+  if (tab && "kind" in tab && (tab as { kind: unknown }).kind === "pdf") return;
+  toast.info(i18next.t("inspiration.snip.needsPdf", { ns: "research" }));
 }
 
 /** PDF、笔记里选中文字后点「记到灵感库」：带着这段原文和页码弹出「记一笔」 */

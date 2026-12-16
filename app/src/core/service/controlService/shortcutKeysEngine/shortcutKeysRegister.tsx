@@ -414,6 +414,14 @@ const researchKeyBinds: KeyBindItem[] = [
     when: whenAlways,
     onPress: () => emitResearchEvent("quickCapture"),
   },
+  // 也只在程序里有用：在 PDF 里框一块图，框完在下面写想法，连图带出处记进灵感库
+  {
+    id: "researchSnipCapture",
+    defaultKey: "C-S-a",
+    icon: Camera,
+    when: whenAlways,
+    onPress: () => emitResearchEvent("snipCapture"),
+  },
   {
     id: "newResearchWorkspace",
     defaultKey: "C-n",

@@ -676,6 +676,11 @@ export function registerResearchSession() {
       "quickCapture",
       handle(async () => (await import("./InspirationCapture")).openQuickCapture()),
     ),
+    // 截图由开着的 PDF 自己接（PdfView）；眼前不是 PDF 时在这里提示一句
+    onResearchEvent(
+      "snipCapture",
+      handle(async () => (await import("./InspirationCapture")).remindSnipNeedsPdf()),
+    ),
     registerSidePanels(),
   ];
   window.addEventListener(RESEARCH_FILES_CHANGED_EVENT, bumpFilesVersion);

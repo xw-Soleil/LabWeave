@@ -363,6 +363,7 @@ export function SourceStrip({
   onFilter,
   onRemove,
   trailing,
+  hidePage,
 }: {
   source: InspirationSource;
   /** 联网取到的网页、视频标题：出处自己没写标题时显示它，网站名挪到后面 */
@@ -370,15 +371,25 @@ export function SourceStrip({
   onFilter?: () => void;
   onRemove?: () => void;
   trailing?: ReactNode;
+  /** 页码由 trailing 里的小格子显示和修改，这里不再写一遍（打开时照样翻到那一页） */
+  hidePage?: boolean;
 }) {
   const t = useInspirationText();
-  const summary = describeSource(source.title || !previewTitle ? source : { ...source, title: previewTitle }, t);
+  const shown = source.title || !previewTitle ? source : { ...source, title: previewTitle };
+  const summary = describeSource(hidePage ? { ...shown, page: undefined } : shown, t);
   const open = () => void openInspirationSource(source).catch(showInspirationError);
   const label = (
     <>
       <SourceIcon source={source} />
-      <b className="text-foreground min-w-0 shrink-0 truncate font-medium">{summary.name}</b>
-      {summary.detail && <span className="min-w-0 truncate">{summary.detail}</span>}
+      {/* 名字和后面的说明都可能很长（文件名、网页标题）：放不下就各自省略，不压到后面的页码和按钮上 */}
+      <b className="text-foreground min-w-0 truncate font-medium" title={summary.name}>
+        {summary.name}
+      </b>
+      {summary.detail && (
+        <span className="min-w-0 truncate" title={summary.detail}>
+          {summary.detail}
+        </span>
+      )}
     </>
   );
   return (
@@ -1130,6 +1141,90 @@ function EditableText({
   );
 }
 
+/**
+ * 详情里的正文：字大、行距松，没有边框，点进去直接改。失焦或 Ctrl/Cmd+回车就存，Esc 还原。
+ * 高度跟着字数走：字少就矮，下面的标签、出处紧跟着；字多了最高占到窗口高度的六成左右，再多就在这一块里上下滚。
+ * 做法是后面垫一份看不见的同样的字把格子撑开，输入框铺满格子。
+ */
+function DetailText({
+  value,
+  label,
+  placeholder,
+  onSave,
+}: {
+  value: string;
+  label: string;
+  placeholder: string;
+  onSave: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <div
+      data-detail-text
+      className="grid max-h-[58vh] min-h-[4.75rem] shrink-0 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-3 text-[15px] leading-[1.75]"
+    >
+      <div aria-hidden className="invisible col-start-1 row-start-1 break-words whitespace-pre-wrap">
+        {`${draft}\n`}
+      </div>
+      <textarea
+        value={draft}
+        aria-label={label}
+        placeholder={placeholder}
+        className="placeholder:text-muted-foreground col-start-1 row-start-1 size-full resize-none overflow-hidden bg-transparent break-words whitespace-pre-wrap outline-none select-text"
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (draft.trim() !== value.trim()) onSave(draft);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setDraft(value);
+            event.currentTarget.blur();
+          } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+/** 出处那一行后面改页码的小格子：留空就是不记页码 */
+export function PageField({ page, onChange }: { page?: number; onChange: (page: number | undefined) => void }) {
+  const t = useInspirationText();
+  return (
+    <label className="flex shrink-0 items-center gap-1">
+      {t("docPage")}
+      <input
+        key={page ?? "none"}
+        inputMode="numeric"
+        aria-label={t("docPage")}
+        defaultValue={page ?? ""}
+        className="bg-card text-foreground h-[18px] w-10 rounded-[4px] border px-1 text-center text-[12px] tabular-nums outline-none"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.blur();
+          }
+        }}
+        onBlur={(event) => {
+          const typed = Number(event.target.value.trim());
+          const next = Number.isInteger(typed) && typed >= 1 && typed <= 100000 ? typed : undefined;
+          // 填的不是页码：改回原来的，不悄悄把页码去掉
+          if (event.target.value.trim() && next === undefined) event.target.value = page === undefined ? "" : `${page}`;
+          else if (next !== page) onChange(next);
+        }}
+      />
+    </label>
+  );
+}
+
 /** 输入时下面弹出的已有标签，上下键挑、回车或 Tab 补全 */
 export function TagSuggestions({
   tags,
@@ -1255,12 +1350,46 @@ function TagEditor({ item, root, knownTags }: { item: Inspiration; root: string;
   );
 }
 
-function DetailSection({ title, children }: { title: string; children: ReactNode }) {
+/** 详情下半截的一行：左边一个小标题，右边是内容。这些都是正文的附属，排得紧凑，不抢正文的地方 */
+function DetailRow({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-1.5">
-      <h3 className="text-muted-foreground text-[12px] font-semibold">{title}</h3>
-      {children}
+    <section aria-label={title} className="flex min-w-0 items-start gap-2">
+      <h3 className="text-muted-foreground w-11 shrink-0 truncate pt-[3px] text-[12px] leading-[18px]" title={hint}>
+        {title}
+      </h3>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">{children}</div>
     </section>
+  );
+}
+
+/** 出处的预览还在取、没取到时的一行字：取不到写原因（鼠标停上去看原话），能点重试。取到了就什么都不显示 */
+function PreviewStatus({ root, url, state }: { root: string; url: string; state: LinkPreviewState | undefined }) {
+  const t = useInspirationText();
+  if (state?.status === "loading")
+    return <span className="text-muted-foreground text-[11.5px]">{t("previewLoading")}</span>;
+  const failure =
+    state?.status === "failed" ? state.failure : state?.status === "ready" ? state.coverFailure : undefined;
+  if (!failure) return null;
+  const reason = t(state?.status === "failed" ? "previewFailed" : "coverFailed", {
+    reason: previewReason(t, failure),
+  });
+  return (
+    <span
+      className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-[11.5px]"
+      title={failure.message ? `${reason}\n${failure.message}` : reason}
+    >
+      <ImageOff className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{reason}</span>
+      {failure.code !== "noCover" && failure.code !== "blocked" && (
+        <button
+          type="button"
+          className="text-primary shrink-0 cursor-pointer font-medium"
+          onClick={() => void loadLinkPreview(root, url, undefined, { retry: true })}
+        >
+          {t("previewRetry")}
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -1279,7 +1408,7 @@ function RelatedLinkRow({ root, link, onRemove }: { root: string; link: Inspirat
         <LinkCover
           root={root}
           preview={{ ...preview, image: preview.image }}
-          className="h-9 w-14 shrink-0"
+          className="h-8 w-12 shrink-0"
           onOpen={open}
         />
       ) : (
@@ -1415,181 +1544,199 @@ export function InspirationDetail({
           <X />
         </Button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        <EditableText
+      <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        <DetailText
           value={item.text}
           label={t("edit")}
           placeholder={t("textPlaceholder")}
-          multiline
-          className="text-[13.5px] md:text-[13.5px]"
           onSave={(text) => void change({ text })}
         />
-        <DetailSection title={t("tags")}>
-          <TagEditor item={item} root={root} knownTags={knownTags} />
-        </DetailSection>
-        <DetailSection title={t("images", { n: item.images.length, max: MAX_INSPIRATION_IMAGES })}>
-          <div className="grid grid-cols-3 gap-1.5">
-            {item.images.map((image, index) => (
-              <ImageThumb
-                key={image.path}
-                root={root}
-                image={image}
-                className="group/image aspect-[4/3]"
-                onClick={() => setViewing(index)}
-              >
+        <div className="flex shrink-0 flex-col gap-2.5 border-t px-3 py-3">
+          <DetailRow title={t("tags")}>
+            <TagEditor item={item} root={root} knownTags={knownTags} />
+          </DetailRow>
+          <DetailRow
+            title={t("attachImage")}
+            hint={t("images", { n: item.images.length, max: MAX_INSPIRATION_IMAGES })}
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {item.images.map((image, index) => (
+                <ImageThumb
+                  key={image.path}
+                  root={root}
+                  image={image}
+                  className="group/image h-12 w-16"
+                  onClick={() => setViewing(index)}
+                >
+                  <button
+                    type="button"
+                    aria-label={t("removeImage")}
+                    className="absolute top-0.5 right-0.5 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void change({ images: item.images.filter((other) => other.path !== image.path) });
+                    }}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </ImageThumb>
+              ))}
+              {item.images.length < MAX_INSPIRATION_IMAGES && (
                 <button
                   type="button"
-                  aria-label={t("removeImage")}
-                  className="absolute top-1 right-1 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void change({ images: item.images.filter((other) => other.path !== image.path) });
-                  }}
+                  disabled={busy}
+                  aria-label={t("addImage")}
+                  title={t("pasteImageHint")}
+                  className="text-muted-foreground hover:bg-accent/60 flex h-12 w-16 cursor-pointer items-center justify-center rounded-[6px] border border-dashed"
+                  onClick={() => void addImages(false)}
                 >
-                  <X className="size-3" />
+                  <ImagePlus className="size-4" />
                 </button>
-              </ImageThumb>
-            ))}
-            {item.images.length < MAX_INSPIRATION_IMAGES && (
-              <button
-                type="button"
-                disabled={busy}
-                className="text-muted-foreground hover:bg-accent/60 flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-[6px] border border-dashed text-[11.5px]"
-                onClick={() => void addImages(false)}
-              >
-                <ImagePlus className="size-4" />
-                {t("addImage")}
-              </button>
-            )}
-          </div>
-          <p className="text-muted-foreground text-[11.5px]">{t("pasteImageHint")}</p>
-        </DetailSection>
-        <DetailSection title={t("source")}>
-          {source && summary ? (
-            <div className="flex flex-col gap-1.5">
-              {webSource &&
-                sourceState &&
-                (sourcePreview?.image ? (
-                  <LinkCover
-                    root={root}
-                    preview={{ ...sourcePreview, image: sourcePreview.image }}
-                    video={webSource.kind === "video" ? { time: webSource.time } : undefined}
-                    className="aspect-video w-full"
-                    onOpen={() => void openInspirationSource(webSource).catch(showInspirationError)}
-                  />
-                ) : (
-                  <LinkTile
-                    root={root}
-                    url={webSource.ref}
-                    source={webSource}
-                    state={sourceState}
-                    className="aspect-video w-full"
-                    onOpen={() => void openInspirationSource(webSource).catch(showInspirationError)}
-                  />
-                ))}
-              <SourceStrip
-                source={source}
-                previewTitle={sourcePreview?.title}
-                onRemove={() => void change({ source: null })}
-              />
-              {source.kind === "video" && (
-                <label className="text-muted-foreground flex items-center gap-2 text-[12px]">
-                  {t("videoTime")}
-                  <input
-                    key={source.time ?? "none"}
-                    defaultValue={source.time === undefined ? "" : formatVideoTime(source.time)}
-                    placeholder="12:34"
-                    className="bg-muted/60 text-foreground h-6 w-20 rounded-[5px] px-1.5 tabular-nums outline-none"
-                    onBlur={(event) => {
-                      const time = parseVideoTime(event.target.value);
-                      if (time !== source.time && (time !== undefined || !event.target.value.trim()))
-                        void change({ source: { ...source, time } });
-                    }}
-                    onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-                  />
-                </label>
               )}
-              {summary.paper && summary.href && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 self-start text-[12px]"
-                  onClick={() => void addLinkToLibrary(source.ref).catch(showInspirationError)}
-                >
-                  <Library />
-                  {t("addToLibrary")}
-                </Button>
-              )}
-              <EditableText
-                value={source.quote ?? ""}
-                label={t("quote")}
-                placeholder={t("quotePlaceholder")}
-                multiline
-                className="text-muted-foreground border-l-2"
-                onSave={(quote) => void change({ source: { ...source, quote } })}
-              />
             </div>
-          ) : (
-            <EditableText
-              value=""
-              label={t("otherSource")}
-              placeholder={t("otherSourcePlaceholder")}
-              onSave={(title) => {
-                if (!title.trim()) return;
-                const url = parseWebUrl(title)?.href;
-                const info = url ? describeLink(url) : undefined;
-                void change({
-                  source: info
-                    ? { kind: info.video ? "video" : "web", ref: info.url, title: "", time: info.time }
-                    : { kind: "other", ref: "", title },
-                });
+          </DetailRow>
+          <DetailRow title={t("source")}>
+            {source && summary ? (
+              <>
+                <div className="flex min-w-0 items-start gap-2">
+                  {webSource && sourcePreview?.image && (
+                    <LinkCover
+                      root={root}
+                      preview={{ ...sourcePreview, image: sourcePreview.image }}
+                      video={webSource.kind === "video" ? { time: webSource.time } : undefined}
+                      className="h-12 w-20 shrink-0"
+                      onOpen={() => void openInspirationSource(webSource).catch(showInspirationError)}
+                    />
+                  )}
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <SourceStrip
+                      source={source}
+                      previewTitle={sourcePreview?.title}
+                      hidePage={source.kind === "pdf"}
+                      onRemove={() => void change({ source: null })}
+                      trailing={
+                        source.kind === "pdf" && (
+                          <PageField
+                            page={source.page}
+                            onChange={(page) => void change({ source: { ...source, page } })}
+                          />
+                        )
+                      }
+                    />
+                    {webSource && <PreviewStatus root={root} url={webSource.ref} state={sourceState} />}
+                  </div>
+                </div>
+                {source.kind === "video" && (
+                  <label className="text-muted-foreground flex items-center gap-2 text-[12px]">
+                    {t("videoTime")}
+                    <input
+                      key={source.time ?? "none"}
+                      defaultValue={source.time === undefined ? "" : formatVideoTime(source.time)}
+                      placeholder="12:34"
+                      className="bg-muted/60 text-foreground h-6 w-20 rounded-[5px] px-1.5 tabular-nums outline-none"
+                      onBlur={(event) => {
+                        const time = parseVideoTime(event.target.value);
+                        if (time !== source.time && (time !== undefined || !event.target.value.trim()))
+                          void change({ source: { ...source, time } });
+                      }}
+                      onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
+                    />
+                  </label>
+                )}
+                {summary.paper && summary.href && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 self-start text-[12px]"
+                    onClick={() => void addLinkToLibrary(source.ref).catch(showInspirationError)}
+                  >
+                    <Library />
+                    {t("addToLibrary")}
+                  </Button>
+                )}
+                {/* 出处下面不再放一个空的输入框：想法写在上面的正文里。记的时候带上的原文照样显示，可以去掉 */}
+                {source.quote && (
+                  <div className="group/quote flex min-w-0 items-start gap-1">
+                    <p
+                      aria-label={t("quote")}
+                      className="text-muted-foreground max-h-24 min-w-0 flex-1 overflow-y-auto border-l-2 pl-2 text-[12.5px] leading-[1.55] break-words whitespace-pre-wrap select-text"
+                    >
+                      {source.quote}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label={t("removeQuote")}
+                      title={t("removeQuote")}
+                      className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer opacity-0 group-hover/quote:opacity-100 focus-visible:opacity-100"
+                      onClick={() => void change({ source: { ...source, quote: "" } })}
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <EditableText
+                value=""
+                label={t("otherSource")}
+                placeholder={t("otherSourcePlaceholder")}
+                onSave={(title) => {
+                  if (!title.trim()) return;
+                  const url = parseWebUrl(title)?.href;
+                  const info = url ? describeLink(url) : undefined;
+                  void change({
+                    source: info
+                      ? { kind: info.video ? "video" : "web", ref: info.url, title: "", time: info.time }
+                      : { kind: "other", ref: "", title },
+                  });
+                }}
+              />
+            )}
+          </DetailRow>
+          <DetailRow title={t("attachLink")} hint={t("links")}>
+            {item.links.map((link) => (
+              <RelatedLinkRow
+                key={link.url}
+                root={root}
+                link={link}
+                onRemove={() => void change({ links: item.links.filter((other) => other.url !== link.url) })}
+              />
+            ))}
+            <input
+              value={linkDraft}
+              aria-label={t("addLink")}
+              placeholder={t("addLinkPlaceholder")}
+              className="placeholder:text-muted-foreground bg-muted/50 h-7 rounded-[6px] px-2 text-[12.5px] outline-none"
+              onChange={(event) => setLinkDraft(event.target.value)}
+              onBlur={addLink}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                addLink();
               }}
             />
+          </DetailRow>
+          {item.placed.length > 0 && (
+            <DetailRow title={t("placedShort")} hint={t("placedBoards")}>
+              {item.placed.map((placement) => (
+                <button
+                  key={`${placement.nodeId}-${placement.at}`}
+                  type="button"
+                  className="text-primary flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[12.5px]"
+                  onClick={() => void revealPlacedInspiration(root, item, placement).catch(showInspirationError)}
+                >
+                  <LayoutDashboard className="size-3.5 shrink-0" />
+                  <span className="truncate">{placement.board}</span>
+                  <span className="text-muted-foreground shrink-0">{fullTime(placement.at)}</span>
+                </button>
+              ))}
+            </DetailRow>
           )}
-        </DetailSection>
-        <DetailSection title={t("links")}>
-          {item.links.map((link) => (
-            <RelatedLinkRow
-              key={link.url}
-              root={root}
-              link={link}
-              onRemove={() => void change({ links: item.links.filter((other) => other.url !== link.url) })}
-            />
-          ))}
-          <input
-            value={linkDraft}
-            aria-label={t("addLink")}
-            placeholder={t("addLinkPlaceholder")}
-            className="placeholder:text-muted-foreground bg-muted/50 h-7 rounded-[6px] px-2 text-[12.5px] outline-none"
-            onChange={(event) => setLinkDraft(event.target.value)}
-            onBlur={addLink}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              addLink();
-            }}
-          />
-        </DetailSection>
-        {item.placed.length > 0 && (
-          <DetailSection title={t("placedBoards")}>
-            {item.placed.map((placement) => (
-              <button
-                key={`${placement.nodeId}-${placement.at}`}
-                type="button"
-                className="text-primary flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[12.5px]"
-                onClick={() => void revealPlacedInspiration(root, item, placement).catch(showInspirationError)}
-              >
-                <LayoutDashboard className="size-3.5 shrink-0" />
-                <span className="truncate">{placement.board}</span>
-                <span className="text-muted-foreground shrink-0">{fullTime(placement.at)}</span>
-              </button>
-            ))}
-          </DetailSection>
-        )}
-        <p className="text-muted-foreground text-[11.5px]">
-          {t("createdAt", { time: fullTime(item.createdAt) })}
-          {item.updatedAt !== item.createdAt && ` · ${t("updatedAt", { time: fullTime(item.updatedAt) })}`}
-        </p>
+          <p className="text-muted-foreground text-[11.5px]">
+            {t("createdAt", { time: fullTime(item.createdAt) })}
+            {item.updatedAt !== item.createdAt && ` · ${t("updatedAt", { time: fullTime(item.updatedAt) })}`}
+          </p>
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-1 border-t p-2">
         <BoardMenu onPick={(board) => void sendInspirationToBoard(root, item, board).catch(showInspirationError)}>

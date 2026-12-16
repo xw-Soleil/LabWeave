@@ -4,7 +4,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { activeTabAtom, store } from "@/state";
+import { activeResourceTabAtom, activeTabAtom, store } from "@/state";
 import { cn } from "@/utils/cn";
 import { createPluginRegistration } from "@embedpdf/core";
 import { EmbedPDF, useDocumentPermissions } from "@embedpdf/core/react";
@@ -41,7 +41,19 @@ import { useZoom, useZoomCapability, ZoomMode, ZoomPluginPackage } from "@embedp
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-shell";
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, PanelLeft, Search, X, ZoomIn, ZoomOut } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import i18next from "i18next";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import { DocumentTab, documentError, documentText as t, type PdfTarget } from "./DocumentTab";
 import {
@@ -70,6 +82,8 @@ import type { BoardChoice } from "./BoardPicker";
 import type { PdfExcerpt } from "./PdfExcerpt";
 import { pageSelectionRects } from "./PdfSelectionRects";
 import { askAiAboutSelection } from "./ReadingContext";
+import { ResearchFolder } from "./ResearchFolder";
+import { onResearchEvent } from "./ResearchShell";
 import { selectionForTranslation, TranslateCard } from "./TranslateCard";
 
 /** 框下来的图按长边约 1600 像素存：放大看图里的小字也清楚，又不至于把白板文件撑太大 */
@@ -77,6 +91,11 @@ const EXCERPT_IMAGE_SIDE = 1600;
 // 白板那一套（工程、标签页、渲染）用到才加载，阅读器本身保持轻
 const sendPdfExcerpt = (excerpt: PdfExcerpt, board: BoardChoice) =>
   import("./PdfExcerpt").then((module) => module.sendPdfExcerpt(excerpt, board));
+
+// 灵感库那一套也是用到才加载
+const SnipCaptureCard = lazy(() =>
+  import("./InspirationCapture").then((module) => ({ default: module.SnipCaptureCard })),
+);
 
 const reportToast = (error: unknown) => toast.error(documentError(pdfReaderError(error)));
 
@@ -634,6 +653,48 @@ export function PdfReaderContent({
         selection?.clear();
       })
       .catch(reportToast);
+  // 截图记到灵感库：进入框选；框完在框下面弹出记灵感的小卡片（SnipCaptureCard）
+  const startSnip = () => {
+    if (!canCopyContents) {
+      toast.warning(t("pdf.snipRestricted"));
+      return;
+    }
+    if (!ResearchFolder.getRoot()) {
+      toast.warning(i18next.t("inspiration.noProject", { ns: "research" }));
+      return;
+    }
+    selection?.clear();
+    annotations.setMenu(false);
+    annotations.setSnip(undefined);
+    annotations.setTool("snip");
+    focusPage();
+  };
+  const startSnipRef = useRef(startSnip);
+  startSnipRef.current = startSnip;
+  useEffect(
+    () =>
+      onResearchEvent("snipCapture", () => {
+        if (store.get(activeResourceTabAtom) === tab) startSnipRef.current();
+      }),
+    [tab],
+  );
+  const snip = annotations.snip;
+  const snipPage = snip && pdf.pages[snip.pageIndex];
+  /** 把框住的那一块按引擎画出来、压成图片 */
+  const snipImage = async (): Promise<Blob> => {
+    if (!snip || !snipPage) throw new Error("pdfRenderFailed");
+    const rect = pdfRectToReader(snipPage, snip.box);
+    const pixels = await engine
+      .renderPageRectRaw(pdf, snipPage, rect, {
+        scaleFactor: Math.min(4, EXCERPT_IMAGE_SIDE / Math.max(rect.size.width, rect.size.height, 1)),
+        dpr: 1,
+        withAnnotations: true,
+        withForms: true,
+      })
+      .toPromise();
+    const { encodePixels } = await import("./FileCardContent");
+    return encodePixels(pixels);
+  };
   const sendToBoard = (item: PdfAnnotation, board: BoardChoice) => {
     const page = pdf.pages[item.position.pageIndex];
     if (!page) return;
@@ -736,6 +797,7 @@ export function PdfReaderContent({
           closeSearch();
         } else if (event.key === "Escape") {
           annotations.setMenu(false);
+          annotations.setSnip(undefined);
           annotations.setTool("select");
           selection?.clear();
         } else if (
@@ -832,7 +894,7 @@ export function PdfReaderContent({
           </IconButton>
         </div>
       </div>
-      <PdfAnnotationToolbar controller={annotations} />
+      <PdfAnnotationToolbar controller={annotations} onSnip={canCopyContents ? startSnip : undefined} />
       {searchOpen && (
         <div role="search" className="bg-card flex items-center justify-end gap-1 border-b px-3 py-2">
           <Input
@@ -1037,6 +1099,24 @@ export function PdfReaderContent({
                   : undefined
               }
             />
+          )}
+          {snip && snipPage && readingArea.current && (
+            <Suspense fallback={null}>
+              <SnipCaptureCard
+                key={`${snip.pageIndex}:${snip.box.join(",")}`}
+                frame={{
+                  left: snip.client.left - readingArea.current.getBoundingClientRect().left,
+                  bottom: snip.client.bottom - readingArea.current.getBoundingClientRect().top,
+                }}
+                bounds={{ width: readingArea.current.clientWidth, height: readingArea.current.clientHeight }}
+                document={{ path: tab.path, title: tab.title.replace(/\.pdf$/i, ""), page: snip.pageIndex + 1 }}
+                loadImage={snipImage}
+                onClose={() => {
+                  annotations.setSnip(undefined);
+                  focusPage();
+                }}
+              />
+            </Suspense>
           )}
         </div>
       </div>

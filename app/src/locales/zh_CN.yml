@@ -3109,6 +3109,7 @@ research:
       toolbar: PDF 阅读工具栏
       readingArea: PDF 阅读区
       toggleSidebar: 显示或收起阅读侧栏
+      snipRestricted: 这份 PDF 设了不许复制内容，不能截图
       sidebar: 阅读侧栏
       resizeSidebar: 拖动调整侧栏宽度，双击恢复默认
       thumbnails: 缩略图
@@ -3140,6 +3141,8 @@ research:
       image: 框选图片区域
       ink: 手绘
       eraser: 橡皮擦（擦除手绘）
+      snip: 截图记灵感
+      snipHint: 框一块图，框完在下面写想法，连图带出处记进灵感库（Ctrl+Shift+A，可以在快捷键设置里改）
       color: 批注颜色
       colors:
         yellow: 黄色
@@ -3344,6 +3347,9 @@ research:
       researchQuickCapture:
         title: 记一笔
         description: 弹出一个小窗记灵感，记完留在原来的页面；在 PDF、笔记里会带上正在读的文件和页码
+      researchSnipCapture:
+        title: 截图记灵感
+        description: 在 PDF 里框一块图，框完在截图框下面写想法；记下时图和出处（哪份 PDF、第几页）一起进灵感库
       researchToggleAlwaysOnTop:
         title: 窗口置顶
         description: 让窗口一直显示在其他窗口上面，再选一次取消
@@ -4267,9 +4273,21 @@ research:
       web: 网页
     page: "第 {{n}} 页"
     composer: 记一条灵感
-    composerPlaceholder: 记一笔…可以贴链接、贴截图，敲 # 加标签
+    composerPlaceholder: 想到什么直接写…可以贴链接、贴截图，敲 # 加标签
     add: 记下
     enterToSave: 回车记下，Shift+回车换行
+    attachImage: 图片
+    attachLink: 链接
+    attachLinkHint: 加一个网页、帖子或视频的网址（直接贴进输入框也行）
+    linkInput: 网址
+    attachDoc: 文献位置
+    attachDocHint: 挑一篇文献或笔记当出处，可以写到第几页
+    docSearch: 搜文献、笔记
+    docOpened: 正开着的
+    docLibrary: 文献库
+    docEmpty: 还没有开着的 PDF、笔记，文献库里也还没有带 PDF 的文献
+    docNoMatch: 没有搜到
+    docPage: 页码
     addImage: 加图片
     addImageHint: 加图片（也可以直接粘贴截图，或者把图片拖进来）
     addQuote: 加原文
@@ -4345,17 +4363,19 @@ research:
     addTag: 加标签
     addTagPlaceholder: 加标签，用 / 分层
     images: "图片（{{n}}/{{max}}）"
-    pasteImageHint: 在这里粘贴截图也能加进来
+    pasteImageHint: 加图片：点这里选，或者在详情里直接粘贴截图
     imageViewer: 看大图
     previousImage: 上一张
     nextImage: 下一张
     source: 出处
     quote: 原文
     quotePlaceholder: 原文：PDF 里选中的、论坛里复制的那段
+    removeQuote: 去掉这段原文
     links: 相关链接
     addLink: 加链接
     addLinkPlaceholder: 贴一个网址，回车
     placedBoards: 上过的白板
+    placedShort: 白板
     createdAt: "{{time}} 记下"
     updatedAt: "{{time}} 改过"
     board:
@@ -4375,6 +4395,12 @@ research:
       hint: Esc 关闭
       saved: 记下了
       open: 打开灵感库
+    snip:
+      title: 截图记灵感
+      rendering: 正在截图…
+      placeholder: 对这张图有什么想法？敲 # 加标签
+      cancel: 不记了
+      needsPdf: 截图记灵感要在 PDF 里用：先打开一份 PDF，再按这个快捷键框图
     loadFailed: "灵感库没读出来：{{message}}"
     errors:
       corrupt: 灵感库的文件（项目文件夹里的 .workbench/灵感库.json）内容不对，读不了。为了不把它盖掉，现在不能记新的；把这个文件改好或者挪走再试

@@ -32,6 +32,25 @@ export const readingContextAtom = atom<ReadingContext | null>((get) => {
   };
 });
 
+/** 现在开着的 PDF 和笔记，连同各自读到的页（灵感库里挑「文献位置」用） */
+export function openDocuments(): ReadingContext[] {
+  const details = store.get(detailsAtom);
+  return store
+    .get(tabsAtom)
+    .filter((tab): tab is DocumentTab => !tab.closing && "kind" in tab && "path" in tab)
+    .filter((document) => document.kind === "pdf" || document.kind === "markdown")
+    .map((document) => ({
+      path: document.path,
+      kind: document.kind as "pdf" | "markdown",
+      title: document.path
+        .split(/[\\/]/)
+        .at(-1)!
+        .replace(/\.(?:pdf|md|markdown)$/i, ""),
+      ...(document.kind === "pdf" ? { page: document.pdfLocation.page } : {}),
+      ...(details.get(document.id)?.page !== undefined && { page: details.get(document.id)!.page }),
+    }));
+}
+
 export function updateReadingContext(tab: DocumentTab, details: ReadingDetails): void {
   if (tab.closing) return;
   store.set(detailsAtom, (previous) => new Map(previous).set(tab.id, { ...previous.get(tab.id), ...details }));

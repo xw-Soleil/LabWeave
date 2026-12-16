@@ -2894,6 +2894,7 @@ research:
       toolbar: PDF reading toolbar
       readingArea: PDF reading area
       toggleSidebar: Toggle reading sidebar
+      snipRestricted: This PDF doesn't allow copying its content, so it can't be snipped
       sidebar: Reading sidebar
       resizeSidebar: Drag to resize the sidebar, double-click to reset
       thumbnails: Thumbnails
@@ -2925,6 +2926,8 @@ research:
       image: Select image region
       ink: Draw
       eraser: Eraser (ink only)
+      snip: Snip to inbox
+      snipHint: Drag a box around a figure, then write your idea under it; the image and its source go to the idea inbox (Ctrl+Shift+A, changeable in keyboard shortcuts)
       color: Annotation color
       colors:
         yellow: Yellow
@@ -3129,6 +3132,9 @@ research:
       researchQuickCapture:
         title: Quick Note
         description: Note an idea in a small window and stay where you are; in a PDF or a note it records the file and page you are reading
+      researchSnipCapture:
+        title: Snip to Idea Inbox
+        description: Drag a box around a figure in a PDF, then write your idea right under it; the image and its source (which PDF, which page) are saved together
       researchToggleAlwaysOnTop:
         title: Keep Window on Top
         description: Keep this window above other windows; choose again to turn it off
@@ -4052,9 +4058,21 @@ research:
       web: Web page
     page: "p. {{n}}"
     composer: Note an idea
-    composerPlaceholder: Jot something down… paste a link or a screenshot, type # for a tag
+    composerPlaceholder: Write what's on your mind… paste a link or a screenshot, type # for a tag
     add: Add
     enterToSave: Enter to add, Shift+Enter for a new line
+    attachImage: Image
+    attachLink: Link
+    attachLinkHint: Add the address of a page, a thread or a video (pasting it into the text box works too)
+    linkInput: Web address
+    attachDoc: Paper location
+    attachDocHint: Pick a paper or a note as the source, down to the page
+    docSearch: Search papers and notes
+    docOpened: Open now
+    docLibrary: Library
+    docEmpty: No PDF or note is open, and the library has no papers with a PDF yet
+    docNoMatch: Nothing found
+    docPage: Page
     addImage: Add image
     addImageHint: Add images (you can also paste a screenshot or drag images in)
     addQuote: Add quote
@@ -4130,17 +4148,19 @@ research:
     addTag: Add tag
     addTagPlaceholder: Add a tag, use / for levels
     images: "Images ({{n}}/{{max}})"
-    pasteImageHint: You can also paste a screenshot here
+    pasteImageHint: "Add images: click to choose, or paste a screenshot anywhere in this pane"
     imageViewer: Image viewer
     previousImage: Previous image
     nextImage: Next image
     source: Source
     quote: Quote
     quotePlaceholder: "Quote: the passage selected in a PDF or copied from a forum"
+    removeQuote: Remove this quote
     links: Related links
     addLink: Add link
     addLinkPlaceholder: Paste a web address and press Enter
     placedBoards: Boards it went to
+    placedShort: Boards
     createdAt: "Added {{time}}"
     updatedAt: "edited {{time}}"
     board:
@@ -4160,6 +4180,12 @@ research:
       hint: Esc to close
       saved: Added to the idea inbox
       open: Open idea inbox
+    snip:
+      title: Snip to inbox
+      rendering: Capturing…
+      placeholder: What does this figure make you think? Type # for a tag
+      cancel: Discard
+      needsPdf: Snipping works in a PDF. Open a PDF first, then press this shortcut and drag a box
     loadFailed: "Couldn't read the idea inbox: {{message}}"
     errors:
       corrupt: The idea inbox file (.workbench/灵感库.json in the project folder) is damaged and can't be read. To avoid overwriting it, nothing new can be added for now. Fix the file or move it away, then try again

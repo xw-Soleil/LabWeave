@@ -3109,6 +3109,7 @@ research:
       toolbar: PDF 閱讀工具欄
       readingArea: PDF 閱讀區
       toggleSidebar: 顯示或收起閱讀側欄
+      snipRestricted: 這份 PDF 設了不許複製內容，不能截圖
       sidebar: 閱讀側欄
       resizeSidebar: 拖動調整側欄寬度，雙擊恢復默認
       thumbnails: 縮略圖
@@ -3140,6 +3141,8 @@ research:
       image: 框選圖片區域
       ink: 手繪
       eraser: 橡皮擦（擦除手繪）
+      snip: 截圖記靈感
+      snipHint: 框一塊圖，框完在下面寫想法，連圖帶出處記進靈感庫（Ctrl+Shift+A，可以在快捷鍵設置裡改）
       color: 批註顏色
       colors:
         yellow: 黃色
@@ -3344,6 +3347,9 @@ research:
       researchQuickCapture:
         title: 記一筆
         description: 彈出一個小窗記靈感，記完留在原來的頁面；在 PDF、筆記裡會帶上正在讀的文件和頁碼
+      researchSnipCapture:
+        title: 截圖記靈感
+        description: 在 PDF 裡框一塊圖，框完在截圖框下面寫想法；記下時圖和出處（哪份 PDF、第幾頁）一起進靈感庫
       researchToggleAlwaysOnTop:
         title: 窗口置頂
         description: 讓窗口一直顯示在其他窗口上面，再選一次取消
@@ -4267,9 +4273,21 @@ research:
       web: 網頁
     page: "第 {{n}} 頁"
     composer: 記一條靈感
-    composerPlaceholder: 記一筆…可以貼鏈接、貼截圖，敲 # 加標籤
+    composerPlaceholder: 想到什麼直接寫…可以貼鏈接、貼截圖，敲 # 加標籤
     add: 記下
     enterToSave: 回車記下，Shift+回車換行
+    attachImage: 圖片
+    attachLink: 鏈接
+    attachLinkHint: 加一個網頁、帖子或視頻的網址（直接貼進輸入框也行）
+    linkInput: 網址
+    attachDoc: 文獻位置
+    attachDocHint: 挑一篇文獻或筆記當出處，可以寫到第幾頁
+    docSearch: 搜文獻、筆記
+    docOpened: 正開著的
+    docLibrary: 文獻庫
+    docEmpty: 還沒有開著的 PDF、筆記，文獻庫裡也還沒有帶 PDF 的文獻
+    docNoMatch: 沒有搜到
+    docPage: 頁碼
     addImage: 加圖片
     addImageHint: 加圖片（也可以直接粘貼截圖，或者把圖片拖進來）
     addQuote: 加原文
@@ -4345,17 +4363,19 @@ research:
     addTag: 加標籤
     addTagPlaceholder: 加標籤，用 / 分層
     images: "圖片（{{n}}/{{max}}）"
-    pasteImageHint: 在這裡粘貼截圖也能加進來
+    pasteImageHint: 加圖片：點這裡選，或者在詳情裡直接粘貼截圖
     imageViewer: 看大圖
     previousImage: 上一張
     nextImage: 下一張
     source: 出處
     quote: 原文
     quotePlaceholder: 原文：PDF 裡選中的、論壇裡複製的那段
+    removeQuote: 去掉這段原文
     links: 相關鏈接
     addLink: 加鏈接
     addLinkPlaceholder: 貼一個網址，回車
     placedBoards: 上過的白板
+    placedShort: 白板
     createdAt: "{{time}} 記下"
     updatedAt: "{{time}} 改過"
     board:
@@ -4375,6 +4395,12 @@ research:
       hint: Esc 關閉
       saved: 記下了
       open: 打開靈感庫
+    snip:
+      title: 截圖記靈感
+      rendering: 正在截圖…
+      placeholder: 對這張圖有什麼想法？敲 # 加標籤
+      cancel: 不記了
+      needsPdf: 截圖記靈感要在 PDF 裡用：先打開一份 PDF，再按這個快捷鍵框圖
     loadFailed: "靈感庫沒讀出來：{{message}}"
     errors:
       corrupt: 靈感庫的文件（項目文件夾裡的 .workbench/靈感庫.json）內容不對，讀不了。為了不把它蓋掉，現在不能記新的；把這個文件改好或者挪走再試

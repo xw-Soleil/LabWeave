@@ -45,6 +45,7 @@ describe("research menu", () => {
       "researchToggleFileManager",
       "researchOpenInspiration",
       "researchQuickCapture",
+      "researchSnipCapture",
       "researchToggleAlwaysOnTop",
     ]);
     expect(view?.children?.at(-2)?.type).toBe("separator");

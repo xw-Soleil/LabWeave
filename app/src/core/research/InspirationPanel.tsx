@@ -695,7 +695,7 @@ export default function InspirationPage() {
         <div className={cn("flex shrink-0 flex-col gap-2.5 pt-3.5", compact ? "px-2.5" : "px-5")}>
           <div className={cn("flex items-start gap-2.5", compact && "flex-col-reverse items-stretch")}>
             <div className="min-w-0 flex-1">
-              <InspirationComposer root={root} knownTags={knownTags} collapsible />
+              <InspirationComposer root={root} knownTags={knownTags} autoFocus />
             </div>
             <div className={cn("flex shrink-0 items-start gap-1.5", compact && "w-full")}>
               <label
