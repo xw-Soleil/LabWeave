@@ -231,7 +231,9 @@ export const ProjectTabs = memo(function ProjectTabs({
                     : strip
                       ? cn(
                           "px-3 text-[13px] after:absolute after:inset-x-2 after:bottom-0 after:h-0.5",
-                          active ? "text-foreground after:bg-primary" : "text-muted-foreground hover:text-foreground",
+                          active
+                            ? "text-foreground after:bg-foreground/75"
+                            : "text-muted-foreground hover:text-foreground",
                         )
                       : cn(
                           "rounded-full px-2.5",
@@ -251,12 +253,8 @@ export const ProjectTabs = memo(function ProjectTabs({
                     className={cn("size-1.5 shrink-0 rounded-full bg-current", project?.isSaving && "animate-pulse")}
                   />
                 )}
-                {strip && project && (
-                  <Waypoints aria-hidden="true" className={cn("size-3.5 shrink-0", active && "text-primary")} />
-                )}
-                {!project && tab.icon && (
-                  <tab.icon className={cn("size-3.5 shrink-0", strip && active && "text-primary")} />
-                )}
+                {strip && project && <Waypoints aria-hidden="true" className="size-3.5 shrink-0" />}
+                {!project && tab.icon && <tab.icon className="size-3.5 shrink-0" />}
                 {temporary && <FolderOutput aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />}
                 <FileName name={shown(label.name)} title={shown(label.title)} className={cn(temporary && "italic")} />
                 {label.context && (

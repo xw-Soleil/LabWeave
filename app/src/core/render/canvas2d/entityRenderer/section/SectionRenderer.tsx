@@ -185,42 +185,36 @@ export class SectionRenderer {
     );
   }
 
-  /**
-   * 渲染框的标题，以Figma白板的方式
-   * @param section
-   * @returns
-   */
+  /** 缩略标题放在分组上方，连同底色一起避开框内的节点。 */
   renderTopTitle(section: Section) {
-    if (!this.project.sectionMethods.isSectionBigTitleActive(section)) {
+    if (section.isEditingTitle || !section.text.trim() || !this.project.sectionMethods.isSectionBigTitleActive(section))
       return;
-    }
-    // === 优化性能
-    const sectionViewSize = section.rectangle.size.multiply(this.project.camera.currentScale);
+    const rectangle = section.rectangle;
+    const scale = this.project.camera.currentScale;
+    const sectionViewSize = rectangle.size.multiply(scale);
     if (Math.max(sectionViewSize.x, sectionViewSize.y) < 20) return;
-    // ===
-    const fontSize = 20 * (0.5 * this.project.camera.currentScale + 0.5);
-    const leftTopLocation = section.collisionBox.getRectangle().leftTop;
-    const leftTopViewLocation = this.project.renderer.transformWorld2View(leftTopLocation);
-    const leftTopFontViewLocation = leftTopViewLocation.subtract(new Vector(0, fontSize));
-    const bgColor =
-      section.color.a === 0
-        ? this.project.stageStyleManager.currentStyle.Background.toNewAlpha(Settings.sectionBigTitleOpacity)
-        : section.color.toNewAlpha(Settings.sectionBigTitleOpacity);
 
-    const textColor =
-      section.color.a === 1
-        ? colorInvert(section.color)
-        : colorInvert(this.project.stageStyleManager.currentStyle.Background);
-    const textSize = getTextSize(section.text, fontSize);
+    const fontSize = 10 * (1 + scale);
+    const padding = 2;
+    const text = this.project.textRenderer.fitTextToWidth(section.text, fontSize, sectionViewSize.x - padding * 2);
+    if (!text) return;
+    const top = this.project.renderer.transformWorld2View(rectangle.location);
+    const location = top.add(new Vector(padding, -fontSize - padding * 2));
+    const style = this.project.stageStyleManager.currentStyle;
+    const bgColor = (section.color.a === 0 ? style.Background : section.color).toNewAlpha(
+      Settings.sectionBigTitleOpacity,
+    );
+    // 小标题的底色是半透明的，按与画布叠加后的实际颜色选字色。
+    const textColor = colorInvert(mixColors(style.Background, bgColor, bgColor.a));
     this.project.shapeRenderer.renderRect(
-      new Rectangle(leftTopFontViewLocation, textSize).expandFromCenter(2),
+      new Rectangle(location, getTextSize(text, fontSize)).expandFromCenter(padding),
       bgColor,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * this.project.camera.currentScale,
+      style.StageObjectBorder,
+      2 * scale,
       2,
     );
 
-    this.project.textRenderer.renderText(section.text, leftTopFontViewLocation, fontSize, textColor);
+    this.project.textRenderer.renderText(text, location, fontSize, textColor);
   }
 
   // private getFontSizeBySectionSize(section: Section): Vector {

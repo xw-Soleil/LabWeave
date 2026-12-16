@@ -2,7 +2,7 @@ import { ProjectTabs, startTabDrag } from "@/ProjectTabs";
 import TabContextMenu from "./tab-context-menu";
 import { Project, ProjectState } from "@/core/Project";
 import { isPdfTab, KeptPdfTabs } from "@/core/research/KeptPdfTabs";
-import { findResearchPanelTab, openResearchPanel, peekLeftSide } from "@/core/research/ResearchSession";
+import { findResearchPanelTab, peekLeftSide } from "@/core/research/ResearchSession";
 import { SinceLastToggle } from "@/core/research/SinceLastToggle";
 import { NodeStrip } from "@/core/research/NodeStrip";
 import { StageReviewTray } from "@/core/research/StageReviewTray";
@@ -50,7 +50,6 @@ import {
   X,
 } from "lucide-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import {
   DOCKED_TOP,
@@ -437,44 +436,34 @@ function SidePanelOverlay({
   const shown = isSidePanelShown(state);
   const ai = findResearchPanelTab("ai", tabs);
   const tasks = findResearchPanelTab("tasks", tabs);
-  const filesOnly = tabs.length === 1 && !!findResearchPanelTab("files", tabs);
-  const assistant = edge === "right" && tabs.every((tab) => tab === ai || tab === tasks);
-  const allTabs = useAtomValue(tabsAtom);
+  const files = findResearchPanelTab("files", tabs);
+  // 左边的文件和记录用竖栏切换，右边的聊天自带标题栏。用户自行拖入其他面板时保留普通页签。
+  const workspaceTools = tabs.every((tab) => tab === files || tab === tasks || tab === ai);
+  const records = workspaceTools && !!tasks && activeTab === tasks;
   const [kind, setKind] = useAtom(taskKindAtom, { store });
 
-  const toolTab = (key: "ai" | "task" | "note") => {
-    const tab = key === "ai" ? ai : tasks;
-    // 已被拖到另一组的面板保留在原处，别在这里再给它放一个入口。
-    if (!tab && findResearchPanelTab(key === "ai" ? "ai" : "tasks", allTabs)) return null;
-    const active = !!tab && activeTab === tab && (key === "ai" || kind === key);
-    const button = (
-      <button
-        key={key}
-        type="button"
-        aria-pressed={active}
-        data-pg-docked-tab-id={key === "note" ? undefined : tab?.id}
-        className={cn(
-          "h-full shrink-0 cursor-pointer border-b-2 text-[13px] font-medium whitespace-nowrap",
-          active ? "text-primary border-primary" : "text-muted-foreground hover:text-foreground border-transparent",
-        )}
-        onMouseDown={(event) => {
-          if (event.button === 0 && tab) startTabDrag(tab, group.id, event);
-        }}
-        onClick={() => {
-          if (key !== "ai") setKind(key);
-          if (tab) onTabClick(tab);
-          else void openResearchPanel(key === "ai" ? "ai" : "tasks").catch((error) => toast.error(String(error)));
-        }}
-      >
-        {key === "ai" ? t("tabs.aiChat") : t(`nodeRecord.kind.${key}`)}
-      </button>
-    );
-    return tab ? (
-      <TabContextMenu key={key} tab={tab} onClose={onTabClose}>
-        {button}
+  const recordTab = (key: "task" | "note") => {
+    if (!tasks) return null;
+    return (
+      <TabContextMenu key={key} tab={tasks} onClose={onTabClose}>
+        <button
+          type="button"
+          aria-pressed={kind === key}
+          data-pg-docked-tab-id={key === "task" ? tasks.id : undefined}
+          className={cn(
+            "h-full shrink-0 cursor-pointer border-b-2 text-[13px] font-medium whitespace-nowrap",
+            kind === key
+              ? "text-foreground border-foreground"
+              : "text-muted-foreground hover:text-foreground border-transparent",
+          )}
+          onMouseDown={(event) => {
+            if (event.button === 0) startTabDrag(tasks, group.id, event);
+          }}
+          onClick={() => setKind(key)}
+        >
+          {t(`nodeRecord.kind.${key}`)}
+        </button>
       </TabContextMenu>
-    ) : (
-      button
     );
   };
 
@@ -554,16 +543,15 @@ function SidePanelOverlay({
         )}
         onScroll={keepUnscrolled}
       >
-        {!filesOnly && (
+        {(!workspaceTools || records) && (
           <div className="border-border/70 flex h-10 shrink-0 items-center gap-1 border-b pr-2 pl-3">
-            {assistant ? (
+            {records ? (
               <nav
                 data-pg-tab-bar
                 className="scrollbar-hide flex h-full min-w-0 flex-1 items-center gap-4 overflow-x-auto"
               >
-                {toolTab("ai")}
-                {toolTab("task")}
-                {toolTab("note")}
+                {recordTab("task")}
+                {recordTab("note")}
               </nav>
             ) : (
               <ProjectTabs
@@ -589,9 +577,19 @@ function SidePanelOverlay({
           </div>
         )}
         <div className={cn("relative min-h-0 min-w-0 flex-1", CLIPPED)} onScroll={keepUnscrolled}>
-          <panelChromeContext.Provider value={assistant ? "assistant" : filesOnly ? edge : null}>
-            {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
-          </panelChromeContext.Provider>
+          {/* 切到任务时保留文件树的展开位置，切出聊天时保留未发出的内容。 */}
+          {tabs.map((tab) => {
+            if (isPdfTab(tab) || (tab !== activeTab && tab !== files && tab !== ai)) return null;
+            return (
+              <div key={tab.id} className="size-full" hidden={tab !== activeTab}>
+                <panelChromeContext.Provider
+                  value={tab === tasks && records ? "records" : workspaceTools ? edge : null}
+                >
+                  {React.createElement(tab.getComponent())}
+                </panelChromeContext.Provider>
+              </div>
+            );
+          })}
           <KeptPdfTabs groupId={group.id} tabs={tabs} activeTab={activeTab} className="absolute inset-0" />
         </div>
       </section>
@@ -932,7 +930,7 @@ export default function DockedArea({
       {!focused && rightTabs.length > 0 && !sideStates.right.pinned && (
         <SideEdgeTrigger edge="right" onPeek={() => enterSidePeekTrigger("right")} docked={docked} />
       )}
-      {/* 贴边排法里不要右下角的圆按钮，从竖栏的 AI 按钮打开 */}
+      {/* 常规模式由右上角的聊天按钮打开。 */}
       {!docked && rightTabs.length > 0 && !isSidePanelShown(sideStates.right) && (
         <SideBubble isAI={rightActive !== undefined && rightActive === aiTab} />
       )}

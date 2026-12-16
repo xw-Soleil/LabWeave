@@ -5,7 +5,7 @@ import { atom, useAtomValue } from "jotai";
 import { createContext } from "react";
 import type { RecordKind } from "./NodeRecord";
 
-export const panelChromeContext = createContext<FixedSideEdge | "assistant" | null>(null);
+export const panelChromeContext = createContext<FixedSideEdge | "records" | null>(null);
 export const taskKindAtom = atom<RecordKind>("task");
 
 /**

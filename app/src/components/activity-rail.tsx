@@ -38,7 +38,6 @@ import {
   Lightbulb,
   ListTodo,
   LoaderCircle,
-  MessageSquareText,
   Plus,
   Settings as SettingsIcon,
 } from "lucide-react";
@@ -72,7 +71,7 @@ function shortcutText(keyBind: { key: string; isEnabled: boolean } | undefined):
   return formatKeyBindSequenceToString(keyBind.key, isMac ? "" : "+", " ");
 }
 
-/** 提示框文字末尾带上快捷键，如「AI 对话 (⌘2)」 */
+/** 提示框文字末尾带上快捷键，如「聊天 (⌘2)」 */
 export function withShortcut(label: string, shortcut: string): string {
   return shortcut ? `${label} (${shortcut})` : label;
 }
@@ -124,7 +123,7 @@ function RailButton({
             unavailable
               ? "text-muted-foreground hover:text-muted-foreground cursor-default opacity-40 hover:bg-transparent dark:hover:bg-transparent"
               : active
-                ? "bg-primary/10 text-primary hover:bg-primary/10 hover:text-primary dark:hover:bg-primary/10"
+                ? "text-foreground bg-foreground/[0.075] hover:bg-foreground/10 dark:hover:bg-foreground/10"
                 : "text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent",
           )}
           onClick={unavailable ? undefined : onClick}
@@ -251,7 +250,7 @@ function WorkspaceList({ onOpened }: { onOpened: () => void }) {
 }
 
 /**
- * 科研工作台左侧竖栏：工作区、AI 对话、文件，底部是设置。
+ * 左侧切换工作区和各类资料，聊天由右上角的按钮控制。
  * 按钮只发 research 事件，真正干活的模块各自监听。
  */
 export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boolean }) {
@@ -269,7 +268,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   }, []);
 
   // 面板在侧栏里时，按钮亮着表示「侧栏显示着，最前面就是它」；不在侧栏里（定制成了浮动等）时，打开着就算
-  const panelShown = (panel: "files" | "ai" | "tasks") => {
+  const panelShown = (panel: "files" | "tasks") => {
     const tab = findResearchPanelTab(panel, tabs);
     if (!tab) return false;
     const group = findTabGroupByTabId(root, tab.id);
@@ -348,14 +347,6 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
           </PopoverContent>
         </Popover>
         <RailButton
-          label={t("shell.rail.ai")}
-          keyBindId="researchToggleAIChat"
-          active={panelShown("ai")}
-          onClick={() => emitResearchEvent("toggleAI")}
-        >
-          <MessageSquareText />
-        </RailButton>
-        <RailButton
           label={t("shell.rail.files")}
           keyBindId="researchToggleFileManager"
           active={panelShown("files")}
@@ -392,7 +383,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         >
           <ClipboardList />
         </RailButton>
-        {/* 任务：打开右侧栏的「任务」页签，随手记任务和备注，记下的在阶段总结时跟着封存 */}
+        {/* 任务和备注共用一份记录。 */}
         <RailButton
           label={t("shell.rail.tasks")}
           active={panelShown("tasks")}

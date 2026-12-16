@@ -1,6 +1,5 @@
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Badge } from "@/components/ui/badge";
 import ResearchFileMenu from "@/components/research-file-menu";
 import {
   DropdownMenu,
@@ -143,7 +142,7 @@ function fileIcon(entry: Pick<ResearchFileEntry, "kind" | "name">): LucideIcon {
 }
 const TREE_INDENT = 16;
 const treeIndent = (depth: number) => 6 + depth * TREE_INDENT;
-const TREE_ROW = "group flex h-7 min-w-0 items-center gap-1.5 rounded-md pr-1.5 text-[13px] select-none";
+const TREE_ROW = "group flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-[8px] pr-1.5 text-[13px] select-none";
 const TREE_IDLE = "text-foreground/80 hover:bg-foreground/[0.05]";
 const TREE_ACTIVE = "bg-foreground/[0.08] text-foreground";
 
@@ -645,11 +644,11 @@ export default function FileManagerWindow() {
         if (Date.now() - lastRefresh.current > 3000) refresh();
       }}
     >
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b px-2">
+      <div className="text-muted-foreground flex h-9 shrink-0 items-center gap-0.5 px-2.5">
         <Button
           variant="ghost"
           size="icon"
-          className="size-7"
+          className="size-6 [&_svg]:size-3.5"
           aria-label={t("projectTree.toggle")}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
@@ -660,11 +659,11 @@ export default function FileManagerWindow() {
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              className="min-w-0 flex-1 justify-start px-1"
+              className="h-7 min-w-0 flex-1 justify-start gap-1 px-1 text-xs font-medium has-[>svg]:px-1"
               title={t("projectTree.workspaceHint")}
             >
               <span className="truncate">{workspace?.name || t("projectTree.defaultName")}</span>
-              <ChevronDown />
+              <ChevronDown className="size-3.5" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
@@ -729,23 +728,25 @@ export default function FileManagerWindow() {
           </Button>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
-        <Search className="text-muted-foreground size-3.5 shrink-0" />
-        <Input
-          value={query}
-          disabled={!root}
-          aria-label={t("files.searchPlaceholder")}
-          placeholder={t("files.searchPlaceholder")}
-          className="bg-foreground/[0.04] dark:bg-foreground/[0.06] h-7 min-w-0 border-transparent text-[13px] shadow-none"
-          onChange={(event) => updateQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              updateQuery("");
-            }
-          }}
-        />
+      <div className="flex shrink-0 items-center gap-0.5 px-2.5 pt-0.5 pb-1.5">
+        <div className="relative min-w-0 flex-1">
+          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
+          <Input
+            value={query}
+            disabled={!root}
+            aria-label={t("files.searchPlaceholder")}
+            placeholder={t("files.searchPlaceholder")}
+            className="bg-foreground/[0.045] dark:bg-foreground/[0.06] focus:bg-background h-7.5 min-w-0 rounded-[8px] border-transparent pr-1.5 pl-7.5 text-xs shadow-none md:text-xs"
+            onChange={(event) => updateQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                updateQuery("");
+              }
+            }}
+          />
+        </div>
         {query && (
           <Button
             size="icon"
@@ -796,7 +797,7 @@ export default function FileManagerWindow() {
           </Button>
         </div>
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-auto px-1.5 py-1">
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-auto px-2.5 py-1">
         {searching ? (
           <>
             <p className="text-muted-foreground px-2 text-xs">
@@ -976,9 +977,7 @@ function DirectoryRow({
               <span className="truncate">{projectName(path)}</span>
             </button>
             {current && (
-              <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px] font-normal">
-                {t("projectTree.current")}
-              </Badge>
+              <span className="text-muted-foreground shrink-0 text-[11px] font-normal">{t("projectTree.current")}</span>
             )}
             {onRemove && (
               <DropdownMenu>

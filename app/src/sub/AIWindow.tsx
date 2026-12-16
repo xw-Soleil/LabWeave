@@ -72,7 +72,7 @@ import {
   subscribeReadingAiDraft,
 } from "@/core/research/ReadingContext";
 import { getFolderChatProject, isFolderChatProject } from "@/core/research/FolderChatProject";
-import { ReportLinkAnchor, reportLinkRehypePlugins } from "@/core/research/ReportLinkMarkdown";
+import { ChatLinkAnchor, chatLinkRehypePlugins } from "@/core/research/ChatFileLink";
 import { cn } from "@/utils/cn";
 import { AIRequestTraceView } from "@/sub/AIRequestTraceView";
 import SettingsWindow from "@/sub/SettingsWindow";
@@ -99,7 +99,7 @@ import {
   type LocalAgentInfo,
 } from "@/core/service/dataManageService/aiEngine/LocalAgent";
 import { useChat } from "@ai-sdk/react";
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { copyChatText, MessageCopyMenu, useChatCopy } from "./ChatCopy";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@radix-ui/react-collapsible";
@@ -118,6 +118,8 @@ import {
   FolderOpen,
   History,
   LayoutDashboard,
+  ListChecks,
+  ListOrdered,
   MoreHorizontal,
   MousePointerClick,
   NotebookPen,
@@ -126,18 +128,21 @@ import {
   RotateCcw,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Square,
   SquarePlus,
   TextQuote,
   Trash2,
+  Workflow,
   Wrench,
   X,
 } from "lucide-react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { panelChromeContext } from "@/core/research/SidePanels";
+import { panelChromeContext, setSidePanelPinned } from "@/core/research/SidePanels";
+import { startTabDrag } from "@/ProjectTabs";
+import { FIXED_SIDE_GROUP_IDS } from "@/core/TabGroup";
+import TabContextMenu from "@/components/tab-context-menu";
 import { toast } from "sonner";
 import { Streamdown } from "streamdown";
 import "streamdown/styles.css";
@@ -164,6 +169,7 @@ function takePendingInitialInput(): string | null {
 }
 
 export default function AIWindow({ tabId }: { tabId: string }) {
+  const panel = useContext(panelChromeContext);
   const [tab] = useAtom(activeResourceTabAtom);
   const [tabs] = useAtom(tabsAtom);
   const lastProject = useRef<Project | undefined>(undefined);
@@ -197,7 +203,17 @@ export default function AIWindow({ tabId }: { tabId: string }) {
   if (!shown) {
     const failed = !project && folderChat?.root === root ? folderChat.error : undefined;
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+      <div className="relative flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+        {(panel === "right" || panel === "left") && (
+          <button
+            type="button"
+            className="ai-iconbtn absolute top-2 right-2"
+            aria-label={t("shell.closeSidePanel")}
+            onClick={() => setSidePanelPinned(panel, false)}
+          >
+            <X />
+          </button>
+        )}
         <FolderOpen className="text-muted-foreground size-10" />
         <div className="font-medium">{t(root ? "ai.folderChatLoading" : "ai.noWorkspace")}</div>
         <div className="text-muted-foreground max-w-64 text-sm">
@@ -216,32 +232,25 @@ setAIChatProjectOpenCheck((project) => store.get(tabsAtom).some((tab) => tab ===
 function AIConfigNotice({ problems }: { problems: AIConfigProblem[] }) {
   const { t } = useTranslation("research");
   return (
-    <div className="ai-feed">
-      <div className="ai-feed__inner ai-feed__inner--empty">
-        <div className="ai-empty">
-          <div className="ai-empty__intro">
-            <div className="ai-empty__mark">
-              <Settings2 />
-            </div>
-            <h2 className="ai-empty__title">{t("ai.setupTitle")}</h2>
-            <p className="ai-empty__lead">
-              {t("ai.setupDescription", {
-                missing: problems.map((problem) => t(`ai.setupMissing.${problem}`)).join(t("ai.setupMissingSeparator")),
-              })}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="ai-btn ai-btn--solid"
-            onClick={() => {
-              setSettingsInitialPage("ai");
-              SettingsWindow.open("settings");
-            }}
-          >
-            {t("ai.openSettings")}
-          </button>
-        </div>
-      </div>
+    <div className="text-muted-foreground mb-2 flex items-center justify-between gap-2 px-1 text-xs">
+      <span
+        title={t("ai.setupDescription", {
+          missing: problems.map((problem) => t(`ai.setupMissing.${problem}`)).join(t("ai.setupMissingSeparator")),
+        })}
+      >
+        {t("ai.setupTitle")}
+      </span>
+      <button
+        type="button"
+        className="hover:text-foreground flex shrink-0 cursor-pointer items-center gap-1"
+        onClick={() => {
+          setSettingsInitialPage("ai");
+          SettingsWindow.open("settings");
+        }}
+      >
+        <Settings2 className="size-3.5" />
+        {t("ai.openSettings")}
+      </button>
     </div>
   );
 }
@@ -339,7 +348,9 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
   const [sessionState, setSessionState] = useState<AIChatSessionProjectState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const inSidebar = useContext(panelChromeContext) === "assistant";
+  const panel = useContext(panelChromeContext);
+  const side = panel === "right" || panel === "left" ? panel : undefined;
+  const tab = useAtomValue(tabsAtom).find((candidate) => candidate.id === tabId);
   const [requesting, setRequesting] = useState(false);
   const [operationInProgress, setOperationInProgress] = useState(false);
   const operationInProgressRef = useRef(false);
@@ -499,18 +510,26 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
       ? displayWorkspaceName(project.title)
       : project.title;
 
+  const sessionTitle = sessionState?.activeSession.title || t("tabs.aiChat");
+  const heading = (
+    <div
+      className="ai-head__where"
+      data-pg-docked-tab-id={side ? tabId : undefined}
+      title={
+        sessionTitle + "\n" + t(folderChat ? "ai.chat.ownerFolder" : "ai.chat.ownerBoard", { name: ownerName, ...RAW })
+      }
+      onMouseDown={(event) => {
+        if (tab && side && event.button === 0) startTabDrag(tab, FIXED_SIDE_GROUP_IDS[side], event);
+      }}
+    >
+      <span className="ai-head__title">{sessionTitle}</span>
+    </div>
+  );
+  const closeLabel = t(side ? "shell.closeSidePanel" : "ai.chat.close");
   return (
     <div className="ai-panel">
       <div data-pg-drag-region className="ai-head">
-        <div
-          className="ai-head__where"
-          title={t(folderChat ? "ai.chat.ownerFolder" : "ai.chat.ownerBoard", { name: ownerName, ...RAW })}
-        >
-          {folderChat ? <FolderOpen /> : <LayoutDashboard />}
-          <span className="ai-head__owner">{ownerName}</span>
-          <span className="ai-head__sep">/</span>
-          <span className="ai-head__title">{sessionState?.activeSession.title ?? "LabWeave AI"}</span>
-        </div>
+        {side && tab ? <TabContextMenu tab={tab}>{heading}</TabContextMenu> : heading}
         <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
         <Tooltip>
           <TooltipTrigger asChild>
@@ -522,7 +541,6 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
               onClick={() => setHistoryOpen(true)}
             >
               <History />
-              {inSidebar && <span>{t("ai.chat.history")}</span>}
             </button>
           </TooltipTrigger>
           <TooltipContent>{t("ai.chat.history")}</TooltipContent>
@@ -541,22 +559,20 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
           </TooltipTrigger>
           <TooltipContent>{t("ai.chat.new")}</TooltipContent>
         </Tooltip>
-        {!inSidebar && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                className="ai-iconbtn"
-                aria-label={t("ai.chat.close")}
-                disabled={requesting || operationInProgress}
-                onClick={handleClose}
-              >
-                <X />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{t("ai.chat.close")}</TooltipContent>
-          </Tooltip>
-        )}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="ai-iconbtn"
+              aria-label={closeLabel}
+              disabled={!side && (requesting || operationInProgress)}
+              onClick={() => (side ? setSidePanelPinned(side, false) : handleClose())}
+            >
+              <X />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>{closeLabel}</TooltipContent>
+        </Tooltip>
       </div>
 
       {loadError ? (
@@ -585,7 +601,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
       )}
 
       <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
-        <SheetContent side="left" className="w-72 sm:max-w-72">
+        <SheetContent side={side ?? "right"} className="w-80 sm:max-w-80">
           <SheetHeader>
             <SheetTitle>{t("ai.chat.history")}</SheetTitle>
             <SheetDescription>
@@ -720,6 +736,7 @@ function AIChatPanel({
 }) {
   const [inputValue, setInputValue] = useState("");
   const messagesElRef = useRef<HTMLDivElement>(null);
+  useChatCopy(messagesElRef);
   const [showTokenCount] = Settings.use("aiShowTokenCount");
   const [showDebug] = Settings.use("showDebug");
   const [apiBaseUrl] = Settings.use("aiApiBaseUrl");
@@ -1090,25 +1107,28 @@ function AIChatPanel({
   );
 
   const markdownComponents = useMemo<Record<string, React.ComponentType<any>>>(
-    () => ({ inlineCode: ObjectRefCode, img: SafeMarkdownImage, a: ReportLinkAnchor }),
+    () => ({ inlineCode: ObjectRefCode, img: SafeMarkdownImage, a: ChatLinkAnchor }),
     [ObjectRefCode],
   );
 
-  if (configProblems.length > 0) {
-    return <AIConfigNotice problems={configProblems} />;
-  }
+  // 接口暂时不可用时仍能查看历史、复制内容和打开文件。
+  const needsSetup = configProblems.length > 0;
 
   // 开头的几个常用问题按眼下有什么来给：开着白板、选了卡片、正在读文档
   const readingPrompt = includedReading
-    ? [t("ai.quickPrompts.summarizeReading", { title: includedReading.title, ...RAW })]
+    ? [{ icon: FileText, text: t("ai.quickPrompts.summarizeReading", { title: includedReading.title, ...RAW }) }]
     : [];
   const quickPrompts = (
     noBoard
-      ? [...readingPrompt, t("ai.quickPrompts.folderOverview"), t("ai.quickPrompts.readingList")]
+      ? [
+          ...readingPrompt,
+          { icon: FolderOpen, text: t("ai.quickPrompts.folderOverview") },
+          { icon: ListOrdered, text: t("ai.quickPrompts.readingList") },
+        ]
       : [
-          t("ai.quickPrompts.lineOfThought"),
-          t("ai.quickPrompts.whatIsMissing"),
-          ...(includeSelection ? [t("ai.quickPrompts.explainSelected")] : []),
+          { icon: Workflow, text: t("ai.quickPrompts.lineOfThought") },
+          { icon: ListChecks, text: t("ai.quickPrompts.whatIsMissing") },
+          ...(includeSelection ? [{ icon: MousePointerClick, text: t("ai.quickPrompts.explainSelected") }] : []),
           ...readingPrompt,
         ]
   ).slice(0, 4);
@@ -1142,9 +1162,6 @@ function AIChatPanel({
             {messages.length === 0 ? (
               <div className="ai-empty">
                 <div className="ai-empty__intro">
-                  <div className="ai-empty__mark">
-                    <Sparkles />
-                  </div>
                   <h2 className="ai-empty__title">{t(noBoard ? "ai.emptyTitleFolder" : "ai.emptyTitle")}</h2>
                   <p className="ai-empty__lead">
                     {noBoard
@@ -1156,22 +1173,20 @@ function AIChatPanel({
                         : t("ai.emptyDescription")}
                   </p>
                 </div>
-                <div className="ai-start">
-                  <div className="ai-eyebrow">{t("ai.startWith")}</div>
-                  <div className="ai-start__list">
-                    {quickPrompts.map((prompt) => (
-                      <button
-                        key={prompt}
-                        type="button"
-                        className="ai-start__item"
-                        disabled={requesting || !sessionLoaded}
-                        onClick={() => sendText(prompt)}
-                      >
-                        <span>{prompt}</span>
-                        <ArrowRight />
-                      </button>
-                    ))}
-                  </div>
+                <div className="ai-start" role="group" aria-label={t("ai.startWith")}>
+                  {quickPrompts.map(({ icon: Icon, text: prompt }) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      className="ai-start__item"
+                      disabled={needsSetup || requesting || !sessionLoaded}
+                      onClick={() => sendText(prompt)}
+                    >
+                      <Icon aria-hidden />
+                      <span>{prompt}</span>
+                      <ArrowRight aria-hidden />
+                    </button>
+                  ))}
                 </div>
                 <p className="ai-empty__hint">{t(noBoard ? "ai.emptyHintFolder" : "ai.emptyHint")}</p>
               </div>
@@ -1222,6 +1237,7 @@ function AIChatPanel({
       </div>
 
       <div className="ai-dock">
+        {needsSetup && <AIConfigNotice problems={configProblems} />}
         {localAgent && !requesting && (
           <LocalAgentNotice
             status={agentStatus}
@@ -1404,7 +1420,7 @@ function AIChatPanel({
                 aria-label={t("ai.composer.send")}
                 title={t("ai.composer.send")}
                 onClick={handleUserSend}
-                disabled={!sessionLoaded || !inputValue.trim()}
+                disabled={needsSetup || !sessionLoaded || !inputValue.trim()}
               >
                 <ArrowUp />
               </button>
@@ -1682,7 +1698,7 @@ function MessageBubble({
       })
     : rawParts;
   const finished = !isUser && (!isLast || !requesting);
-  const copyText = finished ? replyText(message, parts) : "";
+  const copyText = replyText(message, parts);
   const [saving, setSaving] = useState(false);
 
   async function saveNote() {
@@ -1702,10 +1718,10 @@ function MessageBubble({
     <Streamdown
       className="pg-ai-markdown ai-md"
       plugins={{ code }}
-      rehypePlugins={reportLinkRehypePlugins}
+      rehypePlugins={chatLinkRehypePlugins}
       components={components}
       animated={!isUser}
-      isAnimating={!isUser && requesting}
+      isAnimating={!isUser && isLast && requesting}
       caret={!isUser && isLast ? "circle" : undefined}
     >
       {String(message.content ?? "")}
@@ -1715,69 +1731,78 @@ function MessageBubble({
   // 你的消息：靠右的小气泡，带了选中对象时下面一行小字说明
   if (isUser) {
     return (
-      <div className="ai-msg ai-msg--user">
-        <div className="ai-ubub">
-          {parts.length > 0
-            ? parts.map((part: any, index: number) => (
-                <MessagePart
-                  key={`${part.type}-${index}`}
-                  part={part}
-                  components={components}
-                  onToolApproval={onToolApproval}
-                />
-              ))
-            : fallbackText}
+      <MessageCopyMenu text={copyText}>
+        <div className="ai-msg ai-msg--user">
+          <div className="ai-ubub">
+            {parts.length > 0
+              ? parts.map((part: any, index: number) => (
+                  <MessagePart
+                    key={`${part.type}-${index}`}
+                    part={part}
+                    components={components}
+                    onToolApproval={onToolApproval}
+                  />
+                ))
+              : fallbackText}
+          </div>
+          {selectionRefs.length > 0 && (
+            <span className="ai-ubub__chip" title={selectionRefs.join(" ")}>
+              <MousePointerClick />
+              {t("ai.composer.sentSelected", { count: selectionRefs.length })}
+            </span>
+          )}
+          {copyText && (
+            <div className="ai-acts">
+              <CopyReplyButton text={copyText} />
+            </div>
+          )}
         </div>
-        {selectionRefs.length > 0 && (
-          <span className="ai-ubub__chip" title={selectionRefs.join(" ")}>
-            <MousePointerClick />
-            {t("ai.composer.sentSelected", { count: selectionRefs.length })}
-          </span>
-        )}
-      </div>
+      </MessageCopyMenu>
     );
   }
 
   // AI 的回答不套气泡，直接排文字；接连的几次工具调用收进一个小框
   return (
-    <div className="ai-msg">
-      {parts.length > 0
-        ? groupParts(parts).map((segment, index) =>
-            segment.kind === "tools" ? (
-              <ToolGroup key={`tools-${segment.parts[0].toolCallId ?? index}`} parts={segment.parts} />
-            ) : (
-              <MessagePart
-                key={segment.part.toolCallId ?? `${segment.part.type}-${index}`}
-                part={segment.part}
-                components={components}
-                isAnimating={requesting}
-                showCaret={isLast}
-                onToolApproval={onToolApproval}
+    <MessageCopyMenu text={copyText}>
+      <div className="ai-msg">
+        {parts.length > 0
+          ? groupParts(parts).map((segment, index) =>
+              segment.kind === "tools" ? (
+                <ToolGroup key={`tools-${segment.parts[0].toolCallId ?? index}`} parts={segment.parts} />
+              ) : (
+                <MessagePart
+                  key={segment.part.toolCallId ?? `${segment.part.type}-${index}`}
+                  part={segment.part}
+                  components={components}
+                  isAnimating={isLast && requesting}
+                  showCaret={isLast}
+                  onToolApproval={onToolApproval}
+                />
+              ),
+            )
+          : fallbackText}
+        {copyText && (
+          <div className={cn("ai-acts", isLast && "ai-acts--shown")}>
+            <CopyReplyButton text={copyText} />
+            {finished && ResearchFolder.getRoot() && (
+              <AnswerAction
+                icon={<NotebookPen />}
+                label={t("ai.answer.saveNote")}
+                disabled={saving}
+                onClick={() => void saveNote()}
               />
-            ),
-          )
-        : fallbackText}
-      {finished && copyText && (
-        <div className={cn("ai-acts", isLast && "ai-acts--shown")}>
-          <CopyReplyButton text={copyText} />
-          {ResearchFolder.getRoot() && (
-            <AnswerAction
-              icon={<NotebookPen />}
-              label={t("ai.answer.saveNote")}
-              disabled={saving}
-              onClick={() => void saveNote()}
-            />
-          )}
-          {!isFolderChatProject(project) && (
-            <AnswerAction
-              icon={<SquarePlus />}
-              label={t("ai.answer.placeOnBoard")}
-              onClick={() => placeAnswerOnBoard(copyText, project)}
-            />
-          )}
-        </div>
-      )}
-    </div>
+            )}
+            {finished && !isFolderChatProject(project) && (
+              <AnswerAction
+                icon={<SquarePlus />}
+                label={t("ai.answer.placeOnBoard")}
+                onClick={() => placeAnswerOnBoard(copyText, project)}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </MessageCopyMenu>
   );
 }
 
@@ -1898,8 +1923,7 @@ function CopyReplyButton({ text }: { text: string }) {
           className="ai-iconbtn ai-iconbtn--sm"
           aria-label={t("ai.composer.copy")}
           onClick={async () => {
-            await writeText(text);
-            setCopied(true);
+            if (await copyChatText(text)) setCopied(true);
           }}
         >
           {copied ? <Check /> : <Copy />}
@@ -1928,7 +1952,7 @@ function MessagePart({
       <Streamdown
         className="pg-ai-markdown ai-md"
         plugins={{ code }}
-        rehypePlugins={reportLinkRehypePlugins}
+        rehypePlugins={chatLinkRehypePlugins}
         components={components}
         animated={isAnimating}
         isAnimating={isAnimating}

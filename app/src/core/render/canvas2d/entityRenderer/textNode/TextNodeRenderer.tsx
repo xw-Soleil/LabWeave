@@ -26,15 +26,16 @@ export class TextNodeRenderer {
 
     // 节点身体矩形
     let fillColor = node.color;
-    let renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
-    if (renderedFontSize < Settings.ignoreTextNodeTextRenderLessThanFontSize && fillColor.a === 0) {
-      const color = this.project.stageStyleManager.currentStyle.StageObjectBorder.clone();
-      color.a = 0.2;
-      fillColor = color;
-    }
-
     // 强制隐藏开关优先级最高（true = 强制隐藏所有边框）；否则根据节点自身的 borderStyle 决定
     const effectiveBorderStyle = Settings.forceHideTextNodeBorder ? "none" : node.borderStyle;
+    const showText =
+      node.getFontSize() * this.project.camera.currentScale > Settings.ignoreTextNodeTextRenderLessThanFontSize;
+    if (!showText && fillColor.a === 0) {
+      // 缩略时减淡空白节点，保留无边框卡片的轮廓和用户自己标的颜色。
+      fillColor = this.project.stageStyleManager.currentStyle.StageObjectBorder.toNewAlpha(
+        effectiveBorderStyle === "none" ? 0.16 : 0.08,
+      );
+    }
     const viewBorderWidth = node.getBorderWidth() * this.project.camera.currentScale;
 
     const nodeViewRect = new Rectangle(
@@ -73,8 +74,7 @@ export class TextNodeRenderer {
     }
 
     // 视野缩放过小就不渲染内部文字
-    renderedFontSize = node.getFontSize() * this.project.camera.currentScale;
-    if (renderedFontSize > Settings.ignoreTextNodeTextRenderLessThanFontSize) {
+    if (showText) {
       this.renderTextNodeTextLayer(node);
     }
 

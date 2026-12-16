@@ -9,11 +9,49 @@ vi.mock("@/core/render/canvas2d/renderer", () => ({
   Renderer: { FONT_SIZE: 16, NODE_PADDING: 4, NODE_ROUNDED_RADIUS: 12 },
 }));
 vi.mock("@/core/service/Settings", () => ({ Settings: { sectionBigTitleOpacity: 0.5 } }));
-vi.mock("@/utils/font", () => ({ getTextSize: vi.fn() }));
+vi.mock("@/utils/font", () => ({ getTextSize: (text: string, size: number) => new Vector(text.length * size, size) }));
 import { SectionRenderer } from "./SectionRenderer";
 import { Settings } from "@/core/service/Settings";
 
 describe("section overview title detail", () => {
+  it.each([
+    { theme: "light", canvas: Color.White, tint: new Color(80, 80, 80), ink: Color.Black },
+    { theme: "dark", canvas: Color.Black, tint: new Color(180, 180, 180), ink: Color.White },
+  ])("keeps the title and its backdrop above the section at 14% on a $theme canvas", ({ canvas, tint, ink }) => {
+    const scale = 0.14;
+    const draw = vi.fn();
+    const backdrop = vi.fn();
+    const fit = vi.fn((text: string) => text);
+    const renderer = new SectionRenderer({
+      camera: { currentScale: scale },
+      renderer: { transformWorld2View: (point: Vector) => point.multiply(scale) },
+      sectionMethods: { isSectionBigTitleActive: () => true },
+      stageStyleManager: { currentStyle: { Background: canvas, StageObjectBorder: ink } },
+      textRenderer: { renderText: draw, fitTextToWidth: fit },
+      shapeRenderer: { renderRect: backdrop },
+    } as unknown as Project);
+    const section = {
+      text: "通用扩散加速器",
+      color: tint,
+      rectangle: new Rectangle(new Vector(100, 200), new Vector(1000, 500)),
+    } as Section;
+    renderer.renderTopTitle(section);
+    const [text, position, size, color] = draw.mock.calls[0];
+    const [box] = backdrop.mock.calls[0];
+    expect(text).toBe(section.text);
+    expect(color).toEqual(ink);
+    expect(position.y + size).toBeLessThan(section.rectangle.top * scale);
+    expect(box.bottom).toBeLessThan(section.rectangle.top * scale);
+    expect(box.left).toBeCloseTo(section.rectangle.left * scale);
+    expect(box.right).toBeLessThanOrEqual(section.rectangle.right * scale);
+    expect(fit).toHaveBeenCalledWith(section.text, size, section.rectangle.size.x * scale - 4);
+
+    section.isEditingTitle = true;
+    renderer.renderTopTitle(section);
+    expect(draw).toHaveBeenCalledOnce();
+    expect(backdrop).toHaveBeenCalledOnce();
+  });
+
   it("clips the title strip from the full section outline", () => {
     const ctx = { save: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), restore: vi.fn() };
     const draw = vi.fn();

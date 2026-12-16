@@ -56,7 +56,7 @@ import { setTaskHover } from "./TaskHover";
 import { panelChromeContext, taskKindAtom } from "./SidePanels";
 
 /*
- * 右侧栏的「任务」页签：随手记任务和备注，记下的进「进展记录/进行中.md」。
+ * 侧栏的「任务」页签：随手记任务和备注，记下的进「进展记录/进行中.md」。
  * 清单那一部分出自原来的便签浮窗（同伴 cleverfool-rnh 的 PR，xw-Soleil/LabWeave 第 1 号，是它的来历）。
  * 这个文件只在用到时才加载：别处要打开页签，用 import("./TaskPanel") 再调 openTaskPanel。
  */
@@ -212,7 +212,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
   const days = useDaysSinceStage(root);
   const selection = useBoardSelection(root);
   const [busy, setBusy] = useState(false);
-  const inSidebar = useContext(panelChromeContext) === "assistant";
+  const inSidebar = useContext(panelChromeContext) === "records";
   const [kind, setKind] = useAtom(taskKindAtom, { store });
   const [drafts, setDrafts] = useAtom(draftAtom, { store });
   const [scope, setScope] = useAtom(scopeAtom, { store });
@@ -356,9 +356,9 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
       onKeyDown={(event) => event.stopPropagation()}
       onKeyUp={(event) => event.stopPropagation()}
     >
-      <div className="flex h-11 shrink-0 items-center gap-1.5 px-3">
+      <div className="flex h-11 shrink-0 items-center gap-1.5 pr-3 pl-4">
         <Folder className="text-muted-foreground size-3.5 shrink-0" />
-        <h2 className="min-w-0 truncate text-sm font-medium" title={root}>
+        <h2 className="min-w-0 truncate text-[13px] font-medium" title={root}>
           {projectName(root)}
         </h2>
         <span className="text-muted-foreground truncate text-xs" title={since}>
@@ -368,7 +368,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
         <Button
           variant="ghost"
           size="icon"
-          className="size-7"
+          className="text-muted-foreground hover:text-foreground size-7"
           title={t("showAll")}
           aria-label={t("showAll")}
           onClick={() => openRecordPanel()}
@@ -378,7 +378,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
         <Button
           variant="ghost"
           size="icon"
-          className="size-7"
+          className="text-muted-foreground hover:text-foreground size-7"
           title={t("openFile")}
           aria-label={t("openFile")}
           onClick={openFile}
@@ -386,7 +386,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           <FileText className="size-3.5" />
         </Button>
       </div>
-      <div className="flex shrink-0 flex-col gap-1.5 px-3">
+      <div className="flex shrink-0 flex-col gap-2 px-4 pt-1">
         {!inSidebar && (
           <div className="flex items-center gap-1">
             {RECORD_KINDS.map((candidate) => (
@@ -407,7 +407,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           <Plus className="text-muted-foreground pointer-events-none absolute left-2.5 size-4" />
           <Input
             ref={input}
-            className="bg-muted/30 h-9 rounded-md px-8 text-[13px] shadow-none md:text-[13px]"
+            className="bg-foreground/[0.04] focus-visible:bg-background focus-visible:border-foreground/25 h-9 rounded-[9px] border-transparent px-8 text-[13px] shadow-none focus-visible:ring-0 md:text-[13px]"
             value={drafts[kind]}
             disabled={busy}
             placeholder={t(`placeholder.${kind}`)}
@@ -458,7 +458,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
         )}
       </div>
       {(tags.length > 0 || anyLinked || scope !== "all") && (
-        <div className="flex shrink-0 flex-wrap items-center gap-1 px-3 pt-2" role="group">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 px-4 pt-2" role="group">
           <FilterChip
             active={scope === "selection"}
             title={t("tasks.onlySelectedHint")}
@@ -481,7 +481,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           ))}
         </div>
       )}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2.5">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {!loading && nothing && !filtering && (
           <p className="text-muted-foreground text-xs">
             {inSidebar ? t(kind === "task" ? "tasks.emptyTasks" : "tasks.emptyNotes") : t("tasks.empty")}
@@ -511,11 +511,11 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           const shown = whole ? items : items.slice(-SHOWN);
           return (
             <section key={name} aria-label={t(`group.${name}`)}>
-              <div className="text-muted-foreground mb-0.5 flex items-center gap-2">
+              <div className="text-muted-foreground mb-1 flex items-center gap-1.5">
                 <h3 className="text-xs font-medium">
                   {name === "open" && inSidebar ? t("state.open") : t(`group.${name}`)}
                 </h3>
-                <span className="text-muted-foreground text-xs">{items.length}</span>
+                <span className="text-xs tabular-nums">{items.length}</span>
                 {name !== "open" && !filtering && items.length > SHOWN && (
                   <button
                     type="button"
@@ -559,10 +559,10 @@ function FilterChip({
       aria-pressed={active}
       title={title}
       className={cn(
-        "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+        "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors",
         active
-          ? "bg-primary/10 text-primary border-primary/30"
-          : "text-muted-foreground border-border/70 hover:bg-accent hover:text-foreground",
+          ? "bg-foreground/[0.09] text-foreground font-medium"
+          : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
       )}
       onClick={onClick}
     >
@@ -593,7 +593,7 @@ function Row({
   const cardLink = item.links.find((link) => linkedCards(record, { links: [link] }).length > 0);
   return (
     <div
-      className="group/row hover:bg-accent/40 border-border/60 flex items-start gap-2.5 border-b py-2.5 last:border-b-0"
+      className="group/row hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04] -mx-2 flex items-start gap-2.5 rounded-lg px-2 py-2"
       // 鼠标停在这一条上：画布上它关联的卡片保持原样，别的变淡
       onMouseEnter={() =>
         setTaskHover(
@@ -610,7 +610,7 @@ function Row({
           checked={item.done}
           disabled={busy}
           aria-label={t(item.done ? "markPending" : "markDone", { text: title })}
-          className="accent-primary mt-0.5 size-3.5 shrink-0 cursor-pointer"
+          className="accent-foreground mt-[3px] size-3.5 shrink-0 cursor-pointer"
           onChange={() => onToggle(item)}
         />
       )}
@@ -618,8 +618,8 @@ function Row({
         <button
           type="button"
           className={cn(
-            "hover:text-primary block w-full cursor-pointer text-left text-[13px] leading-relaxed break-words",
-            item.done && "text-muted-foreground line-through",
+            "block w-full cursor-pointer text-left text-[13px] leading-5 break-words",
+            item.done ? "text-muted-foreground line-through" : "underline-offset-2 hover:underline",
           )}
           title={cardLink ? t("tasks.locate", { label: cardLink.label }) : t("tasks.details")}
           onClick={() => (cardLink ? follow(cardLink) : openRecordPanel(item.id))}
@@ -648,7 +648,7 @@ function Row({
                 key={`${link.href}-${index}`}
                 type="button"
                 title={displayRecordLink(record.path, link.href)}
-                className="text-muted-foreground hover:text-primary mt-1 inline-flex max-w-full cursor-pointer items-center gap-1 text-xs hover:underline"
+                className="text-muted-foreground hover:text-foreground mt-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 text-xs hover:underline"
                 onClick={() => follow(link)}
               >
                 <ExternalLink className="size-3 shrink-0" />

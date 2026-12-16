@@ -395,18 +395,24 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
     const stored = await AIChatSessionStore.loadSession(projectKey, chatId);
     this.lifetime.signal.throwIfAborted();
     const previous = getStoredLocalAgentSession(stored, this.options.agentId);
+    const hasHistory = stored.messages.length > 0 || !!stored.memory;
+    // 读取失败后临时开的会话还没有用过，下一次连接可以安全重试原来的会话。
+    // 一旦在新会话发过消息就沿用它，避免丢掉新上下文。
+    const retryId =
+      hasHistory && previous?.unused && previous.recovery?.reason === "load-failed"
+        ? previous.recovery.previousSessionId
+        : undefined;
     const session = await this.connection.openSession({
       cwd,
       mcpServers,
       // 没发过消息的会话程序没存记录，去载入只会报「找不到」，直接新开
-      previousSessionId: previous?.unused ? undefined : previous?.sessionId,
+      previousSessionId: previous?.unused ? retryId : previous?.sessionId,
     });
     this.lifetime.signal.throwIfAborted();
-    // 面板里一条消息都没有时，接不上也没丢东西，不提示（旧版留下的空会话没有 unused 标记，靠这一条兜住）
-    const lost =
-      session.recovery?.reason === "not-found" && stored.messages.length === 0 ? undefined : session.recovery;
-    // Loading the fallback after a restart doesn't restore the original conversation.
-    const recovery = lost ?? previous?.recovery;
+    const failure = session.recovery ?? (retryId && session.loaded ? undefined : previous?.recovery);
+    // 旧版空会话也可能存有读取失败的记录。保留原编号备查，但空面板不显示丢失历史的提示。
+    const recovery = hasHistory ? failure : undefined;
+    const storedFailure = failure?.reason === "load-failed" ? failure : recovery;
     const unused = !session.loaded;
     await AIChatSessionStore.setLocalAgentSession(
       getAIChatProjectKey(this.options.project),
@@ -414,7 +420,7 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       {
         agentId: this.options.agentId,
         sessionId: session.sessionId,
-        ...(recovery ? { recovery } : {}),
+        ...(storedFailure ? { recovery: storedFailure } : {}),
         ...(unused ? { unused: true as const } : {}),
       },
       this.lifetime.signal,
@@ -449,7 +455,12 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
     );
     signal.throwIfAborted();
     if (binding?.sessionId === session.sessionId)
-      await AIChatSessionStore.setLocalAgentSession(projectKey, chatId, { ...binding, unused: undefined }, signal);
+      await AIChatSessionStore.setLocalAgentSession(
+        projectKey,
+        chatId,
+        { ...binding, recovery: session.recovery, unused: undefined },
+        signal,
+      );
     session.unused = false;
   }
 

@@ -1,4 +1,4 @@
-import ActivityRail from "@/components/activity-rail";
+import ActivityRail, { useShortcutText, withShortcut } from "@/components/activity-rail";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import MyContextMenuContent from "@/components/context-menu-content";
 import FloatingTabs from "@/components/floating-tabs";
@@ -17,8 +17,13 @@ import {
   scheduleStartupUpdateCheck,
 } from "@/core/research/AppUpdate";
 import { startSnapshotSchedule } from "@/core/research/Snapshot";
-import { persistResearchSession, registerResearchSession, toggleResearchPanel } from "@/core/research/ResearchSession";
-import { focusModeAtom, setSidePanelPinned, toggleFocusMode, useSidePanelStates } from "@/core/research/SidePanels";
+import {
+  findResearchPanelTab,
+  persistResearchSession,
+  registerResearchSession,
+  toggleResearchPanel,
+} from "@/core/research/ResearchSession";
+import { focusModeAtom, sideEdgeOfGroup, toggleFocusMode, useSidePanelStates } from "@/core/research/SidePanels";
 import { isResourceTab, Tab } from "@/core/Tab";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { GlobalMenu } from "@/core/service/GlobalMenu";
@@ -36,7 +41,7 @@ import {
   tabGroupRootAtom,
   tabsAtom,
 } from "@/state";
-import { findTabGroupByTabId, isFixedSideGroupId, separateFixedSideGroups } from "@/core/TabGroup";
+import { findTabGroupByTabId, isFixedSideGroupId } from "@/core/TabGroup";
 import { CLOSE_ACTIVE_TAB_EVENT } from "@/components/native-macos-menu";
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
@@ -44,7 +49,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { arch, platform, version } from "@tauri-apps/plugin-os";
 import { restoreStateCurrent, saveWindowState, StateFlags } from "@tauri-apps/plugin-window-state";
 import { useAtom, useAtomValue } from "jotai";
-import { Copy, Minimize, Minus, PanelRight, Scan, Square, X } from "lucide-react";
+import { Copy, MessageSquare, Minimize, Minus, Scan, Square, X } from "lucide-react";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -80,10 +85,16 @@ function FloatingCorners() {
   const { t } = useTranslation("research");
   const focus = useAtomValue(focusModeAtom);
   const sideStates = useSidePanelStates();
-  const { sides } = separateFixedSideGroups(useAtomValue(tabGroupRootAtom));
-  const rightOpen = !!sides.right && sideStates.right.pinned;
+  const root = useAtomValue(tabGroupRootAtom);
+  const chat = findResearchPanelTab("ai", useAtomValue(tabsAtom));
+  const group = chat && findTabGroupByTabId(root, chat.id);
+  const edge = sideEdgeOfGroup(group?.id);
+  const chatOpen =
+    !!chat &&
+    (edge ? sideStates[edge].pinned && group?.activeTabId === chat.id : !group || group.activeTabId === chat.id);
+  const chatShortcut = useShortcutText("researchToggleAIChat");
   const focusLabel = t(focus ? "shell.exitFocus" : "shell.focusMode");
-  const sideLabel = t(rightOpen ? "shell.closeSidePanel" : "shell.showSidePanel");
+  const chatLabel = t(chatOpen ? "shell.hideChat" : "shell.showChat");
 
   useLayoutEffect(() => {
     const left = leftRef.current;
@@ -136,19 +147,20 @@ function FloatingCorners() {
           <TooltipTrigger>
             <Button
               variant="ghost"
-              size="icon"
-              className={cn("size-7", rightOpen && "text-primary")}
-              aria-label={sideLabel}
-              aria-expanded={rightOpen}
-              onClick={() => {
-                if (sides.right) setSidePanelPinned("right", !rightOpen);
-                else void toggleResearchPanel("tasks").catch((error) => toast.error(String(error)));
-              }}
+              size="sm"
+              className={cn(
+                "h-7 gap-1.5 rounded-md text-[13px] has-[>svg]:px-2",
+                chatOpen && "bg-foreground/[0.075] text-foreground",
+              )}
+              aria-label={chatLabel}
+              aria-expanded={chatOpen}
+              onClick={() => void toggleResearchPanel("ai").catch((error) => toast.error(String(error)))}
             >
-              <PanelRight />
+              <MessageSquare />
+              <span className="max-sm:hidden">{t("tabs.aiChat")}</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>{sideLabel}</TooltipContent>
+          <TooltipContent>{withShortcut(chatLabel, chatShortcut)}</TooltipContent>
         </Tooltip>
         {!isMac && <WindowButtons />}
       </div>

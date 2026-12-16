@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { subWindowOpenModesSchema } from "../subWindowOpenModes";
 
 // 真的 @/state 会顺带加载 Tauri 接口；这里只测纯函数，给一个空的 store
 vi.mock("@/state", async () => {
@@ -21,6 +22,15 @@ import {
 } from "./SidePanels";
 
 describe("temporary sidebar layout", () => {
+  it("groups files and records on the left, with chat on the right, unless customized", () => {
+    expect(subWindowOpenModesSchema.parse({})).toMatchObject({
+      FileManagerWindow: "dockedLeft",
+      TaskPanel: "dockedLeft",
+      AIWindow: "dockedRight",
+    });
+    expect(subWindowOpenModesSchema.parse({ TaskPanel: "floating" }).TaskPanel).toBe("floating");
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });

@@ -243,12 +243,12 @@ describe("ResearchSession", () => {
 
     expect(restored).toBe(true);
     expect(mocks.ensureRootRegistered).toHaveBeenCalledOnce();
-    // 「任务」排在 AI 对话前面开，两个都在右侧栏时先看到的还是 AI 对话
+    // 左侧的文件树在任务之后打开，启动时默认可见。
     expect(mocks.calls).toEqual([
       "open:/research/a.prg",
       "open:/research/b.prg",
-      "panel:files",
       "panel:tasks",
+      "panel:files",
       "panel:ai",
     ]);
     expect((store.get(activeTabAtom) as Project | undefined)?.uri.path).toBe("/research/a.prg");

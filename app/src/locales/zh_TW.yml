@@ -125,7 +125,7 @@ globalMenu:
     appearance: 個性化
   ai:
     title: AI
-    openAIPanel: 打開 AI 面板
+    openAIPanel: 打開聊天
   window:
     title: 視圖
     fullscreen: 全屏
@@ -556,7 +556,7 @@ settings:
     options:
       none: 不渲染（節省性能）
       top: 頂部小字
-      cover: 半透明覆蓋框體（最佳效果）
+      cover: 半透明覆蓋框體
   sectionBigTitleThresholdRatio:
     title: 框的縮略大標題顯示閾值
     description: |
@@ -3236,7 +3236,7 @@ research:
     title: 科研工作臺
     rail:
       workspace: 白板
-      ai: AI 對話
+      ai: 聊天
       files: 文件
       library: 文獻庫
       summary: 階段總結
@@ -3267,6 +3267,8 @@ research:
     unpinSidePanel: 收起面板，鼠標移到窗口邊上再彈出
     showSidePanel: 展開面板
     closeSidePanel: 收起側欄
+    showChat: 打開聊天
+    hideChat: 收起聊天
     focusMode: 專注模式
     exitFocus: 退出專注模式
   statusBar:
@@ -3288,7 +3290,7 @@ research:
     title: 菜單
     keyBindsGroup:
       title: 科研工作臺
-      description: 白板、AI 對話和文件面板的快捷鍵。在側邊面板或輸入框裡也能用。
+      description: 白板、聊天和文件面板的快捷鍵。在側邊面板或輸入框裡也能用。
     items:
       file:
         title: 文件
@@ -3331,8 +3333,8 @@ research:
         title: 白板
         description: 回到當前白板
       researchToggleAIChat:
-        title: AI 對話
-        description: 打開或收起右側的 AI 對話面板
+        title: 聊天
+        description: 打開或收起右側的聊天面板
       researchToggleFileManager:
         title: 文件
         description: 打開或收起左側的文件面板
@@ -3913,10 +3915,10 @@ research:
       outsideFolder: "沒有保存：請把白板存到當前項目（{{root}}）裡面。你選的位置是 {{path}}"
       autoSaveFailed: "自動保存失敗，改動還沒有寫進文件：{{error}}。稍後會自動再試，也可以手動保存。"
   ai:
-    title: AI 助手
+    title: 聊天
     noWorkspace: 先選一個研究文件夾
     noWorkspaceHint: AI 的對話跟著研究文件夾保存。選好研究文件夾後，不開白板也能問它。
-    setupTitle: 先在設置裡填 AI 接口
+    setupTitle: 發送前需配置模型
     setupDescription: 還沒有填：{{missing}}。填好後就可以問 AI 了。
     setupMissingSeparator: 、
     setupMissing:
@@ -3924,18 +3926,18 @@ research:
       model: 模型名稱
       apiKey: API Key
     openSettings: 打開 AI 設置
-    emptyTitle: 問問 AI 你的思路
-    emptyDescription: AI 會讀當前白板上的卡片、連線、分組和文件摘要，幫你理一理思路、找找缺口。它只讀白板，不會改動。
+    emptyTitle: 想先梳理什麼？
+    emptyDescription: 根據卡片和連線梳理思路，不會修改白板。
     quickPrompts:
-      lineOfThought: 我的思路是什麼？
-      whatIsMissing: 還缺什麼？
+      lineOfThought: 幫我梳理這塊白板的思路
+      whatIsMissing: 找出還缺證據的環節
       explainSelected: 解釋一下我選中的這幾張卡片
       summarizeReading: "總結一下我正在讀的「{{title}}」"
       folderOverview: 研究文件夾裡都有哪些材料？
       readingList: 按研究文件夾裡的材料，幫我排一個閱讀順序
-    inputPlaceholder: 問問白板上的內容，例如：這幾篇論文之間是什麼關係？
-    inputPlaceholderCommands: 問問白板上的內容；輸入 / 可以用命令，比如 /compact
-    inputPlaceholderFolder: 問問研究文件夾裡的材料，例如：這幾篇論文講的是什麼？
+    inputPlaceholder: 問問這塊白板…
+    inputPlaceholderCommands: 輸入消息，或按 / 使用命令
+    inputPlaceholderFolder: 問問研究文件夾裡的材料…
     link:
       confirm: 用瀏覽器打開這個鏈接？
     composer:
@@ -3955,7 +3957,9 @@ research:
       contextFrom: "數字由 {{name}} 報告"
       contextEmpty: 上下文：發一條消息後顯示用量
       commands: 命令（也可以在輸入框裡打 /）
-      copy: 複製這條回答
+      copy: 複製整條消息
+      copySelection: 複製選中文字
+      copyFailed: "複製失敗，{{detail}}"
       copied: 已複製
       contextOpen: 點開看明細
       folder: 研究文件夾
@@ -3980,12 +3984,12 @@ research:
       share: 佔比
       deferred: 灰色的幾項按需加載，還沒算進已用量
       memoryFiles: 記憶文件
-    emptyDescriptionLocal: "{{name}} 會讀當前白板上的卡片、連線、分組和文件摘要，也能按你的要求改白板，改之前會先說明要做什麼。"
-    emptyTitleFolder: 問問研究文件夾裡的材料
-    emptyDescriptionFolder: 現在沒有打開白板。AI 會看研究文件夾裡的文件清單和你正在讀的文檔；打開白板後，換成那塊白板的對話。
-    emptyDescriptionFolderLocal: "現在沒有打開白板。{{name}} 會看研究文件夾裡的文件和你正在讀的文檔；打開白板後，換成那塊白板的對話。"
-    emptyHint: 先選中卡片，或在 PDF 裡選中一段文字再問，AI 會一起看到。回答裡的頁碼可以點回原文。
-    emptyHintFolder: 在 PDF 裡選中一段文字再問，AI 會一起看到。回答裡的頁碼可以點回原文。
+    emptyDescriptionLocal: "{{name}} 可以閱讀這塊白板，也能按你的要求編輯。"
+    emptyTitleFolder: 從研究資料開始
+    emptyDescriptionFolder: 可以圍繞當前文檔和文件清單提問。
+    emptyDescriptionFolderLocal: "{{name}} 可以查閱研究文件夾和當前文檔。"
+    emptyHint: 選中卡片或 PDF 原文後，可以直接提問。
+    emptyHintFolder: 選中 PDF 原文後，可以直接提問。
     folderChatLoading: 正在準備對話…
     folderChatFailed: "對話準備失敗：{{message}}"
     startWith: 常用問題
@@ -4003,7 +4007,7 @@ research:
     chat:
       history: 會話歷史
       new: 新建會話
-      close: 關閉 AI 面板
+      close: 關閉聊天
       ownerBoard: "對話保存在白板「{{name}}」中"
       ownerFolder: "未打開白板時，對話保存在研究文件夾「{{name}}」中"
       jumpToLatest: 回到底部
@@ -4222,14 +4226,14 @@ research:
       placed: 已上白板
       archived: 歸檔
     sourceKinds:
-      ai: AI 對話
+      ai: 聊天
       other: 其他
     sourceGroups:
       doc: 論文和筆記
       board: 白板
       web: 網頁和論壇
       video: 視頻
-      ai: AI 對話
+      ai: 聊天
       other: 其他
     sites:
       bilibili: B站視頻
@@ -4441,7 +4445,7 @@ research:
       missing: "「{{name}}」這份記錄的文件找不到了。"
       refresh: 刷新
       loading: 正在讀記錄
-      emptyCurrent: 本階段還沒有記錄。在下方添加一條，或在右側欄的「任務」頁籤中記錄。
+      emptyCurrent: 本階段還沒有記錄。在下方添加一條，或打開「任務」記錄。
       emptyGroup:
         open: 沒有未完成的任務
         finished: 沒有已完成的任務
@@ -4570,7 +4574,7 @@ research:
     failed: "鏈接打不開：{{message}}"
   tabs:
     untitled: "未命名 {{n}}"
-    aiChat: AI 對話
+    aiChat: 聊天
     unsaved: 未保存
     saving: 正在保存
     savingWait: 正在保存，請稍候再關閉
@@ -4594,7 +4598,7 @@ research:
       title: 三步上手
       step1: 選擇研究文件夾，把論文（PDF）、圖片和筆記放進去
       step2: 新建白板，從左邊的文件面板把文件拖到白板上，連線、分組、寫下想法
-      step3: 打開 AI 對話，讓它根據白板上的內容幫你梳理思路、找出缺口
+      step3: 打開右上角的「聊天」，根據白板內容梳理思路、找出缺口
   settings:
     title: 科研工作臺
     dialogTitle: 設置

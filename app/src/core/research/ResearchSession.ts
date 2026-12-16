@@ -452,7 +452,7 @@ export async function openResearchPanel(panel: ResearchPanel) {
   }
 }
 
-const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { files: "left", ai: "right", tasks: "right" };
+const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { files: "left", ai: "right", tasks: "left" };
 
 /**
  * 竖栏按钮、快捷键切换面板。面板在左右侧栏里时（默认）只切换固定/收起，不关掉，
@@ -606,8 +606,8 @@ export async function startResearchSession(): Promise<boolean> {
 
   // 面板按上次固定没固定显示：恢复时打开面板不算「要用它」，不自动固定
   await withoutAutoPin(async () => {
-    // 「任务」排在 AI 对话前面开：两个都在右侧栏时，后开的显示在前面，照旧先看到 AI 对话
-    for (const panel of ["files", "tasks", "ai"] as const) {
+    // 同一侧最后打开的面板在前面，默认左边看文件，右边看聊天。
+    for (const panel of ["tasks", "files", "ai"] as const) {
       if (!session.panels[panel]) continue;
       try {
         await openResearchPanel(panel);
