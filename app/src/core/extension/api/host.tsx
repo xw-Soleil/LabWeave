@@ -133,8 +133,8 @@ export function extensionHostApiFactory(extension: Extension) {
       };
     },
     async settings_getGlobal(key: string): Promise<any> {
-      if (key === "aiApiKey") {
-        throw new Error("出于安全考虑，扩展无法访问 aiApiKey 设置项");
+      if (key === "aiApiKey" || key === "translateNiutransKey") {
+        throw new Error(`出于安全考虑，扩展无法访问 ${key} 设置项`);
       }
       return (Settings as any)[key];
     },

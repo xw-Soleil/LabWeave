@@ -1330,17 +1330,23 @@ settings:
       要調用的模型名稱，照服務商文檔原樣填寫（區分大小寫），例如 deepseek-chat、gpt-4o-mini、claude-sonnet-4-5
   translateService:
     title: 劃詞翻譯服務
-    description: Google 和 Bing 失敗時自動互換。AI 使用「AI」頁配置的模型接口。
+    description: 360 翻譯和火山翻譯無需配置，小牛翻譯需要填寫密鑰。所選服務不可用時，會自動改用其他無需配置的服務。AI 使用「AI」頁配置的模型接口。
     options:
+      qihoo: 360 翻譯
+      volcano: 火山翻譯
+      niutrans: 小牛翻譯
       google: Google
       bing: Bing
       ai: AI
+  translateNiutransKey:
+    title: 小牛翻譯密鑰
+    description: 在小牛翻譯開放平臺（niutrans.com）註冊並登錄後，把控制台裡的 API Key 填到這裡。它以明文保存在這臺電腦的設置文件裡，只會發給小牛翻譯。
   translateOnSelect:
     title: 選中即譯
     description: 打開後，在 PDF 和筆記裡選中文字一鬆手就翻譯，不用再點「翻譯」。關著時，選中後點「翻譯」才翻。翻譯卡片上的「選中即譯」是同一個開關。
   translateProxy:
     title: 翻譯走哪條網絡
-    description: Google、Bing 翻譯的請求走系統代理、直連，還是走你自己填的代理。系統代理指「系統設置 → 網絡 → 代理」裡的 HTTP / HTTPS 代理。用 AI 翻譯時不看這一項，和 AI 對話走同一條路。
+    description: Google、Bing 翻譯的請求走系統代理、直連，還是走你自己填的代理。系統代理指「系統設置 → 網絡 → 代理」裡的 HTTP / HTTPS 代理。360、火山、小牛是國內的服務，始終直連，不看這一項。用 AI 翻譯時也不看這一項，和 AI 對話走同一條路。
     options:
       system: 跟隨系統代理
       direct: 直連，不走代理
@@ -3398,6 +3404,9 @@ research:
     copied: 已複製譯文
     highlightWithNote: 高亮並把譯文寫進批註
     services:
+      qihoo: 360 翻譯
+      volcano: 火山翻譯
+      niutrans: 小牛翻譯
       google: Google
       bing: Bing
       ai: AI
@@ -3405,6 +3414,8 @@ research:
       network: 連不上翻譯服務，檢查一下網絡
       rateLimited: 翻譯服務暫時限流了，稍等一會兒再試
       aiNotConfigured: 設置裡選了用 AI 翻譯，但還沒有配好 AI 模型
+      keyMissing: 設置裡選了小牛翻譯，但還沒有填寫密鑰
+      keyRejected: 小牛翻譯沒有接受設置裡的密鑰：可能填錯了，或者免費額度已用完
       proxyAddress: 設置裡填的翻譯代理地址不對，要寫成 http://127.0.0.1:7890 這樣（暫不支持 SOCKS）
       failed: 翻譯失敗，再試一次
   noteProperties:

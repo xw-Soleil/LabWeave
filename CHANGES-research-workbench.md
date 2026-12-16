@@ -2151,9 +2151,19 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - Windows：启动本机 AI 不再弹黑窗口；除了 PATH，再找几个常见的安装位置；Claude Code 是用 npm 装的时，把 `claude.cmd` 换成它背后的 `claude.exe` 或 `cli.js` 再交给转接器；「在终端中登录」会打开命令行窗口。
 - 第三方组件的许可：两个转接器是 Apache-2.0；Node 是 MIT，许可文件随包放在 `agents/NODE-LICENSE.txt`；Claude 转接器依赖的 `@anthropic-ai/claude-agent-sdk`（只带了 JS 部分）按 Anthropic 的条款发布，不是开源许可。这些组件是独立的程序，LabWeave 通过标准输入输出和它们通信。
 
-### 180. 安装包带上 Node 和外部 AI 用的命令行；外部 AI 能看图片、拿到链接（2026-12-13）
+### 179. 划词翻译加 360、火山、小牛三个国内的服务（2026-12-13）
 
-（179 在分支 `feat/translate-sources` 上。这条接在第 178 条后面做，分支 `feat/external-ai-mcp`。）
+- 原来：划词翻译只有 Google、Bing 和 AI。在国内，Google 要绕代理，一次 1～3 秒；Bing 每次要先下载一个 600 多 KB 的网页取令牌，第一次 5～15 秒。
+- 现在：`app/src/core/research/Translate.ts` 新增三个服务。360 翻译（`fanyi.so.com`）和火山翻译（`translate.volcengine.com` 的浏览器插件接口）不用配置；小牛翻译（`api.niutrans.com` 的官方接口）要在设置里填密钥（新设置项 `translateNiutransKey`，明文保存，只发给小牛）。没改过设置的人默认用 360；选过 Google、Bing、AI 的不变。
+- 这三个服务一律直连，不经过代理；设置里的「翻译走哪条网络」仍只管 Google、Bing。
+- 选的服务不行时，按 360 → 火山 → Google → Bing 的顺序换。密钥没填、被拒绝（小牛的错误码 13001、13002），或者选了 Google、Bing 而代理地址填错，直接报错，不换服务。
+- 360 只管中英互译：原文里有日文、俄文这类文字时不交给它。
+- 360 和火山碰到数学运算符（∂、∇、∈、≈ 这一类）常会删掉或换成别的字符：译文里丢了原文的运算符，就接着试下一个服务；都不行时用留下的那份（优先火山的）。
+- 查单个英文单词时，360 和火山各自带回音标和按词性分的释义。
+- 发送前把 PDF 里的连字（fi、ff 合成一个字符的那几个）拆回普通字母。
+- 360、火山用的不是官方公开的接口，和原有的 Google、Bing 做法相同，对方改动或限流时会自动换到下一个服务。
+
+### 180. 安装包带上 Node 和外部 AI 用的命令行；外部 AI 能看图片、拿到链接（2026-12-13）
 
 - 原来：终端里的 Claude Code、Codex 这类外部 AI 要靠一个命令行程序连进来，它只在从仓库启动的开发版里有，安装版的设置页写着「安装包版本还不能连接外部 AI」。
 - 现在：`app/scripts/prepare-agents.js` 在打包前把这个命令行（`app/src/cli/`）打成一个 JS 入口放进 `agents/cli/`，连同它依赖的 jsdom 29.1.1 和 sharp 0.35.3（版本钉在 `app/scripts/bundled-cli/package-lock.json`，sharp 只装目标平台的图片处理库），用随包的 Node 26.15.0 运行。安装版的设置页给出可以直接复制的接入命令。

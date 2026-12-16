@@ -75,6 +75,7 @@ export const settingsPages: SettingsPage[] = [
         id: "main",
         items: [
           "translateService",
+          "translateNiutransKey",
           "translateOnSelect",
           "translateProxy",
           "translateProxyUrl",
@@ -432,6 +433,7 @@ export default function SettingsTab() {
 
 /** 只在另一项选了某个值时才用得上的设置，平时不占地方 */
 const shownWhen: Partial<Record<keyof Settings, [keyof Settings, unknown]>> = {
+  translateNiutransKey: ["translateService", "niutrans"],
   translateProxyUrl: ["translateProxy", "custom"],
 };
 

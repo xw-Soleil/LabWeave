@@ -1096,17 +1096,23 @@ settings:
       The name of the model to call, exactly as written in your provider's documentation (case-sensitive), e.g. deepseek-chat, gpt-4o-mini, claude-sonnet-4-5
   translateService:
     title: Selection translation service
-    description: Google and Bing fall back to each other on failure. AI uses the model API configured on the AI page.
+    description: 360 Translate and Volcano Translate need no setup. NiuTrans needs an API key. If the selected service is unavailable, another service that needs no setup is used instead. AI uses the model API configured on the AI page.
     options:
+      qihoo: 360 Translate
+      volcano: Volcano Translate
+      niutrans: NiuTrans
       google: Google
       bing: Bing
       ai: AI
+  translateNiutransKey:
+    title: NiuTrans API key
+    description: Sign up at niutrans.com, then copy the API key from the console and paste it here. It is stored as plain text in the settings file on this computer and is sent only to NiuTrans.
   translateOnSelect:
     title: Translate on selection
     description: When on, text selected in a PDF or a note is translated as soon as you release the mouse. When off, select text and then click Translate. The “Auto” toggle on the translation card is the same switch.
   translateProxy:
     title: Network route for translation
-    description: Whether requests to Google and Bing Translate go through the system proxy, connect directly, or use a proxy you enter. The system proxy is the HTTP / HTTPS proxy under System Settings → Network → Proxies. AI translation ignores this and uses the same route as the AI chat.
+    description: Whether requests to Google and Bing Translate go through the system proxy, connect directly, or use a proxy you enter. The system proxy is the HTTP / HTTPS proxy under System Settings → Network → Proxies. 360 Translate, Volcano Translate and NiuTrans are services in mainland China and always connect directly. AI translation also ignores this and uses the same route as the AI chat.
     options:
       system: Follow the system proxy
       direct: Connect directly, no proxy
@@ -3183,6 +3189,9 @@ research:
     copied: Translation copied
     highlightWithNote: Highlight with translation as comment
     services:
+      qihoo: 360 Translate
+      volcano: Volcano Translate
+      niutrans: NiuTrans
       google: Google
       bing: Bing
       ai: AI
@@ -3190,6 +3199,8 @@ research:
       network: Can't reach the translation service. Check your network.
       rateLimited: The translation service is busy. Try again in a moment.
       aiNotConfigured: AI translation is selected in Settings, but no AI model is set up yet.
+      keyMissing: NiuTrans is selected in Settings, but no API key has been entered.
+      keyRejected: NiuTrans did not accept the API key in Settings. It may be wrong, or the free quota may be used up.
       proxyAddress: The translation proxy address in Settings is not valid. Write it like http://127.0.0.1:7890 (SOCKS is not supported yet).
       failed: Translation failed. Try again.
   noteProperties:

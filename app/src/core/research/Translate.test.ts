@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   generateText: vi.fn(),
   settings: {
     translateService: "google",
+    translateNiutransKey: "",
     translateProxy: "system",
     translateProxyUrl: "http://127.0.0.1:7890",
     aiApiFormat: "openai",
@@ -31,6 +32,19 @@ const token = () =>
     'IG:"ABC123" data-iid="translator.1" params_AbusePreventionHelper = [123,"token",3600000]; <link rel="canonical" href="https://cn.bing.com/translator">',
   );
 const bing = () => json([{ detectedLanguage: { language: "en" }, translations: [{ text: "译文" }] }]);
+const qihoo = (fanyi = "译文", explain: unknown = { speech: {} }) =>
+  json({ error: 0, msg: "succ", data: { fanyi, explain } });
+const volcano = (translation = "译文") => json({ translation, detected_language: "en", base_resp: { status_code: 0 } });
+/** 按网址里的一段字分发回答；没列出来的服务一律连不上 */
+function serve(routes: Record<string, () => Response>) {
+  mocks.fetch.mockImplementation(async (url: string) => {
+    const hit = Object.keys(routes).find((part) => url.includes(part));
+    if (!hit) throw new TypeError("unreachable");
+    return routes[hit]();
+  });
+}
+const hosts = () => mocks.fetch.mock.calls.map(([url]) => new URL(url).hostname);
+const DIRECT = { all: { url: "http://127.0.0.1:9", noProxy: "*" } };
 
 beforeEach(async () => {
   vi.resetModules();
@@ -38,6 +52,7 @@ beforeEach(async () => {
   mocks.generateText.mockReset();
   Object.assign(mocks.settings, {
     translateService: "google",
+    translateNiutransKey: "",
     translateProxy: "system",
     translateProxyUrl: "http://127.0.0.1:7890",
     aiModel: "local",
@@ -78,15 +93,14 @@ describe("translation services", () => {
   });
 
   it("falls back to Bing, uses its token host and remembers the actual service", async () => {
-    mocks.fetch
-      .mockRejectedValueOnce(new TypeError("offline"))
-      .mockResolvedValueOnce(token())
-      .mockResolvedValueOnce(bing());
+    serve({ "/translator": token, ttranslatev3: bing });
     expect(await translateText("some text")).toMatchObject({ service: "bing", to: "zh-CN", from: "en" });
-    expect(mocks.fetch.mock.calls[2][0]).toMatch(/^https:\/\/cn\.bing\.com\/ttranslatev3/);
-    expect(mocks.fetch.mock.calls[2][1].body).toContain("token=token");
+    const [url, init] = mocks.fetch.mock.calls.find(([called]) => called.includes("ttranslatev3"))!;
+    expect(url).toMatch(/^https:\/\/cn\.bing\.com\/ttranslatev3/);
+    expect(init.body).toContain("token=token");
+    const requests = mocks.fetch.mock.calls.length;
     expect((await translateText("some text")).service).toBe("bing");
-    expect(mocks.fetch).toHaveBeenCalledTimes(3);
+    expect(mocks.fetch).toHaveBeenCalledTimes(requests);
   });
 
   it("goes through the system proxy unless the setting says to connect directly", async () => {
@@ -125,40 +139,32 @@ describe("translation services", () => {
 
   it("tries a service that could not be reached last for five minutes, separately for each network route", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const urls = () => mocks.fetch.mock.calls.map(([url]) => new URL(url).hostname);
-    mocks.fetch.mockImplementation(async (url: string) => {
-      if (url.includes("googleapis")) throw new TypeError("unreachable");
-      return url.includes("ttranslatev3") ? bing() : token();
-    });
+    serve({ "/translator": token, ttranslatev3: bing });
     expect((await translateText("first text")).service).toBe("bing");
-    expect(urls()[0]).toBe("translate.googleapis.com");
+    expect(hosts()[0]).toBe("translate.googleapis.com");
     mocks.fetch.mockClear();
-    // 第二次不再先去碰 Google
+    // 第二次不再先去碰刚才连不上的那几个
     expect((await translateText("second text")).service).toBe("bing");
-    expect(urls()).not.toContain("translate.googleapis.com");
+    expect(hosts()).toEqual(["cn.bing.com"]);
     // 换一种联网方式要重新试；过了五分钟也重新试
     mocks.fetch.mockClear();
     mocks.settings.translateProxy = "direct";
     await translateText("third text");
-    expect(urls()[0]).toBe("translate.googleapis.com");
+    expect(hosts()[0]).toBe("translate.googleapis.com");
     mocks.settings.translateProxy = "system";
     vi.setSystemTime(Date.now() + 5 * 60 * 1000 + 1);
     mocks.fetch.mockClear();
     await translateText("fourth text");
-    expect(urls()[0]).toBe("translate.googleapis.com");
+    expect(hosts()[0]).toBe("translate.googleapis.com");
     vi.useRealTimers();
   });
 
-  it("reverses fallback order for Bing and refreshes a rejected token only once", async () => {
+  it("tries the other services after Bing and refreshes a rejected token only once", async () => {
     mocks.settings.translateService = "bing";
-    mocks.fetch
-      .mockResolvedValueOnce(token())
-      .mockResolvedValueOnce(json({}, 403))
-      .mockResolvedValueOnce(token())
-      .mockResolvedValueOnce(json({}, 403))
-      .mockResolvedValueOnce(google());
+    serve({ "/translator": token, ttranslatev3: () => json({}, 403), googleapis: google });
     expect((await translateText("some text")).service).toBe("google");
     expect(mocks.fetch.mock.calls.filter(([url]) => url === "https://www.bing.com/translator")).toHaveLength(2);
+    expect(hosts().slice(-3)).toEqual(["fanyi.so.com", "translate.volcengine.com", "translate.googleapis.com"]);
   });
 
   it("gets Bing word meanings and pronunciation without asking Google", async () => {
@@ -245,6 +251,183 @@ describe("translation services", () => {
       name: "AbortError",
     });
     expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+});
+
+describe("services in mainland China", () => {
+  beforeEach(() => {
+    mocks.settings.translateService = "qihoo";
+  });
+
+  it("reads 360's dictionary for one English word and always connects directly", async () => {
+    // 代理设置填错了也不影响：国内的服务不走代理
+    mocks.settings.translateProxy = "custom";
+    mocks.settings.translateProxyUrl = "not a proxy";
+    serve({
+      "fanyi.so.com": () =>
+        qihoo("强壮", {
+          phonetic: { 英: "[rəʊˈbʌst]", 美: "[roʊ'bʌst] [x] " },
+          translation: ["adj.结实的；坚固耐用的;直截了当的；结实的;", "n.强壮", "adj.粗鲁的"],
+        }),
+    });
+    expect(await translateText("robust")).toEqual({
+      text: "强壮",
+      service: "qihoo",
+      to: "zh-CN",
+      word: {
+        phonetic: "roʊ'bʌst",
+        meanings: [
+          { pos: "adj.", terms: ["结实的", "坚固耐用的", "直截了当的", "粗鲁的"] },
+          { pos: "n.", terms: ["强壮"] },
+        ],
+      },
+    });
+    const [url, init] = mocks.fetch.mock.calls[0];
+    expect(url).toBe("https://fanyi.so.com/index/search");
+    expect(init.headers).toMatchObject({ pro: "fanyi" });
+    expect(Object.fromEntries(new URLSearchParams(init.body))).toEqual({
+      eng: "1",
+      ignore_trans: "0",
+      query: "robust",
+    });
+    expect(init.proxy).toEqual(DIRECT);
+  });
+
+  it("asks 360 for English when the text is mainly Chinese, with no dictionary part for phrases", async () => {
+    serve({ "fanyi.so.com": () => qihoo(" Research method ", { translation: ["n.研究"] }) });
+    expect(await translateText("研究的方法")).toEqual({ text: "Research method", service: "qihoo", to: "en" });
+    expect(new URLSearchParams(mocks.fetch.mock.calls[0][1].body).get("eng")).toBe("0");
+  });
+
+  it("keeps the translation when 360 sends a dictionary part it cannot read", async () => {
+    serve({ "fanyi.so.com": () => qihoo("离散化", { phonetic: null, translation: "none" }) });
+    expect(await translateText("discretize")).toEqual({ text: "离散化", service: "qihoo", to: "zh-CN" });
+  });
+
+  it("does not hand 360 text in scripts it cannot read", async () => {
+    serve({ "fanyi.so.com": () => qihoo(), volcengine: () => volcano("The results are shown in Table 2.") });
+    expect((await translateText("結果を表2に示す。")).service).toBe("volcano");
+    expect(hosts()).toEqual(["translate.volcengine.com"]);
+  });
+
+  it("tries 360, Volcano, Google and Bing in that order", async () => {
+    serve({});
+    await expect(translateText("some text")).rejects.toThrow("translate.network");
+    expect([...new Set(hosts())]).toEqual([
+      "fanyi.so.com",
+      "translate.volcengine.com",
+      "translate.googleapis.com",
+      "www.bing.com",
+    ]);
+  });
+
+  it("reports why the services in front failed when the proxy address for Google and Bing is wrong", async () => {
+    mocks.settings.translateProxy = "custom";
+    mocks.settings.translateProxyUrl = "not a proxy";
+    serve({});
+    await expect(translateText("some text")).rejects.toThrow("translate.network");
+    expect(hosts()).toEqual(["fanyi.so.com", "translate.volcengine.com"]);
+  });
+
+  it("turns PDF ligatures back into plain letters before sending", async () => {
+    serve({ "fanyi.so.com": () => qihoo() });
+    await translateText("ﬁnite diﬀerence");
+    expect(new URLSearchParams(mocks.fetch.mock.calls[0][1].body).get("query")).toBe("finite difference");
+  });
+
+  it("gets Volcano's translation and dictionary together, and copes with words it does not list", async () => {
+    mocks.settings.translateService = "volcano";
+    const detail = JSON.stringify({
+      errorCode: "0",
+      result: [
+        {
+          ec: {
+            basic: {
+              usPhonetic: "stəˈbɪləti",
+              ukPhonetic: "uk",
+              explains: [{ pos: "n.", text: null, trans: "稳定（性），稳固（性）；坚定，恒心" }],
+            },
+          },
+        },
+      ],
+    });
+    serve({ "dict/detail": () => json({ details: [{ detail }] }), "translate/v1": () => volcano("稳定性") });
+    expect(await translateText("stability")).toEqual({
+      text: "稳定性",
+      service: "volcano",
+      from: "en",
+      to: "zh-CN",
+      word: { phonetic: "stəˈbɪləti", meanings: [{ pos: "n.", terms: ["稳定（性），稳固（性）", "坚定，恒心"] }] },
+    });
+    const [, init] = mocks.fetch.mock.calls.find(([url]) => url.includes("translate/v1"))!;
+    expect(JSON.parse(init.body)).toEqual({ source_language: "", target_language: "zh", text: "stability" });
+    expect(init.proxy).toEqual(DIRECT);
+
+    serve({ "dict/detail": () => json({ details: [{ detail: "" }] }), "translate/v1": () => volcano("qwertyzx") });
+    expect(await translateText("qwertyzx")).toEqual({ text: "qwertyzx", service: "volcano", from: "en", to: "zh-CN" });
+
+    // 不是单词就不查词典
+    mocks.fetch.mockClear();
+    await translateText("two words");
+    expect(mocks.fetch.mock.calls.map(([url]) => url)).toEqual(["https://translate.volcengine.com/crx/translate/v1/"]);
+  });
+
+  it("moves on when the translation drops a maths symbol, and keeps Volcano's if nothing better comes", async () => {
+    // 减号被换成普通的横线不算丢
+    serve({
+      "fanyi.so.com": () => qihoo("设 u 满足渐近性 / 渐近性 / 渐近性"),
+      volcengine: () => volcano("设 u 满足 ∂u/∂t = Δu - f。"),
+    });
+    expect((await translateText("Let u satisfy ∂u/∂t = Δu − f.")).service).toBe("volcano");
+
+    serve({
+      "fanyi.so.com": () => qihoo("设 v 满足"),
+      volcengine: () => volcano("设v满足@v/@t=0。"),
+      googleapis: () => json({ src: "en", sentences: [{ trans: "设 v 满足 ∂v/∂t = 0。" }] }),
+    });
+    expect((await translateText("Let v satisfy ∂v/∂t = 0.")).service).toBe("google");
+
+    serve({ "fanyi.so.com": () => qihoo("360 的译文"), volcengine: () => volcano("火山的译文") });
+    expect(await translateText("Let w satisfy ∂w/∂t = 0.")).toMatchObject({ service: "volcano", text: "火山的译文" });
+    // 手里有垫底的译文时，刚连不上的 Google、Bing 不再去等
+    mocks.fetch.mockClear();
+    await translateText("Let z satisfy ∂z/∂t = 0.");
+    expect(hosts()).toEqual(["fanyi.so.com", "translate.volcengine.com"]);
+    // 垫底的译文也记下来，同一句不再重新请求
+    mocks.fetch.mockClear();
+    expect((await translateText("Let z satisfy ∂z/∂t = 0.")).text).toBe("火山的译文");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("uses NiuTrans with the key from settings and reports key problems without switching service", async () => {
+    mocks.settings.translateService = "niutrans";
+    await expect(translateText("some text")).rejects.toThrow("translate.keyMissing");
+    expect(mocks.fetch).not.toHaveBeenCalled();
+
+    mocks.settings.translateNiutransKey = " secret ";
+    serve({ niutrans: () => json({ from: "auto", to: "zh", tgt_text: "译文 " }), "fanyi.so.com": () => qihoo() });
+    expect(await translateText("some text")).toEqual({ text: "译文", service: "niutrans", to: "zh-CN" });
+    const [url, init] = mocks.fetch.mock.calls[0];
+    expect(url).toBe("https://api.niutrans.com/NiuTransServer/translation");
+    expect(Object.fromEntries(new URLSearchParams(init.body))).toEqual({
+      apikey: "secret",
+      from: "auto",
+      to: "zh",
+      src_text: "some text",
+    });
+    expect(init.proxy).toEqual(DIRECT);
+
+    mocks.fetch.mockClear();
+    serve({
+      niutrans: () => json({ error_code: "13001", error_msg: "Balance is insufficient." }),
+      "fanyi.so.com": () => qihoo(),
+    });
+    await expect(translateText("other text")).rejects.toThrow("translate.keyRejected");
+    expect(hosts()).toEqual(["api.niutrans.com"]);
+
+    // 连不上才换别的服务
+    serve({ "fanyi.so.com": () => qihoo() });
+    expect((await translateText("third text")).service).toBe("qihoo");
   });
 });
 

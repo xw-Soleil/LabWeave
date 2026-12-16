@@ -30,6 +30,8 @@ const KNOWN_ERRORS = [
   "translate.rateLimited",
   "translate.aiNotConfigured",
   "translate.proxyAddress",
+  "translate.keyMissing",
+  "translate.keyRejected",
   "translate.failed",
 ];
 
