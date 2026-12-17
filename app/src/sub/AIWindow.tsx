@@ -117,7 +117,6 @@ import {
   FileText,
   FolderOpen,
   History,
-  LayoutDashboard,
   ListChecks,
   ListOrdered,
   MoreHorizontal,
@@ -129,9 +128,11 @@ import {
   Settings2,
   ShieldCheck,
   Square,
+  SquarePen,
   SquarePlus,
   TextQuote,
   Trash2,
+  Waypoints,
   Workflow,
   Wrench,
   X,
@@ -530,7 +531,6 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
     <div className="ai-panel">
       <div data-pg-drag-region className="ai-head">
         {side && tab ? <TabContextMenu tab={tab}>{heading}</TabContextMenu> : heading}
-        <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -554,7 +554,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
               disabled={actionsDisabled}
               onClick={handleCreateSession}
             >
-              <Plus />
+              <SquarePen />
             </button>
           </TooltipTrigger>
           <TooltipContent>{t("ai.chat.new")}</TooltipContent>
@@ -592,6 +592,9 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
           conversation={conversation.value}
           contextWindowTokenLimitRef={contextWindowTokenLimitRef}
           catalog={catalog}
+          sourceMenu={
+            <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
+          }
           onControllerChange={(controller) => {
             activeChatController.current = controller;
           }}
@@ -720,6 +723,7 @@ function AIChatPanel({
   conversation,
   contextWindowTokenLimitRef,
   catalog,
+  sourceMenu,
   onControllerChange,
   onRequestingChange,
   onSessionSaved,
@@ -730,6 +734,7 @@ function AIChatPanel({
   conversation: AIConversation;
   contextWindowTokenLimitRef: React.RefObject<number | undefined>;
   catalog: LocalAgentInfo[] | null;
+  sourceMenu: React.ReactNode;
   onControllerChange: (controller: ActiveChatController | null) => void;
   onRequestingChange: (requesting: boolean) => void;
   onSessionSaved: (state: AIChatSessionProjectState) => void;
@@ -1289,7 +1294,7 @@ function AIChatPanel({
               <ContextChip icon={<FolderOpen />} label={t("ai.composer.folder")} title={t("ai.composer.folderHint")} />
             ) : (
               <ContextChip
-                icon={<LayoutDashboard />}
+                icon={<Waypoints />}
                 label={boardName}
                 title={t("ai.composer.board", { name: boardName, ...RAW })}
               />
@@ -1331,6 +1336,7 @@ function AIChatPanel({
                 <span className="ai-chip__label">{t("ai.composer.addReading", { title: reading.title, ...RAW })}</span>
               </button>
             )}
+            {sourceMenu}
           </div>
           <Textarea
             ref={textareaRef}
@@ -1386,7 +1392,11 @@ function AIChatPanel({
               </>
             )}
             <div className="min-w-0 flex-1" />
-            {statusText && <span className="ai-composer__status">{statusText}</span>}
+            {statusText && (
+              <span className="ai-composer__status" title={statusText}>
+                {statusText}
+              </span>
+            )}
             {localAgent ? (
               <LocalAgentContextUsage
                 usage={agentUsage}

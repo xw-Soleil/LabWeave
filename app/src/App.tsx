@@ -1,4 +1,4 @@
-import ActivityRail, { useShortcutText, withShortcut } from "@/components/activity-rail";
+import ActivityRail, { floatingBoardAtom, useShortcutText, withShortcut } from "@/components/activity-rail";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import MyContextMenuContent from "@/components/context-menu-content";
 import FloatingTabs from "@/components/floating-tabs";
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Project, ResearchSaveRefusedError } from "@/core/Project";
 import { startActivityLog, trackActivityBoards } from "@/core/research/ActivityLog";
+import { BoardPicker } from "@/core/research/BoardList";
 import { startInspirationBoardSync, trackInspirationBoards } from "@/core/research/InspirationToBoard";
 import { confirmSaveBeforeClose, requestCloseResearchApp } from "@/core/research/AppShutdown";
 import {
@@ -84,6 +85,7 @@ function FloatingCorners() {
   const rightRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation("research");
   const focus = useAtomValue(focusModeAtom);
+  const floating = useAtomValue(floatingBoardAtom);
   const sideStates = useSidePanelStates();
   const root = useAtomValue(tabGroupRootAtom);
   const chat = findResearchPanelTab("ai", useAtomValue(tabsAtom));
@@ -106,12 +108,13 @@ function FloatingCorners() {
       const start = isMac ? MAC_TRAFFIC_LIGHTS_WIDTH : 8;
       const menuWidth = left.offsetWidth;
       root.style.setProperty("--pg-top-left-inset", `${start + (menuWidth > 0 ? menuWidth + gap : 0)}px`);
-      root.style.setProperty("--pg-top-right-inset", `${8 + right.offsetWidth + gap}px`);
+      root.style.setProperty("--pg-top-right-inset", `${root.clientWidth - right.offsetLeft + gap}px`);
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(left);
     observer.observe(right);
+    observer.observe(root);
     return () => observer.disconnect();
   }, []);
 
@@ -126,7 +129,13 @@ function FloatingCorners() {
       >
         <GlobalMenu />
       </div>
-      <div ref={rightRef} className="text-muted-foreground absolute top-1.5 right-2 z-30 flex h-7 items-center gap-1">
+      <div
+        ref={rightRef}
+        className={cn(
+          "text-muted-foreground absolute z-30 flex items-center gap-1",
+          floating ? "pg-board-bar top-1.5 right-3 h-[34px] p-[3px] [&_svg]:stroke-[1.75]" : "top-1.5 right-2 h-7",
+        )}
+      >
         <Tooltip>
           <TooltipTrigger>
             <Button
@@ -487,6 +496,7 @@ export default function App() {
         {/* 窗口最上面一条看不见的拖动区：拖动窗口、双击缩放（标签、按钮盖在它上面照常能点） */}
         <div aria-hidden="true" className="absolute inset-x-0 top-0 z-20 h-3" onMouseDown={handleTitleBarMouseDown} />
         <FloatingCorners />
+        <BoardPicker />
         {/* 不在缩放层里，竖栏自己按 --pg-ui-scale 缩放 */}
         <ActivityRail isClassroomMode={isClassroomMode} />
 

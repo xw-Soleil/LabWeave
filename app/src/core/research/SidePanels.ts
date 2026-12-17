@@ -56,18 +56,27 @@ function initialStates(): SidePanelStates {
 
 const sidePanelStatesAtom = atom<SidePanelStates | null>(null);
 export const focusModeAtom = atom(false);
-const compactLeftAtom = atom(false);
+const compactPanelsAtom = atom(false);
+const preferredSideAtom = atom<FixedSideEdge>("right");
 
 // 专注、窗口变窄只临时收起面板，不改用户固定的宽度和开关。
 const visibleStatesAtom = atom((get): SidePanelStates => {
   const states = get(sidePanelStatesAtom) ?? initialStates();
   const hidden = { pinned: false, peek: false };
   if (get(focusModeAtom)) return { left: hidden, right: hidden };
-  return get(compactLeftAtom) ? { ...states, left: { ...states.left, pinned: false } } : states;
+  if (!get(compactPanelsAtom) || !isSidePanelShown(states.left) || !isSidePanelShown(states.right)) return states;
+  // 窄窗口只显示最近点开的那一侧。临时预览结束时再露出原来的面板。
+  // 被临时让位的侧栏可能本来就固定了。预览时点击它仍应固定在前面。
+  const peek = { pinned: false, peek: true };
+  if (states.left.peek) return { left: peek, right: hidden };
+  if (states.right.peek) return { left: hidden, right: peek };
+  return get(preferredSideAtom) === "left"
+    ? { left: states.left, right: hidden }
+    : { left: hidden, right: states.right };
 });
 
-export function setCompactLeft(compact: boolean) {
-  store.set(compactLeftAtom, compact);
+export function setCompactPanels(compact: boolean) {
+  store.set(compactPanelsAtom, compact);
 }
 
 export function toggleFocusMode() {
@@ -99,8 +108,15 @@ export function isSidePanelShown(state: SidePanelState) {
 
 export function setSidePanelPinned(edge: FixedSideEdge, pinned: boolean) {
   cancelTimers(edge);
-  if (pinned) store.set(focusModeAtom, false);
-  if (edge === "left" && pinned) setCompactLeft(false);
+  if (pinned) {
+    store.set(focusModeAtom, false);
+    store.set(preferredSideAtom, edge);
+    if (store.get(compactPanelsAtom)) {
+      const other = edge === "left" ? "right" : "left";
+      cancelTimers(other);
+      update(other, { peek: false });
+    }
+  }
   update(edge, { pinned, peek: false });
   if (typeof localStorage !== "undefined") localStorage.setItem(PINNED_STORAGE_KEY[edge], String(pinned));
 }
@@ -146,9 +162,13 @@ let autoPinSuppressed = 0;
 
 function revealOnActivate() {
   const next = activeSideTab();
-  const edge = autoPinSuppressed > 0 ? null : edgeToRevealOnActivate(lastActiveSideTabId, next, getSidePanelStates());
+  const previous = lastActiveSideTabId;
   lastActiveSideTabId = next?.tabId;
-  if (edge) setSidePanelPinned(edge, true);
+  if (autoPinSuppressed || !next || next.tabId === previous) return;
+  const states = getSidePanelStates();
+  if (edgeToRevealOnActivate(previous, next, states)) setSidePanelPinned(next.edge, true);
+  // 首次打开另一侧的标签时，布局要到下一帧才知道两侧放不下。
+  else if (!states[next.edge].peek) store.set(preferredSideAtom, next.edge);
 }
 
 /** 启动时恢复面板：按上次固定没固定显示，打开面板时不自动固定 */
@@ -281,14 +301,16 @@ export function occludedInsets(
 }
 
 function visiblePanels(): { edge: FixedSideEdge; rect: DOMRect }[] {
-  return Array.from(document.querySelectorAll<HTMLElement>("[data-pg-side-panel][data-pg-side-shown='true']")).flatMap(
-    (element) => {
-      const edge = element.dataset.pgSidePanel;
-      return edge === "left" || edge === "right"
-        ? [{ edge: edge as FixedSideEdge, rect: element.getBoundingClientRect() }]
-        : [];
-    },
-  );
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      "[data-pg-side-panel][data-pg-side-shown='true'], [data-pg-rail='floating']",
+    ),
+  ).flatMap((element) => {
+    const edge = element.dataset.pgRail ? "left" : element.dataset.pgSidePanel;
+    return edge === "left" || edge === "right"
+      ? [{ edge: edge as FixedSideEdge, rect: element.getBoundingClientRect() }]
+      : [];
+  });
 }
 
 /** 启动后由 App 调用：开始跟踪焦点和鼠标，并把镜头避让接到 Camera 上。返回取消函数 */

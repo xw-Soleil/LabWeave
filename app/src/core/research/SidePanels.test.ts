@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { activeTabAtom, store, tabGroupRootAtom } from "@/state";
+import type { Tab } from "../Tab";
+import { createTabGroup, FIXED_SIDE_GROUP_IDS } from "../TabGroup";
 import { subWindowOpenModesSchema } from "../subWindowOpenModes";
 
 // 真的 @/state 会顺带加载 Tauri 接口；这里只测纯函数，给一个空的 store
@@ -10,13 +13,16 @@ vi.mock("@/state", async () => {
 });
 
 import {
+  SIDE_PEEK_DELAY,
   decidePanelToggle,
+  enterSidePeekTrigger,
   focusModeAtom,
   edgeToRevealOnActivate,
   getSidePanelStates,
   isPeekHeld,
   occludedInsets,
-  setCompactLeft,
+  registerSidePanels,
+  setCompactPanels,
   setSidePanelPinned,
   toggleFocusMode,
   type SidePanelStates,
@@ -33,6 +39,8 @@ describe("temporary sidebar layout", () => {
   });
 
   afterEach(() => {
+    setCompactPanels(false);
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -53,8 +61,7 @@ describe("temporary sidebar layout", () => {
     expect(getSidePanelStates().right.pinned).toBe(false);
   });
 
-  it("keeps focus mode distinct from a workspace with both panels already closed", async () => {
-    const { store } = await import("@/state");
+  it("keeps focus mode distinct from a workspace with both panels already closed", () => {
     setSidePanelPinned("left", false);
     setSidePanelPinned("right", false);
     toggleFocusMode();
@@ -67,14 +74,61 @@ describe("temporary sidebar layout", () => {
 
   it("restores the workspace after widening unless it was explicitly closed", () => {
     setSidePanelPinned("left", true);
-    setCompactLeft(true);
+    setSidePanelPinned("right", true);
+    setCompactPanels(true);
     expect(getSidePanelStates().left.pinned).toBe(false);
-    setCompactLeft(false);
+    setCompactPanels(false);
     expect(getSidePanelStates().left.pinned).toBe(true);
-    setCompactLeft(true);
+    setCompactPanels(true);
     setSidePanelPinned("left", false);
-    setCompactLeft(false);
+    setCompactPanels(false);
     expect(getSidePanelStates().left.pinned).toBe(false);
+  });
+
+  it("switches between files and chat in a narrow window without losing the other panel", () => {
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", true);
+    setCompactPanels(true);
+    expect(getSidePanelStates()).toMatchObject({ left: { pinned: false }, right: { pinned: true } });
+    setSidePanelPinned("left", true);
+    expect(getSidePanelStates()).toMatchObject({ left: { pinned: true }, right: { pinned: false } });
+    toggleFocusMode();
+    toggleFocusMode();
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    setSidePanelPinned("left", false);
+    expect(getSidePanelStates().right.pinned).toBe(true);
+  });
+
+  it("keeps a newly opened files tab visible when adding it makes the layout compact", () => {
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", true);
+    const unregister = registerSidePanels();
+    try {
+      const files = { id: crypto.randomUUID(), layout: "docked" } as Tab;
+      store.set(tabGroupRootAtom, createTabGroup([files.id], FIXED_SIDE_GROUP_IDS.left));
+      store.set(activeTabAtom, files);
+      setCompactPanels(true);
+      expect(getSidePanelStates().left.pinned).toBe(true);
+      expect(getSidePanelStates().right.pinned).toBe(false);
+    } finally {
+      unregister();
+      store.set(activeTabAtom, undefined);
+      store.set(tabGroupRootAtom, null);
+    }
+  });
+
+  it("pins a preview of the temporarily hidden side when the user clicks its button", () => {
+    vi.useFakeTimers();
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", true);
+    setCompactPanels(true);
+    enterSidePeekTrigger("left");
+    vi.advanceTimersByTime(SIDE_PEEK_DELAY);
+    expect(getSidePanelStates().left).toEqual({ pinned: false, peek: true });
+    setSidePanelPinned("left", true);
+    expect(getSidePanelStates().left).toEqual({ pinned: true, peek: false });
+    setCompactPanels(false);
+    expect(getSidePanelStates().right.pinned).toBe(true);
   });
 
   it("exits focus mode when the user explicitly reopens a panel", () => {

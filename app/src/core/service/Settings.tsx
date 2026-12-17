@@ -665,7 +665,6 @@ export const settingsSchema = z.object({
           files: z.boolean().default(true),
           ai: z.boolean().default(false),
           tasks: z.boolean().default(false),
-          boards: z.boolean().optional(),
         })
         .default({ files: true, ai: false, tasks: false }),
     })

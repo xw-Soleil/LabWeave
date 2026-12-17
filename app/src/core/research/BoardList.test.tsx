@@ -2,50 +2,54 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BoardList } from "./BoardList";
-import { panelChromeContext } from "./SidePanels";
+import { activeResourceTabAtom, store, tabsAtom } from "@/state";
+import { BoardPicker, boardPickerOpenAtom, toggleBoardPicker } from "./BoardList";
+import { emitResearchEvent, onResearchEvent } from "./ResearchShell";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   open: vi.fn(async () => {}),
-  emit: vi.fn(),
-  pin: vi.fn(),
 }));
 vi.mock("@/state", async () => {
-  const { atom } = await import("jotai");
+  const { atom, getDefaultStore } = await import("jotai");
   const { Project } = await import("@/core/Project");
   const board = Object.assign(Object.create(Project.prototype), {
     uri: { scheme: "file", fsPath: "/Research/ai4pde.prg" },
   });
-  return { activeResourceTabAtom: atom(board), tabsAtom: atom([board]) };
+  return { store: getDefaultStore(), activeResourceTabAtom: atom(board), tabsAtom: atom([board]) };
 });
 vi.mock("@/core/Project", () => ({ Project: class Project {} }));
 vi.mock("@/core/service/Settings", () => ({ Settings: { use: () => ["/Research"] } }));
-vi.mock("@/core/TabWorkspace", () => ({ TabWorkspace: {} }));
 vi.mock("./ResearchSession", async () => ({
   researchFilesVersionAtom: (await import("jotai")).atom(0),
   listResearchWorkspaces: mocks.list,
   openResearchWorkspace: mocks.open,
 }));
-vi.mock("./ResearchShell", () => ({ emitResearchEvent: mocks.emit }));
 vi.mock("./ResearchWorkspace", () => ({ projectPathKey: (path: string) => path }));
-vi.mock("./SidePanels", async () => ({
-  panelChromeContext: (await import("react")).createContext(null),
-  setSidePanelPinned: mocks.pin,
-}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 let host: HTMLDivElement;
 let root: Root;
+const menu = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.clearAllMocks();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  act(() => root.render(<BoardPicker />));
 });
 afterEach(() => {
   act(() => root.unmount());
+  if (store.get(boardPickerOpenAtom)) toggleBoardPicker();
   host.remove();
   vi.unstubAllGlobals();
 });
@@ -59,46 +63,84 @@ async function renderList(paths: string[]) {
       open: true,
     })),
   );
-  await act(async () =>
-    root.render(
-      <panelChromeContext.Provider value="left">
-        <BoardList />
-      </panelChromeContext.Provider>,
-    ),
-  );
+  await act(async () => emitResearchEvent("focusWorkspace"));
 }
 
 describe("board list", () => {
   it("shows each board name once, marks the current board and disambiguates nested boards by folder", async () => {
     await renderList(["ai4pde.prg", "notes/ai4pde.prg"]);
-    expect(host.querySelector('[aria-current="page"]')?.textContent).toBe("ai4pde");
-    expect(host.textContent).not.toContain(".prg");
-    expect(host.querySelector("input")).toBeNull();
+    expect(menu().querySelector('[aria-current="page"]')?.textContent).toBe("ai4pde");
+    expect(menu().textContent).not.toContain(".prg");
+    expect(menu().querySelector("input")).toBeNull();
     expect(mocks.open).not.toHaveBeenCalled();
-    const other = host.querySelector<HTMLButtonElement>('button[title="/Research/notes/ai4pde.prg"]')!;
+    const other = menu().querySelector<HTMLButtonElement>('button[title="/Research/notes/ai4pde.prg"]')!;
     expect(other.textContent).toContain("notes");
     await act(async () => other.click());
     expect(mocks.open).toHaveBeenCalledWith("/Research/notes/ai4pde.prg");
+    expect(menu()).toBeNull();
   });
 
-  it("keeps creation, folder selection and collapse available even in an empty project", async () => {
-    await renderList([]);
-    expect(host.textContent).toContain("workspace.empty");
-    for (const label of ["workspace.new", "workspace.changeFolder", "shell.closeSidePanel"]) {
-      host.querySelector<HTMLButtonElement>('button[aria-label^="' + label + '"]')!.click();
+  it("shares one picker across the shortcut and buttons without changing the current document or tabs", async () => {
+    const previous = store.get(activeResourceTabAtom);
+    const documentTab = { title: "paper.pdf" } as typeof previous;
+    const tabs = store.get(tabsAtom);
+    store.set(activeResourceTabAtom, documentTab);
+    const button = document.createElement("button");
+    button.dataset.pgBoardTrigger = "rail";
+    host.append(button);
+    try {
+      expect(mocks.list).not.toHaveBeenCalled();
+      await renderList(["ai4pde.prg"]);
+      expect(store.get(boardPickerOpenAtom)).toBe(true);
+      expect(menu().querySelector('[aria-current="page"]')).toBeNull();
+      await act(async () => toggleBoardPicker(button));
+      expect(menu()).toBeNull();
+      await act(async () => toggleBoardPicker(button));
+      expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+      await act(async () => {
+        menu().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      });
+      expect(document.activeElement).toBe(button);
+      expect(store.get(boardPickerOpenAtom)).toBe(false);
+      expect(store.get(tabsAtom)).toBe(tabs);
+      expect(store.get(activeResourceTabAtom)).toBe(documentTab);
+      expect(mocks.open).not.toHaveBeenCalled();
+    } finally {
+      store.set(activeResourceTabAtom, previous);
     }
-    expect(mocks.emit.mock.calls).toEqual([["newWorkspace"], ["chooseFolder"]]);
-    expect(mocks.pin).toHaveBeenCalledWith("left", false);
+  });
+
+  it("dismisses before creating a board or switching folders, even in an empty project", async () => {
+    await renderList([]);
+    expect(menu().textContent).toContain("workspace.empty");
+    for (const [label, action] of [
+      ["workspace.new", "newWorkspace"],
+      ["workspace.changeFolder", "chooseFolder"],
+    ] as const) {
+      if (!menu()) await renderList([]);
+      const called = vi.fn(() => store.get(boardPickerOpenAtom));
+      const stop = onResearchEvent(action, called);
+      const button = Array.from(menu().querySelectorAll("button")).find((item) => item.textContent === label)!;
+      await act(async () => button.click());
+      stop();
+      expect(called).toHaveReturnedWith(false);
+      expect(menu()).toBeNull();
+    }
   });
 
   it("finds boards by parent folder in a long list", async () => {
     await renderList(["notes/draft.prg", ...Array.from({ length: 8 }, (_, index) => index + ".prg")]);
-    const input = host.querySelector("input")!;
+    const input = menu().querySelector("input")!;
+    expect(document.activeElement).toBe(input);
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "NOTES");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(host.querySelectorAll('button[title$=".prg"]')).toHaveLength(1);
-    expect(host.textContent).toContain("draft");
+    expect(menu().querySelectorAll('button[title$=".prg"]')).toHaveLength(1);
+    expect(menu().textContent).toContain("draft");
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(mocks.open).toHaveBeenCalledWith("/Research/notes/draft.prg");
   });
 });

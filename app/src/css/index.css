@@ -19,6 +19,26 @@
 
 @custom-variant page (&.active);
 
+@layer components {
+  .pg-board-bar,
+  .pg-board-panel {
+    background: var(--background);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--foreground) 7%, transparent),
+      0 1px 3px rgb(18 24 35 / 4%),
+      0 4px 12px rgb(18 24 35 / 3%);
+    border-radius: 12px;
+  }
+
+  .pg-board-panel {
+    border-radius: 14px;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--foreground) 7%, transparent),
+      0 2px 4px rgb(18 24 35 / 4%),
+      0 8px 26px rgb(18 24 35 / 5%);
+  }
+}
+
 @keyframes pg-theme-ripple {
   from {
     opacity: 1;

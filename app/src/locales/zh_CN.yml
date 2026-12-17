@@ -3285,6 +3285,8 @@ research:
     unsaved: 未保存
     stashed: 已暂存
     noVisibleNodes: 视野里没有节点
+    select: 选择
+    pan: 拖动画布
     zoomOut: 缩小
     zoomIn: 放大
     zoomReset: 缩放到 100%
@@ -3335,7 +3337,7 @@ research:
         title: 在 Finder 中显示
       researchFocusWorkspace:
         title: 白板
-        description: 展开或收起左侧的白板列表
+        description: 打开或收起白板切换菜单
       researchToggleAIChat:
         title: 聊天
         description: 打开或收起右侧的聊天面板
@@ -3903,6 +3905,7 @@ research:
     done: "已导出 {{name}}"
   workspace:
     title: 白板
+    switchBoard: 切换白板
     search: 搜索白板
     noMatch: 没有匹配的白板
     noFolder: 还没有选择研究文件夹

@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Project } from "@/core/Project";
+import { boardPickerOpenAtom, toggleBoardPicker } from "@/core/research/BoardList";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
 import { findResearchPanelTab, peekFilesPanel } from "@/core/research/ResearchSession";
 import { emitResearchEvent } from "@/core/research/ResearchShell";
@@ -14,7 +15,7 @@ import {
 import { enterStageReview, leaveStageReview, stageReviewAtom } from "@/core/research/StageReview";
 import { stageReviewFailed } from "@/core/research/StageReviewTray";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
-import { findTabGroupByTabId, type FixedSideEdge } from "@/core/TabGroup";
+import { findTabGroupByTabId, separateFixedSideGroups, type FixedSideEdge } from "@/core/TabGroup";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { InspirationTab, openInspirationTab } from "@/core/research/InspirationTab";
 import { LibraryTab, openLibraryTab, warmLibrary } from "@/core/research/LibraryTab";
@@ -23,10 +24,10 @@ import SettingsWindow from "@/sub/SettingsWindow";
 import { cn } from "@/utils/cn";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
 import { isMac } from "@/utils/platform";
-import { useAtomValue } from "jotai";
+import { atom, useAtomValue } from "jotai";
 import {
   ClipboardList,
-  FolderOpen,
+  Folder,
   LayoutDashboard,
   Library,
   Lightbulb,
@@ -36,19 +37,21 @@ import {
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-/*
- * 演示模式下画布铺满窗口，工具栏在悬停时浮出。这些都不在缩放层里，所以手动乘 UI 缩放。
- * 最上面一行（约 36px）留给红绿灯、标签和右上角的按钮；竖栏和侧栏从它下面开始。
- */
-export const RESEARCH_FLOAT_TOP = "calc(2.75rem * var(--pg-ui-scale, 1))";
-/** 竖栏离窗口左边 8px、宽 2.25rem；左侧栏紧挨在它右边，再空 8px */
-export const RESEARCH_SIDE_PANEL_LEFT = "calc(1rem + 2.25rem * var(--pg-ui-scale, 1))";
-
-/*
- * 白板和文档共用同一条标题栏，切换时不用挪动标签和两个侧栏。
- */
+// 标题栏不跟随工具缩放，竖栏缩小时也要留足顶部空间。
+export const RESEARCH_FLOAT_TOP = "3.25rem";
+const FLOAT_RAIL_WIDTH = "calc(2.375rem * var(--pg-ui-scale, 1))";
+export const RESEARCH_SIDE_PANEL_LEFT = `calc(1.375rem + ${FLOAT_RAIL_WIDTH})`;
 export const DOCKED_TOP = "2.5rem";
 export const RIBBON_WIDTH = "calc(2.5rem * var(--pg-ui-scale, 1))";
+
+// 点击侧栏时 activeTab 指向工具，判断画布应该看主分组正在显示的页面。
+export const floatingBoardAtom = atom((get) => {
+  const { main } = separateFixedSideGroups(get(tabGroupRootAtom));
+  if (main?.type !== "group") return false;
+  const tabs = get(tabsAtom);
+  const current = tabs.find((tab) => tab.id === main.activeTabId && tab.layout === "docked");
+  return current instanceof Project;
+});
 
 /** 快捷键的显示文本（macOS 上写成「⌘2」）；没绑或停用时为空。改键后自动更新 */
 export function useShortcutText(keyBindId: string): string {
@@ -77,11 +80,13 @@ function RailButton({
   peekEdge,
   onPeek,
   hideTooltip,
+  boardPickerOpen,
 }: {
   label: string;
   keyBindId?: string;
   active: boolean;
   onClick: () => void;
+  boardPickerOpen?: boolean;
   children: React.ReactNode;
   /** 有值时按钮变灰、点了没反应，提示框改显示这句说明；不用 disabled，否则悬停时不出提示框 */
   unavailableHint?: string;
@@ -101,13 +106,16 @@ function RailButton({
           variant="ghost"
           aria-label={label}
           aria-pressed={unavailable ? undefined : active}
+          data-pg-board-trigger={boardPickerOpen !== undefined ? "rail" : undefined}
+          aria-haspopup={boardPickerOpen !== undefined ? "dialog" : undefined}
+          aria-expanded={boardPickerOpen}
           aria-disabled={unavailable || undefined}
           data-pg-side-trigger={peekEdge}
           // 拖着卡片经过时不弹出
           onPointerEnter={onPeek ? (event) => event.buttons === 0 && onPeek() : undefined}
           onPointerLeave={peekEdge ? () => leaveSidePeekArea(peekEdge) : undefined}
           className={cn(
-            "size-[calc(1.75rem*var(--pg-ui-scale,1))] rounded-[6px] p-0 [&_svg:not([class*='size-'])]:size-[calc(1rem*var(--pg-ui-scale,1))]",
+            "size-[calc(1.875rem*var(--pg-ui-scale,1))] rounded-[7px] p-0 [&_svg]:stroke-[1.75] [&_svg:not([class*='size-'])]:size-[calc(1.0625rem*var(--pg-ui-scale,1))]",
             unavailable
               ? "text-muted-foreground hover:text-muted-foreground cursor-default opacity-40 hover:bg-transparent dark:hover:bg-transparent"
               : active
@@ -124,10 +132,7 @@ function RailButton({
   );
 }
 
-/**
- * 左侧切换工作区和各类资料，聊天由右上角的按钮控制。
- * 按钮只发 research 事件，真正干活的模块各自监听。
- */
+/** 左侧切换工作区和各类资料，聊天由右上角的按钮控制。 */
 export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boolean }) {
   const { t } = useTranslation("research");
   const tabs = useAtomValue(tabsAtom);
@@ -142,7 +147,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   }, []);
 
   // 面板在侧栏里时，按钮亮着表示「侧栏显示着，最前面就是它」；不在侧栏里（定制成了浮动等）时，打开着就算
-  const panelShown = (panel: "boards" | "files" | "tasks") => {
+  const panelShown = (panel: "files" | "tasks") => {
     const tab = findResearchPanelTab(panel, tabs);
     if (!tab) return false;
     const group = findTabGroupByTabId(root, tab.id);
@@ -152,8 +157,12 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   // 没打开工作区时阶段小结的按钮变灰；AI 对话照样能开
   const hasWorkspace = tabs.some((tab) => tab instanceof Project && !tab.closing);
   const activeTab = useAtomValue(activeTabAtom);
-  const docked = !isClassroomMode;
+  const board = useAtomValue(floatingBoardAtom);
+  const pickerOpen = useAtomValue(boardPickerOpenAtom);
+  const docked = !board && !isClassroomMode;
   if (focused) return null;
+  const filesShown = panelShown("files");
+  const tasksShown = panelShown("tasks");
 
   const toggleReview = () => {
     if (review) {
@@ -185,31 +194,37 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         // 贴边时和 Obsidian 的竖栏一样：一整条贴着左边，设置沉到最下面
         docked
           ? "bg-background border-border/70 bottom-0 left-0 border-r py-[calc(0.375rem*var(--pg-ui-scale,1))]"
-          : "bg-background/95 border-border/60 left-2 rounded-[10px] border p-[calc(0.1875rem*var(--pg-ui-scale,1))] shadow-xs",
+          : "pg-board-panel scrollbar-hide left-3 max-h-[calc(100%-4rem)] gap-[calc(0.1875rem*var(--pg-ui-scale,1))] overflow-y-auto py-[calc(0.3125rem*var(--pg-ui-scale,1))] [&>*]:shrink-0",
         isClassroomMode && "opacity-0",
       )}
-      style={docked ? { top: `calc(${DOCKED_TOP} - 1px)`, width: RIBBON_WIDTH } : { top: RESEARCH_FLOAT_TOP }}
+      style={
+        docked
+          ? { top: `calc(${DOCKED_TOP} - 1px)`, width: RIBBON_WIDTH }
+          : { top: RESEARCH_FLOAT_TOP, width: FLOAT_RAIL_WIDTH }
+      }
     >
       {/* 共用一个 Provider：在相邻按钮之间移动时提示框立刻切换，不用每个都再等一次 */}
       <TooltipProvider>
         <RailButton
-          label={t("shell.rail.workspace")}
+          label={t("workspace.switchBoard")}
           keyBindId="researchFocusWorkspace"
-          active={panelShown("boards")}
-          onClick={() => emitResearchEvent("focusWorkspace")}
+          active={pickerOpen || (board && !review && !filesShown && !tasksShown)}
+          boardPickerOpen={pickerOpen}
+          hideTooltip={pickerOpen}
+          onClick={() => toggleBoardPicker()}
         >
           <LayoutDashboard />
         </RailButton>
         <RailButton
           label={t("shell.rail.files")}
           keyBindId="researchToggleFileManager"
-          active={panelShown("files")}
+          active={filesShown}
           onClick={() => emitResearchEvent("toggleFiles")}
           peekEdge="left"
-          onPeek={peekFilesPanel}
-          hideTooltip={isSidePanelShown(sideStates.left)}
+          onPeek={pickerOpen ? undefined : peekFilesPanel}
+          hideTooltip={pickerOpen || filesShown}
         >
-          <FolderOpen />
+          <Folder />
         </RailButton>
         <RailButton
           label={t("shell.rail.library")}
@@ -238,11 +253,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
           <ClipboardList />
         </RailButton>
         {/* 任务和备注共用一份记录。 */}
-        <RailButton
-          label={t("shell.rail.tasks")}
-          active={panelShown("tasks")}
-          onClick={() => emitResearchEvent("toggleTasks")}
-        >
+        <RailButton label={t("shell.rail.tasks")} active={tasksShown} onClick={() => emitResearchEvent("toggleTasks")}>
           <ListTodo />
         </RailButton>
         {!docked && (

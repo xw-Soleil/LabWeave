@@ -1,13 +1,14 @@
 import { Vector } from "@graphif/data-structures";
 import { cn } from "@udecode/cn";
 import { useAtomValue } from "jotai";
-import { FolderOutput, Waypoints, X } from "lucide-react";
+import { ChevronDown, FolderOutput, Waypoints, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import TabContextMenu from "./components/tab-context-menu";
 import { displayWorkspaceName, FileName } from "./components/ui/file-name";
 import { Project, ProjectState } from "./core/Project";
+import { boardPickerOpenAtom, toggleBoardPicker } from "./core/research/BoardList";
 import { findResearchPanelTab } from "./core/research/ResearchSession";
 import { finishSideDrop, previewSideDrop, sideDropPreviewAtom } from "./core/research/SidePanelDrag";
 import { isTemporaryWorkspace } from "./core/research/TemporaryWorkspace";
@@ -59,7 +60,7 @@ export const ProjectTabs = memo(function ProjectTabs({
   onTabClick: (tab: Tab) => void;
   onTabClose: (tab: Tab) => void;
   isClassroomMode: boolean;
-  /** floating：浮在白板上的一串圆角小药丸；strip：照 Obsidian 排在顶上那一条里，当前标签和下面的正文连成一片 */
+  /** floating 用于白板，strip 用于文档和分屏，side 用于侧栏。 */
   variant?: "floating" | "strip" | "side";
 }) {
   const strip = variant === "strip";
@@ -70,6 +71,7 @@ export const ProjectTabs = memo(function ProjectTabs({
   // 换了研究文件夹，哪些白板算「文件夹外」也跟着变
   const [, setResearchRoot] = useState(Settings.researchFolderPath);
   const activeResourceTab = useAtomValue(activeResourceTabAtom);
+  const pickerOpen = useAtomValue(boardPickerOpenAtom);
   const { t } = useTranslation("research");
   const overflow = useOverflowEdges(tabsContainerRef, tabs.map((tab) => tab.id).join("\n"));
 
@@ -179,13 +181,12 @@ export const ProjectTabs = memo(function ProjectTabs({
   };
 
   return (
-    // 标签浮在白板上：一组圆角小药丸，宽度按内容，不再横贯整行
     <div
       data-pg-tab-bar
       data-pg-tab-group-bar-id={groupId}
       className={cn(
         "pointer-events-auto z-10 flex max-w-full min-w-0 transition-opacity hover:opacity-100",
-        side || strip ? "h-full" : "bg-background/95 border-border/60 h-7 rounded-full border p-0.5 shadow-xs",
+        side || strip ? "h-full" : "pg-board-bar h-[34px] p-[3px] [&_svg]:stroke-[1.75]",
         isClassroomMode && "opacity-0",
       )}
     >
@@ -195,7 +196,7 @@ export const ProjectTabs = memo(function ProjectTabs({
         role="tablist"
         className={cn(
           "scrollbar-hide relative flex min-w-0 flex-1 gap-0.5 overflow-x-auto overflow-y-hidden",
-          !strip && !side && "rounded-full",
+          !strip && !side && "rounded-[8px]",
         )}
         style={edgeFadeMask(overflow)}
         onScroll={handleScroll}
@@ -236,10 +237,10 @@ export const ProjectTabs = memo(function ProjectTabs({
                             : "text-muted-foreground hover:text-foreground",
                         )
                       : cn(
-                          "rounded-full px-2.5",
+                          "min-w-24 gap-1.5 rounded-[8px] px-2",
                           active
-                            ? "bg-primary/10 text-primary"
-                            : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                            ? "bg-foreground/[0.06] text-foreground text-[13px] font-semibold"
+                            : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground font-normal",
                         ),
                 )}
                 onMouseDown={(e) => handleTabMouseDown(tab, e)}
@@ -253,7 +254,7 @@ export const ProjectTabs = memo(function ProjectTabs({
                     className={cn("size-1.5 shrink-0 rounded-full bg-current", project?.isSaving && "animate-pulse")}
                   />
                 )}
-                {strip && project && <Waypoints aria-hidden="true" className="size-3.5 shrink-0" />}
+                {!side && project && <Waypoints aria-hidden="true" className="size-3.5 shrink-0" />}
                 {!project && tab.icon && <tab.icon className="size-3.5 shrink-0" />}
                 {temporary && <FolderOutput aria-hidden="true" className="size-3.5 shrink-0 opacity-70" />}
                 <FileName name={shown(label.name)} title={shown(label.title)} className={cn(temporary && "italic")} />
@@ -262,6 +263,23 @@ export const ProjectTabs = memo(function ProjectTabs({
                     <span className="shrink-0">·</span>
                     <FileName name={shown(label.context)} title={shown(label.title)} />
                   </span>
+                )}
+                {project && active && !side && !strip && (
+                  <button
+                    type="button"
+                    data-pg-board-trigger="tab"
+                    aria-label={t("workspace.switchBoard")}
+                    aria-haspopup="dialog"
+                    aria-expanded={pickerOpen}
+                    title={t("workspace.switchBoard")}
+                    className="text-muted-foreground hover:bg-foreground/10 -mx-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px]"
+                    onMouseDown={(event) => {
+                      if (event.button === 0) event.stopPropagation();
+                    }}
+                    onClick={(event) => toggleBoardPicker(event.currentTarget)}
+                  >
+                    <ChevronDown className="size-3.5" />
+                  </button>
                 )}
                 {tab.closable && (
                   <button

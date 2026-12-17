@@ -8,6 +8,7 @@ import { NodeStrip } from "@/core/research/NodeStrip";
 import { StageReviewTray } from "@/core/research/StageReviewTray";
 import { sideDropPreviewAtom } from "@/core/research/SidePanelDrag";
 import { isTemporaryWorkspace } from "@/core/research/TemporaryWorkspace";
+import { Settings } from "@/core/service/Settings";
 import {
   enterSidePanel,
   enterSidePeekTrigger,
@@ -15,9 +16,8 @@ import {
   isSidePanelShown,
   leaveSidePeekArea,
   panelChromeContext,
-  setCompactLeft,
+  setCompactPanels,
   setSidePanelPinned,
-  SIDE_PANEL_GAP,
   taskKindAtom,
   useSidePanelStates,
   type SidePanelState,
@@ -38,21 +38,12 @@ import { activeTabAtom, store, tabDropTargetAtom, tabGroupRootAtom, tabsAtom } f
 import { cn } from "@/utils/cn";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useAtom, useAtomValue } from "jotai";
-import {
-  FolderOutput,
-  MessageSquareText,
-  Minus,
-  PanelLeftClose,
-  PanelRight,
-  PanelRightClose,
-  Pin,
-  Plus,
-  X,
-} from "lucide-react";
+import { Brush, Check, FolderOutput, Hand, Link, Maximize, Minus, MousePointer2, Pin, Plus, X } from "lucide-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DOCKED_TOP,
+  floatingBoardAtom,
   RESEARCH_FLOAT_TOP,
   RESEARCH_SIDE_PANEL_LEFT,
   RIBBON_WIDTH,
@@ -121,13 +112,15 @@ function useProjectStatus(project: Project) {
 
 function StatusBarButton({
   label,
-  keyBindId,
+  keyBindId = "",
+  pressed,
   className,
   onClick,
   children,
 }: {
   label: string;
-  keyBindId: string;
+  keyBindId?: string;
+  pressed?: boolean;
   className?: string;
   onClick: () => void;
   children: React.ReactNode;
@@ -139,8 +132,10 @@ function StatusBarButton({
         <Button
           variant="ghost"
           aria-label={label}
+          aria-pressed={pressed}
           className={cn(
-            "text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent h-6 min-w-6 rounded-[5px] px-1 text-xs font-medium [&_svg:not([class*='size-'])]:size-3.5",
+            "text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent h-7 min-w-7 rounded-[7px] p-0 text-xs font-medium has-[>svg]:px-0 [&_svg]:stroke-[1.75] [&_svg:not([class*='size-'])]:size-[15px]",
+            pressed && "bg-foreground/[0.075] text-foreground",
             className,
           )}
           onClick={onClick}
@@ -167,8 +162,6 @@ function keepUnscrolled(event: React.UIEvent<HTMLElement>) {
   if (element.scrollLeft !== 0 || element.scrollTop !== 0) element.scrollTo(0, 0);
 }
 
-const STATUS_HEIGHT = "2.125rem";
-
 function ResearchStatusBar({
   project,
   isClassroomMode,
@@ -183,6 +176,13 @@ function ResearchStatusBar({
 }) {
   const { t } = useTranslation("research");
   const status = useProjectStatus(project);
+  const [hand, setHand] = useState(() => project.controller.camera.handTool);
+  const [mouseMode] = Settings.use("mouseLeftMode");
+  const Pointer = mouseMode === "draw" ? Brush : mouseMode === "connectAndCut" ? Link : MousePointer2;
+  const setTool = (pan: boolean) => {
+    project.controller.camera.setHandTool(pan);
+    setHand(pan);
+  };
   // 白板可能因为打开设置等原因暂停了渲染，按钮改了视野要让它马上重画
   const act = (action: () => void) => () => {
     action();
@@ -201,26 +201,59 @@ function ResearchStatusBar({
   return (
     <div
       className={cn(
-        "bg-background border-border/70 text-muted-foreground absolute bottom-0 z-10 flex items-center gap-2 overflow-x-auto border-t px-2 text-xs tabular-nums transition-opacity hover:opacity-100",
-        isClassroomMode && "opacity-0",
+        "text-muted-foreground pointer-events-none absolute bottom-3 z-10 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums",
+        isClassroomMode && "opacity-0 transition-opacity hover:opacity-100",
       )}
-      style={{ left, right, height: STATUS_HEIGHT, containerType: "inline-size" }}
+      style={{ left, right, containerType: "inline-size" }}
     >
-      {status?.temporary && (
-        <span
-          className="flex shrink-0 cursor-default items-center gap-1 font-medium text-amber-700 dark:text-amber-400"
-          title={t("statusBar.outsideFolderHint")}
-        >
-          <FolderOutput aria-hidden="true" className="size-3.5" />
-          {t("statusBar.outsideFolder")}
-        </span>
-      )}
-      <span className="min-w-0 flex-1 truncate" title={summary}>
-        {summary}
-      </span>
-      <SinceLastToggle project={project} />
+      <div className="pg-board-bar pointer-events-auto flex max-w-full min-w-0 items-center gap-1 px-1 py-1 @min-[330px]:max-w-[calc(100%-14rem)]">
+        <SinceLastToggle project={project} />
+        {status?.temporary && (
+          <span
+            className="flex shrink-0 cursor-default items-center gap-1 px-1 font-medium text-amber-700 dark:text-amber-400"
+            title={t("statusBar.outsideFolderHint")}
+          >
+            <FolderOutput aria-label={t("statusBar.outsideFolder")} className="size-3.5" />
+            <span className="@max-[550px]:hidden">{t("statusBar.outsideFolder")}</span>
+          </span>
+        )}
+        {status && (
+          <span
+            className="border-border/80 flex min-w-0 items-center gap-1.5 px-1.5 not-first:border-l not-first:pl-2"
+            title={summary}
+          >
+            {status.state === "saved" ? (
+              <Check className="size-3.5 shrink-0" />
+            ) : (
+              <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+            )}
+            <span className="truncate @max-[405px]:sr-only">{t(`statusBar.${status.state}`)}</span>
+            {status.selected > 0 && (
+              <span className="truncate @max-[625px]:hidden">
+                {t("statusBar.selected", { count: status.selected })}
+              </span>
+            )}
+            {status.noVisibleNodes && (
+              <span className="truncate @max-[625px]:hidden">{t("statusBar.noVisibleNodes")}</span>
+            )}
+          </span>
+        )}
+      </div>
       <TooltipProvider>
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="pg-board-bar scrollbar-hide pointer-events-auto ml-auto flex max-w-full items-center gap-0.5 overflow-x-auto p-1">
+          <StatusBarButton
+            label={
+              mouseMode === "selectAndMove" ? t("statusBar.select") : t(`settings:mouseLeftMode.options.${mouseMode}`)
+            }
+            pressed={!hand}
+            onClick={() => setTool(false)}
+          >
+            <Pointer />
+          </StatusBarButton>
+          <StatusBarButton label={t("statusBar.pan")} pressed={hand} onClick={() => setTool(true)}>
+            <Hand />
+          </StatusBarButton>
+          <span className="bg-border mx-1 h-3.5 w-px shrink-0" />
           <StatusBarButton
             label={t("statusBar.zoomOut")}
             keyBindId="CameraScaleZoomOut"
@@ -231,7 +264,7 @@ function ResearchStatusBar({
           <StatusBarButton
             label={t("statusBar.zoomReset")}
             keyBindId="resetCameraScale"
-            className="min-w-11"
+            className="min-w-10 px-1"
             onClick={act(() => project.camera.resetScale())}
           >
             {status ? `${status.scalePercent}%` : ""}
@@ -243,13 +276,13 @@ function ResearchStatusBar({
           >
             <Plus />
           </StatusBarButton>
+          <span className="bg-border mx-1 h-3.5 w-px shrink-0" />
           <StatusBarButton
             label={t("statusBar.fitTitle")}
             keyBindId="resetView"
-            className="px-2"
             onClick={act(() => project.camera.reset())}
           >
-            {t("statusBar.fit")}
+            <Maximize />
           </StatusBarButton>
         </div>
       </TooltipProvider>
@@ -437,9 +470,8 @@ function SidePanelOverlay({
   const ai = findResearchPanelTab("ai", tabs);
   const tasks = findResearchPanelTab("tasks", tabs);
   const files = findResearchPanelTab("files", tabs);
-  const boards = findResearchPanelTab("boards", tabs);
-  // 白板列表、文件和记录由竖栏切换，聊天自带标题栏。拖入其他面板时保留普通页签。
-  const workspaceTools = tabs.every((tab) => tab === boards || tab === files || tab === tasks || tab === ai);
+  // 文件和记录由竖栏切换，聊天自带标题栏。拖入其他面板时保留普通页签。
+  const workspaceTools = tabs.every((tab) => tab === files || tab === tasks || tab === ai);
   const records = workspaceTools && !!tasks && activeTab === tasks;
   const [kind, setKind] = useAtom(taskKindAtom, { store });
 
@@ -452,10 +484,10 @@ function SidePanelOverlay({
           aria-pressed={kind === key}
           data-pg-docked-tab-id={key === "task" ? tasks.id : undefined}
           className={cn(
-            "h-full shrink-0 cursor-pointer border-b-2 text-[13px] font-medium whitespace-nowrap",
+            "h-7 shrink-0 cursor-pointer rounded-[7px] px-2.5 text-[13px] font-medium whitespace-nowrap",
             kind === key
-              ? "text-foreground border-foreground"
-              : "text-muted-foreground hover:text-foreground border-transparent",
+              ? "text-foreground bg-foreground/[0.07]"
+              : "text-muted-foreground hover:text-foreground hover:bg-foreground/[0.04]",
           )}
           onMouseDown={(event) => {
             if (event.button === 0) startTabDrag(tasks, group.id, event);
@@ -499,7 +531,7 @@ function SidePanelOverlay({
     window.addEventListener("pointercancel", onUp);
   };
 
-  const pinLabel = state.pinned ? t("shell.unpinSidePanel") : t("shell.pinSidePanel");
+  const pinLabel = t("shell.pinSidePanel");
 
   return (
     <div
@@ -516,12 +548,10 @@ function SidePanelOverlay({
       )}
       style={{
         top: docked ? DOCKED_TOP : RESEARCH_FLOAT_TOP,
-        bottom: docked ? 0 : SIDE_PANEL_GAP,
+        bottom: docked ? 0 : 12,
         width,
         maxWidth: "calc(100% - 6rem)",
-        ...(edge === "left"
-          ? { left: docked ? RIBBON_WIDTH : RESEARCH_SIDE_PANEL_LEFT }
-          : { right: docked ? 0 : SIDE_PANEL_GAP }),
+        ...(edge === "left" ? { left: docked ? RIBBON_WIDTH : RESEARCH_SIDE_PANEL_LEFT } : { right: docked ? 0 : 12 }),
       }}
       onPointerEnter={() => enterSidePanel(edge)}
       onPointerLeave={() => leaveSidePeekArea(edge)}
@@ -540,7 +570,7 @@ function SidePanelOverlay({
                 // 临时弹出来盖在正文上时才要阴影
                 !state.pinned && "shadow-lg",
               )
-            : "bg-background border-border/70 rounded-[12px] border shadow-lg",
+            : "pg-board-panel",
         )}
         onScroll={keepUnscrolled}
       >
@@ -549,7 +579,7 @@ function SidePanelOverlay({
             {records ? (
               <nav
                 data-pg-tab-bar
-                className="scrollbar-hide flex h-full min-w-0 flex-1 items-center gap-4 overflow-x-auto"
+                className="scrollbar-hide flex h-full min-w-0 flex-1 items-center gap-1 overflow-x-auto"
               >
                 {recordTab("task")}
                 {recordTab("note")}
@@ -612,9 +642,8 @@ function SidePanelOverlay({
           )}
         />
       </div>
-      {/* 图钉在卡片外侧，不和面板自己的标题栏按钮挤在一起；临时弹出时一直显示，固定以后悬停才显示。
-          贴边排法里固定着的侧栏不放图钉（会压在正文标题栏上），点竖栏按钮收起 */}
-      {!(docked && state.pinned) && (
+      {/* 固定后使用面板标题里的关闭按钮，避免图钉悬在画布内容上。 */}
+      {state.peek && !state.pinned && (
         <button
           type="button"
           aria-label={pinLabel}
@@ -622,18 +651,10 @@ function SidePanelOverlay({
           className={cn(
             "bg-background border-border/70 text-muted-foreground hover:text-foreground absolute top-1.5 flex size-6 cursor-pointer items-center justify-center rounded-full border shadow-xs transition-opacity",
             edge === "left" ? "left-[calc(100%+0.375rem)]" : "right-[calc(100%+0.375rem)]",
-            state.pinned && "opacity-0 group-hover/side:opacity-100 focus-visible:opacity-100",
           )}
-          onClick={() => setSidePanelPinned(edge, !state.pinned)}
+          onClick={() => setSidePanelPinned(edge, true)}
         >
-          {/* 固定着时这个按钮是把面板收起来，画成「面板往边上收」，不用划掉的图钉（看着像出了错） */}
-          {!state.pinned ? (
-            <Pin className="size-3.5" />
-          ) : edge === "left" ? (
-            <PanelLeftClose className="size-3.5" />
-          ) : (
-            <PanelRightClose className="size-3.5" />
-          )}
+          <Pin className="size-3.5" />
         </button>
       )}
     </div>
@@ -673,23 +694,6 @@ function TabStrip() {
   );
 }
 
-/** 右侧栏收起后留在右下角的圆按钮，点一下展开并固定 */
-function SideBubble({ isAI }: { isAI: boolean }) {
-  const { t } = useTranslation("research");
-  const label = t("shell.showSidePanel");
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className="bg-background border-border/60 text-muted-foreground hover:text-foreground absolute right-3 bottom-3 z-30 flex size-10 cursor-pointer items-center justify-center rounded-full border shadow-md transition-colors"
-      onClick={() => setSidePanelPinned("right", true)}
-    >
-      {isAI ? <MessageSquareText className="size-4.5" /> : <PanelRight className="size-4.5" />}
-    </button>
-  );
-}
-
 export default function DockedArea({
   onTabClick,
   onTabClose,
@@ -701,7 +705,8 @@ export default function DockedArea({
 }) {
   const root = useAtomValue(tabGroupRootAtom);
   const tabs = useAtomValue(tabsAtom);
-  const docked = !isClassroomMode;
+  const floatingBoard = useAtomValue(floatingBoardAtom);
+  const docked = !floatingBoard && !isClassroomMode;
   const focused = useAtomValue(focusModeAtom);
   const sideDrop = useAtomValue(sideDropPreviewAtom);
   const sideStates = useSidePanelStates();
@@ -717,8 +722,6 @@ export default function DockedArea({
   const commitSideWidth = (edge: FixedSideEdge, width: number) =>
     localStorage.setItem(SIDE_PANEL_WIDTH_STORAGE_KEY[edge], String(width));
 
-  // 没开白板时 AI 对话照样显示，对话归研究文件夹（FolderChatProject）
-  const aiTab = findResearchPanelTab("ai", tabs);
   const { main, sides } = separateFixedSideGroups(root);
 
   const groupTabsOf = (group: TabGroup) =>
@@ -735,27 +738,18 @@ export default function DockedArea({
 
   const leftTabs = sides.left ? groupTabsOf(sides.left) : [];
   const rightTabs = sides.right ? groupTabsOf(sides.right) : [];
-  const reservedRight = rightTabs.length && sideStates.right.pinned ? preferredWidths.right : 0;
-  const compact = docked && viewport < preferredWidths.left + reservedRight + 380;
-  useLayoutEffect(() => {
-    if (!focused) setCompactLeft(compact);
-  }, [compact, focused]);
   const sideWidths = {
     left: clampSidePanelWidth(preferredWidths.left, viewport - 48),
     right: clampSidePanelWidth(preferredWidths.right, viewport - 48),
   };
-  // 左侧栏固定显示时，挨着左边的白板把状态条挪到它右边
-  const statusLeftBesidePanel =
-    leftTabs.length > 0 && sideStates.left.pinned
-      ? `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${sideWidths.left + SIDE_PANEL_GAP}px)`
-      : `${SIDE_PANEL_GAP}px`;
-
+  const compact = leftTabs.length > 0 && rightTabs.length > 0 && viewport < sideWidths.left + sideWidths.right + 400;
+  useLayoutEffect(() => setCompactPanels(compact), [compact]);
   const leftPinned = leftTabs.length > 0 && sideStates.left.pinned;
   const rightPinned = rightTabs.length > 0 && sideStates.right.pinned;
   // 贴边排法：正文让开竖栏和固定住的侧栏，中间没有空隙
   const dockedLeft = focused
     ? "0px"
-    : leftPinned && !compact
+    : leftPinned && viewport >= 530
       ? `calc(${RIBBON_WIDTH} + ${sideWidths.left}px)`
       : RIBBON_WIDTH;
   const dockedRight = rightPinned && viewport >= 530 ? `${sideWidths.right}px` : "0px";
@@ -766,37 +760,21 @@ export default function DockedArea({
     const groupTabs = groupTabsOf(group);
     const activeTab = shownTabOf(group, groupTabs);
     const project = activeTab instanceof Project ? activeTab : undefined;
-    const pageLeft =
-      focused || !edges.left || splitDocked
-        ? "0px"
+    // 文档和后台 PDF 始终按贴边尺寸排版。切到白板时只把画布本身扩展到窗边。
+    const pageLeft = edges.left && !splitDocked ? dockedLeft : "0px";
+    const pageRight = edges.right && !splitDocked ? dockedRight : "0px";
+    const fullCanvas = !!project && !docked;
+    const leftShown = leftTabs.length > 0 && isSidePanelShown(sideStates.left);
+    const rightShown = rightTabs.length > 0 && isSidePanelShown(sideStates.right);
+    const overlayLeft =
+      !edges.left || splitDocked || focused
+        ? "12px"
         : docked
-          ? dockedLeft
-          : leftPinned
-            ? `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${sideWidths.left + SIDE_PANEL_GAP}px)`
-            : RESEARCH_SIDE_PANEL_LEFT;
-    const pageRight =
-      !edges.right || splitDocked
-        ? "0px"
-        : docked
-          ? dockedRight
-          : rightPinned
-            ? `${sideWidths.right + SIDE_PANEL_GAP * 2}px`
-            : "0px";
-    // 白板以外的页从标签下面开始：贴边时紧贴那一条，浮着的小药丸下面留 6px
-    const pageTop = docked ? DOCKED_TOP : "2.5rem";
-    const dockLeft = project && !docked ? "0px" : pageLeft;
-    const dockRight = project && !docked ? "0px" : pageRight;
-    const overlayLeft = docked
-      ? `calc(${dockLeft} + ${SIDE_PANEL_GAP}px)`
-      : edges.left
-        ? statusLeftBesidePanel
-        : `${SIDE_PANEL_GAP}px`;
-    // 浮在白板上的小件（回看的节点条、阶段小结的素材卡片）要让开右侧栏：固定住的、临时弹出来的都会盖在画布上
+          ? `calc(${pageLeft} + 12px)`
+          : `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${leftShown ? sideWidths.left + 12 : 4}px)`;
     const rightInset =
-      !splitDocked && edges.right && rightTabs.length > 0 && isSidePanelShown(sideStates.right)
-        ? `${sideWidths.right + SIDE_PANEL_GAP * 2}px`
-        : `${SIDE_PANEL_GAP}px`;
-    const tabsLeft = edges.top && edges.left ? "var(--pg-top-left-inset, 8px)" : `${SIDE_PANEL_GAP}px`;
+      !edges.right || splitDocked || !rightShown ? "12px" : `${sideWidths.right + (docked ? 12 : 24)}px`;
+    const tabsLeft = edges.top && edges.left ? "var(--pg-top-left-inset, 8px)" : "8px";
     return (
       <section
         key={group.id}
@@ -809,10 +787,10 @@ export default function DockedArea({
         <div
           className="absolute"
           style={{
-            top: project && !docked ? 0 : pageTop,
-            left: dockLeft,
-            right: dockRight,
-            bottom: project && docked && !focused ? STATUS_HEIGHT : 0,
+            top: fullCanvas ? 0 : DOCKED_TOP,
+            left: fullCanvas ? 0 : pageLeft,
+            right: fullCanvas ? 0 : pageRight,
+            bottom: 0,
           }}
         >
           {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
@@ -823,7 +801,7 @@ export default function DockedArea({
           tabs={groupTabs}
           activeTab={activeTab}
           className="absolute bottom-0 transition-[left,right] duration-200 ease-out motion-reduce:transition-none"
-          style={{ top: pageTop, left: pageLeft, right: pageRight }}
+          style={{ top: DOCKED_TOP, left: pageLeft, right: pageRight }}
         />
         <div
           className={cn(
@@ -833,7 +811,7 @@ export default function DockedArea({
           style={{
             height: docked ? DOCKED_TOP : undefined,
             paddingLeft: tabsLeft,
-            paddingRight: edges.top && edges.right ? "var(--pg-top-right-inset, 8px)" : `${SIDE_PANEL_GAP}px`,
+            paddingRight: edges.top && edges.right ? "var(--pg-top-right-inset, 8px)" : "8px",
           }}
         >
           <ProjectTabs
@@ -851,8 +829,8 @@ export default function DockedArea({
             key={project.id}
             project={project}
             isClassroomMode={isClassroomMode}
-            left={dockLeft}
-            right={dockRight}
+            left={overlayLeft}
+            right={rightInset}
           />
         )}
         {project && (
@@ -876,7 +854,6 @@ export default function DockedArea({
     );
 
   const mainHasTabs = getTabGroups(main).some((group) => groupTabsOf(group).length > 0);
-  const rightActive = sides.right ? shownTabOf(sides.right, rightTabs) : undefined;
 
   return (
     <div className={cn("absolute inset-0 min-h-0 min-w-0", CLIPPED)} onScroll={keepUnscrolled}>
@@ -934,10 +911,6 @@ export default function DockedArea({
       {!focused && !sideStates.left.pinned && <SideEdgeTrigger edge="left" onPeek={peekLeftSide} docked={docked} />}
       {!focused && rightTabs.length > 0 && !sideStates.right.pinned && (
         <SideEdgeTrigger edge="right" onPeek={() => enterSidePeekTrigger("right")} docked={docked} />
-      )}
-      {/* 常规模式由右上角的聊天按钮打开。 */}
-      {!focused && !docked && rightTabs.length > 0 && !isSidePanelShown(sideStates.right) && (
-        <SideBubble isAI={rightActive !== undefined && rightActive === aiTab} />
       )}
     </div>
   );

@@ -3070,6 +3070,8 @@ research:
     unsaved: Unsaved
     stashed: Stashed locally
     noVisibleNodes: No nodes in view
+    select: Select
+    pan: Pan canvas
     zoomOut: Zoom out
     zoomIn: Zoom in
     zoomReset: Zoom to 100%
@@ -3120,7 +3122,7 @@ research:
         title: Show in Finder
       researchFocusWorkspace:
         title: Boards
-        description: Show or hide the board list on the left
+        description: Open or close the board switcher
       researchToggleAIChat:
         title: Chat
         description: Show or hide chat on the right
@@ -3688,6 +3690,7 @@ research:
     done: "Exported {{name}}"
   workspace:
     title: Boards
+    switchBoard: Switch board
     search: Search boards
     noMatch: No matching boards
     noFolder: No research folder chosen yet

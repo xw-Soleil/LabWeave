@@ -73,7 +73,7 @@ function Strip({ board, left, right }: { board: LookbackBoard } & Insets) {
   const chip = "h-6 shrink-0 cursor-pointer rounded-full px-2.5 text-[12px] whitespace-nowrap";
 
   return (
-    <div className="pointer-events-none absolute top-11 z-10 flex justify-center px-3" style={{ left, right }}>
+    <div className="pointer-events-none absolute top-13 z-10 flex justify-center px-3" style={{ left, right }}>
       <div className="bg-background/95 border-border/60 text-foreground pointer-events-auto flex max-w-full min-w-0 flex-col gap-1 rounded-[14px] border px-2 py-1.5 text-[12px] shadow-md select-none">
         <div className="flex min-w-0 items-center gap-1">
           <button
