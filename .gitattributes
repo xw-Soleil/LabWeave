@@ -1,0 +1,2 @@
+# Rust embeds this file verbatim when registering the external AI skill.
+app/src-tauri/src/labweave_skill.md text eol=lf

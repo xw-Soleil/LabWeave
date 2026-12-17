@@ -866,7 +866,8 @@ describe("useLibrary refresh when the user comes back", () => {
       window.dispatchEvent(new Event("focus"));
       await state.checkForChanges();
     });
-    expect(vi.mocked(fs.readDir).mock.calls.filter(([path]) => path === root)).toHaveLength(1);
+    const libraryRoot = documentPath(root);
+    expect(vi.mocked(fs.readDir).mock.calls.filter(([path]) => path === libraryRoot)).toHaveLength(1);
     await updateItem(root, "One", { title: "new title" });
     await refreshed(() => state.refresh());
     expect(state.snapshot?.items[0].title).toBe("new title");

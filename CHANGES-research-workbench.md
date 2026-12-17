@@ -2358,3 +2358,4 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 合并 PR #17 的 PPT 预览、悬浮工作区和 PDF 阅读侧栏。从 AI 回复里的文件名或链接打开 .pptx 时，和从文件栏打开一样在工作台里预览。切换白板后，之前回复里的文件链接仍然可用。
 - PDF 底栏保留「截图记灵感」和批注入口。返回文献库时保留阅读前的位置和筛选，截图仍可关联已加载的文献。
 - 外部 AI 和内置助手统一通过 read_skill 读取阶段小结和组会 PPT 指南。保留 Windows 本机程序检测修复、内置转接器、图片读取、划词翻译和 Zotero 同步修复。
+- Windows 上固定内置 AI 指南的换行格式，确保不同平台写出的指南一致。文献库切回前台的测试按工作台使用的路径格式核对扫描次数。
