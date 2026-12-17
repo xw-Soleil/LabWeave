@@ -26,6 +26,11 @@ let progressToastId: string | number | undefined;
 
 const t = (key: string, options?: Record<string, unknown>) => i18next.t(key, { ns: "appUpdate", ...options });
 
+/** 只在界面将纯数字构建号显示为第四段，更新清单与签名保留原始 SemVer。 */
+export function formatAppVersion(version: string): string {
+  return version.replace(/^(\d+\.\d+\.\d+)\+(\d+)$/, "$1.$2");
+}
+
 export function appUpdateErrorMessage(error: unknown): string {
   const key = `errors.${String(error)}`;
   return i18next.exists(key, { ns: "appUpdate" }) ? t(key) : t("errors.unknown", { message: String(error) });
@@ -55,11 +60,14 @@ export async function checkForAppUpdate({ manual }: { manual: boolean }): Promis
       return;
     }
     if (!update) {
-      if (manual) toast.success(t("upToDate", { version: await getVersion() }));
+      if (manual) toast.success(t("upToDate", { version: formatAppVersion(await getVersion()) }));
       return;
     }
     const description = [
-      t("available.description", { version: update.version, currentVersion: update.currentVersion }),
+      t("available.description", {
+        version: formatAppVersion(update.version),
+        currentVersion: formatAppVersion(update.currentVersion),
+      }),
       update.notes?.trim() ?? "",
       t("available.howItWorks"),
     ]

@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Settings } from "@/core/service/Settings";
 import { TabWorkspace } from "@/core/TabWorkspace";
@@ -26,7 +27,9 @@ import {
   Book,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronRight,
+  CloudSync,
   FileClock,
   Files,
   FileText,
@@ -101,7 +104,7 @@ import {
   lookupPaperForImport,
   recognizePdf,
 } from "./LibraryLookup";
-import { libraryAddRequestAtom } from "./LibraryTab";
+import { libraryAddRequestAtom, type LibraryWorkspaceProps } from "./LibraryTab";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import ZoteroSyncDialog from "./ZoteroSyncDialog";
 
@@ -139,10 +142,18 @@ function itemTypeIcon(itemType?: string): [LucideIcon, string] {
 const LAYOUT_KEY = "labweave.libraryLayout";
 /** 列表第一眼先画这么多行（够铺满一屏），其余的紧接着补上 */
 const FIRST_SCREEN = 30;
-function storedLayout(): { tree: boolean; info: boolean } {
-  const saved = globalThis.localStorage?.getItem(LAYOUT_KEY);
-  const parsed = saved ? (JSON.parse(saved) as Partial<{ tree: boolean; info: boolean }>) : {};
-  return { tree: parsed.tree ?? true, info: parsed.info ?? true };
+type LibraryPanel = "tree" | "info";
+function storedLayout(defaultInfo: boolean) {
+  const defaults = { tree: true, info: defaultInfo };
+  try {
+    const parsed = JSON.parse(globalThis.localStorage?.getItem(LAYOUT_KEY) ?? "{}");
+    return {
+      tree: typeof parsed?.tree === "boolean" ? parsed.tree : defaults.tree,
+      info: typeof parsed?.info === "boolean" ? parsed.info : defaults.info,
+    };
+  } catch {
+    return defaults;
+  }
 }
 
 /**
@@ -260,7 +271,7 @@ const PANE_ROW = "group flex h-7 min-w-0 shrink-0 items-center gap-1.5 rounded-m
 const PANE_IDLE = "text-foreground/80 hover:bg-foreground/[0.05]";
 const PANE_ACTIVE = "bg-foreground/[0.08] text-foreground";
 
-export default function LibraryView() {
+export default function LibraryView(props: LibraryWorkspaceProps) {
   const t = useLibraryText();
   const [root, setRoot] = Settings.use("literatureLibraryPath");
   const chooseRoot = async () => {
@@ -269,7 +280,7 @@ export default function LibraryView() {
   };
   if (!root)
     return (
-      <div className="bg-background flex h-full flex-col items-center justify-center gap-4 p-8 pt-9 text-center">
+      <div className="bg-background flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
         <Library className="text-muted-foreground/60 size-12" strokeWidth={1.25} />
         <div className="flex max-w-sm flex-col gap-1.5">
           <h2 className="text-base font-semibold">{t("library.emptyTitle")}</h2>
@@ -281,10 +292,17 @@ export default function LibraryView() {
         </Button>
       </div>
     );
-  return <LibraryBrowser key={root} root={root} onChangeRoot={() => void chooseRoot().catch(reportError)} />;
+  return <LibraryBrowser key={root} root={root} onChangeRoot={() => void chooseRoot().catch(reportError)} {...props} />;
 }
 
-function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: () => void }) {
+function LibraryBrowser({
+  root,
+  onChangeRoot,
+  floating = false,
+  focused = false,
+  chatShown = false,
+  onHideChat,
+}: LibraryWorkspaceProps & { root: string; onChangeRoot: () => void }) {
   const t = useLibraryText();
   const pane = useRef<HTMLDivElement>(null);
   const library = useLibrary(root, pane);
@@ -308,10 +326,36 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
   const [drag, setDrag] = useState<ItemDrag>();
   const draggedJustNow = useRef(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [layout, setLayout] = useState(storedLayout);
+  const [layout, setLayout] = useState(() => storedLayout(!floating));
   const [syncOpen, setSyncOpen] = useState(false);
-  const toggleLayout = (part: "tree" | "info") => {
-    const next = { ...layout, [part]: !layout[part] };
+  const [width, setWidth] = useState(Infinity);
+  const [priority, setPriority] = useState<LibraryPanel>("tree");
+  const [overlay, setOverlay] = useState<LibraryPanel>();
+  // 以实际可用宽度计算，分屏和打开聊天都会改变它。收窄或进入专注时保留原先的面板偏好。
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry?.contentRect.width) setWidth(entry.contentRect.width);
+    });
+    if (pane.current) observer.observe(pane.current);
+    return () => observer.disconnect();
+  }, []);
+  const compact = width < 700 || focused;
+  useEffect(() => setOverlay(undefined), [compact, focused]);
+  useEffect(() => {
+    if (chatShown) setOverlay(undefined);
+  }, [chatShown]);
+  const wantsInfo = layout.info && !chatShown;
+  const showTree = compact ? overlay === "tree" : layout.tree && (!wantsInfo || width >= 950 || priority === "tree");
+  const showInfo = compact ? overlay === "info" && !chatShown : wantsInfo && (!showTree || width >= 950);
+  const toggleLayout = (part: LibraryPanel) => {
+    const showing = part === "tree" ? showTree : showInfo;
+    if (part === "info" && chatShown) onHideChat?.();
+    if (compact) {
+      setOverlay(showing ? undefined : part);
+      if (focused || part !== "info" || !chatShown) return;
+    }
+    if (!showing) setPriority(part);
+    const next = { ...layout, [part]: !showing };
     setLayout(next);
     globalThis.localStorage?.setItem(LAYOUT_KEY, JSON.stringify(next));
   };
@@ -607,10 +651,7 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
 
   if (error?.message === "library.manifestMissing" && !snapshot)
     return (
-      <div
-        ref={pane}
-        className="bg-background flex h-full flex-col items-center justify-center gap-4 p-8 pt-9 text-center"
-      >
+      <div ref={pane} className="bg-background flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
         <Library className="text-muted-foreground/60 size-12" strokeWidth={1.25} />
         <div className="flex max-w-md flex-col gap-1.5">
           <h2 className="text-base font-semibold">{t("library.notLibraryTitle")}</h2>
@@ -633,66 +674,51 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
   return (
     <div
       ref={pane}
-      className="bg-background grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] pt-9 text-[13px]"
+      className={cn("relative flex h-full min-h-0 gap-3 text-[13px]", floating ? "bg-muted/30" : "bg-background p-2")}
       onPointerEnter={() => void checkForChanges()}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && overlay && !event.defaultPrevented) setOverlay(undefined);
+      }}
     >
-      {layout.tree && (
-        <aside className="bg-foreground/[0.02] col-start-1 row-span-2 flex min-h-0 w-56 flex-col border-r">
-          <CollectionPane
-            root={root}
-            snapshot={snapshot}
-            counts={counts}
-            scope={scope}
-            onScope={(next) => {
-              setScope(next);
-              setSelected("");
-            }}
-            run={run}
-            onChangeRoot={onChangeRoot}
-            dropTarget={drag?.target}
-            onEmptyTrash={emptyTrash}
-          />
-          <TagPane snapshot={snapshot} counts={counts} selected={tags} onChange={setTags} />
-        </aside>
+      {compact && (showTree || showInfo) && (
+        <div aria-hidden className="absolute inset-0 z-10 bg-black/10" onClick={() => setOverlay(undefined)} />
       )}
-      {/* 工具栏横跨列表和信息栏：只占列表那一栏时，窗口一窄，右边的按钮就会盖到信息栏上 */}
-      <div className="col-span-2 col-start-2 row-start-1 flex min-h-10 flex-wrap items-center gap-1 px-3">
-        <ToolButton
-          icon={PanelLeft}
-          label={t("library.collections")}
-          active={layout.tree}
-          onClick={() => toggleLayout("tree")}
-        />
-        <ToolButton icon={Plus} label={t("library.newItem")} onClick={newItem} />
-        <ToolButton icon={Upload} label={t("library.importPdf")} onClick={importPdf} />
-        <ToolButton icon={WandSparkles} label={t("library.addById")} onClick={() => addById()} />
-        {/* 放不下时这三个一起换到下一行，仍然靠右 */}
-        <div className="ml-auto flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={!snapshot || loading || !!error}
-            onClick={() => setSyncOpen(true)}
-          >
-            {t("zoteroSync.title")}
-          </Button>
+      <aside
+        aria-label={t("library.collections")}
+        className={cn(
+          "pg-board-panel bg-card min-h-0 w-56 max-w-full shrink-0 overflow-hidden",
+          !showTree && "hidden",
+          compact && "absolute inset-y-0 left-0 z-20",
+        )}
+      >
+        <CollectionPane
+          root={root}
+          snapshot={snapshot}
+          counts={counts}
+          scope={scope}
+          onScope={(next) => {
+            setScope(next);
+            setSelected("");
+            setOverlay(undefined);
+          }}
+          run={run}
+          onChangeRoot={onChangeRoot}
+          dropTarget={drag?.target}
+          onEmptyTrash={emptyTrash}
+          onClose={() => toggleLayout("tree")}
+        >
+          <TagPane snapshot={snapshot} counts={counts} selected={tags} onChange={setTags} />
+        </CollectionPane>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="pg-board-bar @container/tools flex shrink-0 flex-wrap items-center gap-0.5 p-1">
           <ToolButton
-            icon={RefreshCw}
-            label={t("library.refresh")}
-            onClick={() => void reloadAll()}
-            className={cn(loading && "[&_svg]:animate-spin")}
+            icon={PanelLeft}
+            label={t("library.collections")}
+            active={showTree}
+            onClick={() => toggleLayout("tree")}
           />
-          <ToolButton
-            icon={PanelRight}
-            label={t("library.info")}
-            active={layout.info}
-            onClick={() => toggleLayout("info")}
-          />
-        </div>
-      </div>
-      <section className="col-start-2 row-start-2 flex min-w-0 flex-col">
-        <div className="px-3 pb-2">
-          <div className="bg-foreground/[0.04] flex h-8 items-center gap-2 rounded-md px-2.5">
+          <div className="bg-foreground/[0.04] focus-within:ring-ring/40 mx-1 flex h-8 min-w-20 flex-1 items-center gap-2 rounded-lg px-2.5 focus-within:ring-2">
             <Search className="text-muted-foreground size-3.5 shrink-0" />
             <input
               value={text}
@@ -710,125 +736,281 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
               </button>
             )}
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="gap-1 px-2"
+                title={t("library.add")}
+                aria-label={t("library.add")}
+              >
+                <Plus />
+                <span className="hidden @md/tools:inline">{t("library.add")}</span>
+                <ChevronDown className="hidden size-3 @md/tools:block" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onSelect={newItem}>
+                  <Plus />
+                  {t("library.newItem")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={importPdf}>
+                  <Upload />
+                  {t("library.importPdf")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => addById()}>
+                  <WandSparkles />
+                  {t("library.addById")}
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <ToolButton
+            icon={CloudSync}
+            label={t("zoteroSync.title")}
+            disabled={!snapshot || loading || !!error}
+            onClick={() => setSyncOpen(true)}
+          />
+          <ToolButton
+            icon={RefreshCw}
+            label={t("library.refresh")}
+            onClick={() => void reloadAll()}
+            className={cn(loading && "[&_svg]:animate-spin")}
+          />
+          <ToolButton
+            icon={PanelRight}
+            label={t("library.info")}
+            active={showInfo}
+            onClick={() => toggleLayout("info")}
+          />
         </div>
-        <div className="text-muted-foreground flex min-h-5 items-center gap-2 px-4 pb-1 text-xs">
-          <span className="truncate">{scopeLabel}</span>
-          {levels && (
-            <span
-              role="group"
-              aria-label={t("library.levels.label")}
-              className="bg-foreground/[0.05] flex shrink-0 items-center rounded-md p-px"
-            >
-              {(["all", "direct"] as const).map((level) => {
-                const on = directOnly === (level === "direct");
-                return (
-                  <button
-                    key={level}
-                    type="button"
-                    aria-pressed={on}
-                    title={t(`library.levels.${level}Hint`)}
-                    className={cn(
-                      "rounded-[5px] px-1.5 py-px tabular-nums transition-colors",
-                      on ? "bg-background text-foreground shadow-sm" : "hover:text-foreground",
-                    )}
-                    onClick={() => setDirectOnly(level === "direct")}
+        <div className="flex min-h-0 flex-1 gap-3">
+          <div className="@container/selection flex min-w-0 flex-1 flex-col items-center gap-3">
+            <section className="pg-board-panel bg-card flex min-h-0 w-full flex-1 flex-col overflow-hidden">
+              <div className="text-muted-foreground flex max-h-[30%] min-h-10 shrink-0 flex-wrap items-center gap-2 overflow-y-auto px-4 py-2 text-xs">
+                <span className="text-foreground max-w-full truncate text-[13px] font-medium" title={scopeLabel}>
+                  {scopeLabel}
+                </span>
+                <span className="shrink-0 tabular-nums">{t("library.footer", { count: items.length })}</span>
+                {!!snapshot?.errors.length && (
+                  <span
+                    className="text-destructive/80"
+                    title={snapshot.errors
+                      .map((item) => `${item.key}: ${libraryError(new Error(item.code))}`)
+                      .join("\n")}
                   >
-                    {t(`library.levels.${level}`)} {levels[level]}
+                    {t("library.skipped", { count: snapshot.errors.length })}
+                  </span>
+                )}
+                {error && snapshot && <span className="text-destructive/80 truncate">{libraryError(error)}</span>}
+                {levels && (
+                  <span
+                    role="group"
+                    aria-label={t("library.levels.label")}
+                    className="bg-foreground/[0.05] flex shrink-0 items-center rounded-md p-px"
+                  >
+                    {(["all", "direct"] as const).map((level) => {
+                      const on = directOnly === (level === "direct");
+                      return (
+                        <button
+                          key={level}
+                          type="button"
+                          aria-pressed={on}
+                          title={t(`library.levels.${level}Hint`)}
+                          className={cn(
+                            "rounded-[5px] px-1.5 py-px tabular-nums transition-colors",
+                            on ? "bg-background text-foreground shadow-sm" : "hover:text-foreground",
+                          )}
+                          onClick={() => setDirectOnly(level === "direct")}
+                        >
+                          {t(`library.levels.${level}`)} {levels[level]}
+                        </button>
+                      );
+                    })}
+                  </span>
+                )}
+                {status && (
+                  <FilterChip onClear={() => setStatus(undefined)}>{t(`library.status.${status}`)}</FilterChip>
+                )}
+                {tags.map((tag) => (
+                  <FilterChip key={tag} onClear={() => setTags(tags.filter((value) => value !== tag))}>
+                    #{tag}
+                  </FilterChip>
+                ))}
+                {scope.kind === "trash" && !!counts?.trashed && (
+                  <button type="button" className="hover:text-destructive ml-auto shrink-0" onClick={emptyTrash}>
+                    {t("library.emptyTrash")}
                   </button>
-                );
-              })}
-            </span>
-          )}
-          {status && <FilterChip onClear={() => setStatus(undefined)}>{t(`library.status.${status}`)}</FilterChip>}
-          {tags.map((tag) => (
-            <FilterChip key={tag} onClear={() => setTags(tags.filter((value) => value !== tag))}>
-              #{tag}
-            </FilterChip>
-          ))}
-          {scope.kind === "trash" && !!counts?.trashed && (
-            <button type="button" className="hover:text-destructive ml-auto shrink-0" onClick={emptyTrash}>
-              {t("library.emptyTrash")}
-            </button>
-          )}
-        </div>
-        <ItemTable
-          items={items}
-          sort={sort}
-          onSort={(key) =>
-            setSort((old) =>
-              old.key === key
-                ? { key, direction: old.direction === "asc" ? "desc" : "asc" }
-                : { key, direction: "asc" },
-            )
-          }
-          picked={picked}
-          onSelect={select}
-          onSelectAll={() => setMarked(items.map((item) => item.key))}
-          onDragStart={startDrag}
-          draggedJustNow={draggedJustNow}
-          collections={snapshot?.collections ?? []}
-          fromCollection={fromCollection}
-          actions={actions}
-          expanded={expanded}
-          onToggle={(key) =>
-            setExpanded((old) => {
-              const next = new Set(old);
-              if (!next.delete(key)) next.add(key);
-              return next;
-            })
-          }
-          root={root}
-          run={run}
-          empty={
-            loading && !snapshot
-              ? t("library.loading")
-              : error
-                ? t("library.loadFailed", { error: libraryError(error) })
-                : levels && directOnly && !levels.direct && levels.all
-                  ? t("library.levels.noDirect")
-                  : snapshot?.items.length
-                    ? t("library.noMatch")
-                    : t("library.noItems")
-          }
-        />
-        <div className="text-muted-foreground flex h-7 shrink-0 items-center gap-3 border-t px-4 text-xs">
-          {t("library.footer", { count: items.length })}
-          {levels && directOnly && <span>{t("library.levels.direct")}</span>}
-          {!!snapshot?.errors.length && (
-            <span
-              className="text-destructive/80"
-              title={snapshot.errors.map((item) => `${item.key}: ${libraryError(new Error(item.code))}`).join("\n")}
+                )}
+              </div>
+              <ItemTable
+                items={items}
+                sort={sort}
+                onSort={(key) =>
+                  setSort((old) =>
+                    old.key === key
+                      ? { key, direction: old.direction === "asc" ? "desc" : "asc" }
+                      : { key, direction: "asc" },
+                  )
+                }
+                picked={picked}
+                onSelect={select}
+                onSelectAll={() => setMarked(items.map((item) => item.key))}
+                onDragStart={startDrag}
+                draggedJustNow={draggedJustNow}
+                collections={snapshot?.collections ?? []}
+                fromCollection={fromCollection}
+                actions={actions}
+                expanded={expanded}
+                onToggle={(key) =>
+                  setExpanded((old) => {
+                    const next = new Set(old);
+                    if (!next.delete(key)) next.add(key);
+                    return next;
+                  })
+                }
+                root={root}
+                run={run}
+                empty={
+                  loading && !snapshot
+                    ? t("library.loading")
+                    : error
+                      ? t("library.loadFailed", { error: libraryError(error) })
+                      : levels && directOnly && !levels.direct && levels.all
+                        ? t("library.levels.noDirect")
+                        : snapshot?.items.length
+                          ? t("library.noMatch")
+                          : t("library.noItems")
+                }
+              />
+            </section>
+            {picked.length > 0 && (
+              <div
+                role="group"
+                aria-label={t("library.selectedCount", { count: picked.length })}
+                className="pg-board-bar flex max-w-full shrink-0 flex-wrap items-center justify-center gap-0.5 p-1 [&_svg]:stroke-[1.75]"
+              >
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-muted-foreground gap-1 text-xs tabular-nums"
+                  title={t("library.clearSelection")}
+                  aria-label={t("library.clearSelection")}
+                  onClick={() => setSelected("")}
+                >
+                  {t("library.picked", { count: picked.length })} <X className="size-3.5" />
+                </Button>
+                <span aria-hidden className="bg-border mx-1 h-4 w-px" />
+                {scope.kind === "trash" ? (
+                  <Button size="sm" variant="ghost" onClick={() => actions.restore(picked)}>
+                    <RotateCcw />
+                    {t("library.restore")}
+                  </Button>
+                ) : current ? (
+                  <>
+                    {current.pdfPath && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={t("library.openPdf")}
+                        title={t("library.openPdf")}
+                        onClick={() => void openDocumentFile(current.pdfPath!).catch(reportError)}
+                      >
+                        <FileText />
+                        <span className="hidden @md/selection:inline">{t("library.openPdf")}</span>
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t("library.openNote")}
+                      title={t("library.openNote")}
+                      onClick={() => void openDocumentFile(current.notePath).catch(reportError)}
+                    >
+                      <NotebookPen />
+                      <span className="hidden @md/selection:inline">{t("library.openNote")}</span>
+                    </Button>
+                    {current.pdfPath && (
+                      <BoardMenu onPick={(board) => void sendPdfToBoard(current.pdfPath!, board).catch(reportError)}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={t("library.sendToBoard")}
+                          title={t("library.sendToBoard")}
+                        >
+                          <LayoutDashboard />
+                          <span className="hidden @md/selection:inline">{t("library.sendToBoard")}</span>
+                        </Button>
+                      </BoardMenu>
+                    )}
+                  </>
+                ) : (
+                  <Button size="sm" variant="ghost" onClick={() => actions.trash(picked)}>
+                    <Trash2 />
+                    {t("library.moveToTrash")}
+                  </Button>
+                )}
+                <ItemMenu
+                  items={current ? [current] : items.filter((entry) => picked.includes(entry.key))}
+                  root={root}
+                  run={run}
+                  collections={snapshot?.collections ?? []}
+                  fromCollection={fromCollection}
+                  actions={actions}
+                />
+              </div>
+            )}
+          </div>
+          {showInfo && (
+            <aside
+              aria-label={t("library.info")}
+              className={cn(
+                "pg-board-panel bg-card flex min-h-0 w-72 max-w-full shrink-0 flex-col overflow-hidden",
+                compact && "absolute inset-y-0 right-0 z-20",
+              )}
             >
-              {t("library.skipped", { count: snapshot.errors.length })}
-            </span>
+              <div className="flex h-10 shrink-0 items-center justify-between border-b pr-2 pl-4 font-medium">
+                {t("library.info")}
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-6"
+                  aria-label={t("library.closeInfo")}
+                  onClick={() => toggleLayout("info")}
+                >
+                  <X />
+                </Button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {current ? (
+                  <InfoPane
+                    key={current.key}
+                    item={current}
+                    root={root}
+                    collections={snapshot?.collections ?? []}
+                    run={run}
+                  />
+                ) : picked.length > 1 ? (
+                  <div className="flex flex-col items-center gap-5 px-5 py-14">
+                    <Files className="text-muted-foreground/50 size-10" strokeWidth={1.25} />
+                    <p className="text-muted-foreground text-sm">
+                      {t("library.selectedCount", { count: picked.length })}
+                    </p>
+                  </div>
+                ) : (
+                  <Overview
+                    counts={counts}
+                    status={status}
+                    onStatus={(value) => setStatus(value === status ? undefined : value)}
+                  />
+                )}
+              </div>
+            </aside>
           )}
-          {error && snapshot && <span className="text-destructive/80 truncate">{libraryError(error)}</span>}
         </div>
-      </section>
-      {layout.info && (
-        <aside className="col-start-3 row-start-2 flex w-72 flex-col overflow-y-auto border-l">
-          {current ? (
-            <InfoPane
-              key={current.key}
-              item={current}
-              root={root}
-              collections={snapshot?.collections ?? []}
-              run={run}
-            />
-          ) : picked.length > 1 ? (
-            <div className="flex flex-col items-center gap-5 px-5 py-14">
-              <Files className="text-muted-foreground/50 size-10" strokeWidth={1.25} />
-              <p className="text-muted-foreground text-sm">{t("library.selectedCount", { count: picked.length })}</p>
-            </div>
-          ) : (
-            <Overview
-              counts={counts}
-              status={status}
-              onStatus={(value) => setStatus(value === status ? undefined : value)}
-            />
-          )}
-        </aside>
-      )}
+      </div>
       {drag &&
         createPortal(
           <div
@@ -877,12 +1059,14 @@ function ToolButton({
   label,
   onClick,
   active,
+  disabled,
   className,
 }: {
   icon: LucideIcon;
   label: string;
   onClick: () => void;
   active?: boolean;
+  disabled?: boolean;
   className?: string;
 }) {
   return (
@@ -890,16 +1074,18 @@ function ToolButton({
       variant="ghost"
       size="sm"
       title={label}
+      aria-label={label}
       aria-pressed={active}
+      disabled={disabled}
       className={cn(
-        "text-foreground/75 h-7 gap-1.5 px-2 text-[13px] font-normal",
-        active && "text-foreground",
+        "text-foreground/75 gap-1.5 px-2 text-[13px] font-normal",
+        active && "bg-accent text-foreground",
         className,
       )}
       onClick={onClick}
     >
       <Icon className="size-4" strokeWidth={1.75} />
-      {label}
+      <span className="hidden @2xl/tools:inline">{label}</span>
     </Button>
   );
 }
@@ -947,6 +1133,8 @@ function CollectionPane({
   onChangeRoot,
   dropTarget,
   onEmptyTrash,
+  onClose,
+  children,
 }: {
   root: string;
   snapshot?: LibrarySnapshot;
@@ -958,6 +1146,8 @@ function CollectionPane({
   /** 正拖着文献经过的那个分类：亮起来，表示松手会放进去 */
   dropTarget?: string;
   onEmptyTrash: () => void;
+  onClose: () => void;
+  children: ReactNode;
 }) {
   const t = useLibraryText();
   const tree = useMemo(() => collectionTree(snapshot?.collections ?? []), [snapshot]);
@@ -1096,11 +1286,16 @@ function CollectionPane({
     );
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-10 shrink-0 items-center gap-1 pr-2 pl-4">
-        <span className="flex-1 truncate text-[13px] font-semibold" title={root}>
-          {t("library.title")}
-        </span>
+    <Tabs defaultValue="collections" className="h-full min-h-0 gap-0">
+      <div className="flex h-10 shrink-0 items-center gap-0.5 border-b px-2">
+        <TabsList variant="line" aria-label={t("library.title")} title={root} className="mr-auto gap-0 px-0">
+          <TabsTrigger value="collections" className="px-1.5 text-[13px]">
+            {t("library.collections")}
+          </TabsTrigger>
+          <TabsTrigger value="tags" className="px-1.5 text-[13px]">
+            {t("library.tags")}
+          </TabsTrigger>
+        </TabsList>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="size-6" aria-label={t("library.libraryActions")}>
@@ -1133,67 +1328,75 @@ function CollectionPane({
         >
           <FolderPlus className="size-4" strokeWidth={1.75} />
         </Button>
+        <Button variant="ghost" size="icon" className="size-6" aria-label={t("library.closeSidebar")} onClick={onClose}>
+          <X />
+        </Button>
       </div>
-      <nav className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto px-1.5 pb-2">
-        {row(
-          "all",
-          scope.kind === "all",
-          0,
-          <>
-            <Library className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
-            <span className="truncate font-medium">{t("library.all")}</span>
-            {count(counts?.total)}
-          </>,
-          () => onScope({ kind: "all" }),
-        )}
-        {tree.map((node) => renderNode(node, 1))}
-        <div className="h-2 shrink-0" />
-        {row(
-          "unfiled",
-          scope.kind === "unfiled",
-          0,
-          <>
-            <Inbox className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
-            <span className="truncate">{t("library.unfiled")}</span>
-            {count(counts?.unfiled)}
-          </>,
-          () => onScope({ kind: "unfiled" }),
-        )}
-        {row(
-          "trash",
-          scope.kind === "trash",
-          0,
-          <>
-            <Trash2 className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
-            <span className="truncate">{t("library.trash")}</span>
-            {count(counts?.trashed)}
-            {/* 回收站里有东西时才有这个菜单：鼠标移上来点「…」，或在这一行上点右键 */}
-            {!!counts?.trashed && (
-              <DropdownMenu open={trashMenu} onOpenChange={setTrashMenu}>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={t("library.trashActions")}
-                    className="text-muted-foreground hover:text-foreground hidden size-4 shrink-0 items-center justify-center group-hover:flex data-[state=open]:flex"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <MoreHorizontal className="size-3.5" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuItem variant="destructive" onSelect={onEmptyTrash}>
-                    <Trash2 />
-                    {t("library.emptyTrash")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-          </>,
-          () => onScope({ kind: "trash" }),
-          { onContextMenu: () => setTrashMenu(!!counts?.trashed) },
-        )}
-      </nav>
-    </div>
+      <TabsContent value="collections" forceMount className="min-h-0 data-[state=inactive]:hidden">
+        <nav className="flex h-full min-h-0 flex-col gap-px overflow-y-auto px-1.5 py-2">
+          {row(
+            "all",
+            scope.kind === "all",
+            0,
+            <>
+              <Library className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
+              <span className="truncate font-medium">{t("library.all")}</span>
+              {count(counts?.total)}
+            </>,
+            () => onScope({ kind: "all" }),
+          )}
+          {tree.map((node) => renderNode(node, 1))}
+          <div className="h-2 shrink-0" />
+          {row(
+            "unfiled",
+            scope.kind === "unfiled",
+            0,
+            <>
+              <Inbox className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">{t("library.unfiled")}</span>
+              {count(counts?.unfiled)}
+            </>,
+            () => onScope({ kind: "unfiled" }),
+          )}
+          {row(
+            "trash",
+            scope.kind === "trash",
+            0,
+            <>
+              <Trash2 className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">{t("library.trash")}</span>
+              {count(counts?.trashed)}
+              {/* 回收站里有东西时才有这个菜单：鼠标移上来点「…」，或在这一行上点右键 */}
+              {!!counts?.trashed && (
+                <DropdownMenu open={trashMenu} onOpenChange={setTrashMenu}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={t("library.trashActions")}
+                      className="text-muted-foreground hover:text-foreground hidden size-4 shrink-0 items-center justify-center group-hover:flex data-[state=open]:flex"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <MoreHorizontal className="size-3.5" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuItem variant="destructive" onSelect={onEmptyTrash}>
+                      <Trash2 />
+                      {t("library.emptyTrash")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </>,
+            () => onScope({ kind: "trash" }),
+            { onContextMenu: () => setTrashMenu(!!counts?.trashed) },
+          )}
+        </nav>
+      </TabsContent>
+      <TabsContent value="tags" forceMount className="min-h-0 data-[state=inactive]:hidden">
+        {children}
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -1218,11 +1421,11 @@ function TagPane({
     [counts, filter],
   );
   return (
-    <div className="flex max-h-[40%] shrink-0 flex-col gap-2 border-t px-3 py-3">
-      <span className="text-[13px] font-semibold">{t("library.tags")}</span>
+    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
       <Input
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
+        aria-label={t("library.filterTags")}
         placeholder={t("library.filterTags")}
         className="bg-background h-7 text-xs"
       />
@@ -1293,7 +1496,9 @@ function ItemTable({
   const t = useLibraryText();
   const body = useRef<HTMLDivElement>(null);
   const selected = picked.at(-1) ?? "";
-  const grid = "grid grid-cols-[minmax(0,1fr)_minmax(0,12rem)_3.5rem_4.5rem_5.5rem] items-center gap-3";
+  // 列表的可用宽度取决于左右面板。收窄时把作者和年份移到标题下，保留表头的排序入口。
+  const grid =
+    "grid min-w-0 grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-x-2 @min-[25rem]:grid-cols-[minmax(0,1fr)_4.5rem_5.5rem] @min-[44rem]:grid-cols-[minmax(0,1fr)_min(18%,12rem)_3.5rem_4.5rem_5.5rem] @min-[44rem]:gap-x-3";
   // 打开文献库时不等几百行全画完：先画第一屏，画出来后马上补上其余的
   const [whole, setWhole] = useState(items.length <= FIRST_SCREEN);
   useEffect(() => {
@@ -1340,13 +1545,20 @@ function ItemTable({
     if (event.key === "ArrowLeft" && expanded.has(item.key)) onToggle(item.key);
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn(grid, "text-muted-foreground mx-1.5 h-8 shrink-0 border-b pr-2.5 pl-1.5 text-xs")}>
-        {header("title", t("library.fields.title"), "pl-[1.375rem]")}
-        {header("authors", t("library.fields.authors"))}
-        {header("year", t("library.fields.year"))}
+    <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        className={cn(
+          grid,
+          "text-muted-foreground mx-1.5 h-8 shrink-0 border-b pr-2.5 pl-1.5 text-xs @max-[19rem]:grid-cols-[minmax(0,1fr)_3.5rem]",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-3 @min-[44rem]:contents">
+          {header("title", t("library.fields.title"), "@min-[25rem]:pl-[1.375rem]")}
+          {header("authors", t("library.fields.authors"))}
+          {header("year", t("library.fields.year"))}
+        </div>
         {header("status", t("library.fields.status"))}
-        {header(null, t("library.fields.attachments"))}
+        {header(null, t("library.fields.attachments"), "@max-[25rem]:hidden")}
       </div>
       <div
         ref={body}
@@ -1368,7 +1580,7 @@ function ItemTable({
                 aria-selected={active}
                 className={cn(
                   grid,
-                  "mx-1.5 h-8 rounded-md pr-2.5 pl-1.5 select-none",
+                  "mx-1.5 min-h-9 rounded-md py-1.5 pr-2.5 pl-1.5 select-none @max-[19rem]:grid-cols-1",
                   active ? "bg-primary/10" : "hover:bg-foreground/[0.04]",
                   item.trashed && "opacity-60",
                 )}
@@ -1384,50 +1596,62 @@ function ItemTable({
                   setMenu({ keys: active ? picked : [item.key], x: event.clientX, y: event.clientY, open: true });
                 }}
               >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label={t("library.toggleAttachments")}
-                    aria-expanded={open}
-                    className="text-muted-foreground/60 hover:text-foreground flex size-4 shrink-0 items-center justify-center"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onToggle(item.key);
-                    }}
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 @min-[44rem]:contents">
+                  <div className="flex min-w-0 items-center gap-1.5 @max-[44rem]:col-span-2">
+                    <button
+                      type="button"
+                      aria-label={t("library.toggleAttachments")}
+                      aria-expanded={open}
+                      className="text-muted-foreground/60 hover:text-foreground flex size-4 shrink-0 items-center justify-center"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onToggle(item.key);
+                      }}
+                    >
+                      <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
+                    </button>
+                    <TypeIcon className={cn("size-4 shrink-0", typeColor)} strokeWidth={1.75} />
+                    <span
+                      className="min-w-0 @max-[44rem]:line-clamp-2 @max-[44rem]:wrap-anywhere @min-[44rem]:truncate"
+                      title={item.title}
+                    >
+                      {item.title}
+                    </span>
+                  </div>
+                  <span
+                    className="text-foreground/75 truncate @max-[44rem]:pl-11 @max-[44rem]:text-xs"
+                    title={item.authors.join("; ")}
                   >
-                    <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-                  </button>
-                  <TypeIcon className={cn("size-4 shrink-0", typeColor)} strokeWidth={1.75} />
-                  <span className="truncate" title={item.title}>
-                    {item.title}
+                    {item.authors.join("; ")}
+                  </span>
+                  <span className="text-foreground/75 max-w-14 truncate tabular-nums @max-[44rem]:text-xs">
+                    {item.year}
                   </span>
                 </div>
-                <span className="text-foreground/75 truncate" title={item.authors.join("; ")}>
-                  {item.authors.join("; ")}
-                </span>
-                <span className="text-foreground/75 tabular-nums">{item.year}</span>
-                <StatusPicker value={item.status} onPick={(status) => actions.setStatus([item.key], status)} t={t} />
-                <span className="flex items-center gap-1.5">
-                  <AttachmentIcon
-                    icon={FileText}
-                    label={t("library.openPdf")}
-                    className="text-red-500/85"
-                    path={item.pdfPath}
-                  />
-                  <AttachmentIcon
-                    icon={Languages}
-                    label={t("library.openTranslation")}
-                    className="text-sky-600/85"
-                    path={item.translations.dual ?? item.translations.mono}
-                  />
-                  <AttachmentIcon
-                    icon={NotebookPen}
-                    label={t("library.openNote")}
-                    className="text-orange-500/85"
-                    path={item.notePath}
-                  />
-                  <SendToBoardIcon pdfPath={item.pdfPath} t={t} />
-                </span>
+                <div className="flex min-w-0 flex-col gap-1 @max-[19rem]:flex-row @max-[19rem]:flex-wrap @max-[19rem]:items-center @max-[19rem]:justify-between @min-[25rem]:contents">
+                  <StatusPicker value={item.status} onPick={(status) => actions.setStatus([item.key], status)} t={t} />
+                  <span className="flex items-center gap-1.5">
+                    <AttachmentIcon
+                      icon={FileText}
+                      label={t("library.openPdf")}
+                      className="text-red-500/85"
+                      path={item.pdfPath}
+                    />
+                    <AttachmentIcon
+                      icon={Languages}
+                      label={t("library.openTranslation")}
+                      className="text-sky-600/85"
+                      path={item.translations.dual ?? item.translations.mono}
+                    />
+                    <AttachmentIcon
+                      icon={NotebookPen}
+                      label={t("library.openNote")}
+                      className="text-orange-500/85"
+                      path={item.notePath}
+                    />
+                    <SendToBoardIcon pdfPath={item.pdfPath} t={t} />
+                  </span>
+                </div>
               </div>
               {open && (
                 <div className="text-foreground/75 flex flex-col pb-1">
@@ -1652,9 +1876,9 @@ function ItemMenu({
   actions,
 }: {
   items: LibraryItem[];
-  position: { x: number; y: number };
-  open: boolean;
-  onClose: () => void;
+  position?: { x: number; y: number };
+  open?: boolean;
+  onClose?: () => void;
   root: string;
   run: (task: () => Promise<unknown>) => void;
   collections: string[];
@@ -1666,12 +1890,29 @@ function ItemMenu({
   const keys = items.map((value) => value.key);
   const trashed = items.every((value) => value.trashed);
   const list = useMemo(() => flatCollections(collectionTree(collections)), [collections]);
+  const [toolbarOpen, setToolbarOpen] = useState(false);
+  const close = () => (position ? onClose?.() : setToolbarOpen(false));
   return (
-    <DropdownMenu open={open} onOpenChange={(next) => !next && onClose()}>
+    <DropdownMenu
+      open={position ? open : toolbarOpen}
+      onOpenChange={(next) => (position ? !next && onClose?.() : setToolbarOpen(next))}
+    >
       <DropdownMenuTrigger asChild>
-        <span className="pointer-events-none fixed size-0" style={{ left: position.x, top: position.y }} />
+        {position ? (
+          <span className="pointer-events-none fixed size-0" style={{ left: position.x, top: position.y }} />
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            aria-label={t("library.more")}
+            title={t("library.more")}
+          >
+            <MoreHorizontal />
+          </Button>
+        )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start">
+      <DropdownMenuContent align={position ? "start" : "end"} side={position ? "bottom" : "top"}>
         <DropdownMenuGroup>
           {item?.pdfPath && (
             <DropdownMenuItem onSelect={() => void openDocumentFile(item.pdfPath!).catch(reportError)}>
@@ -1684,7 +1925,7 @@ function ItemMenu({
               <BoardSubMenu
                 label={t("library.sendToBoard")}
                 onPick={(board) => {
-                  onClose();
+                  close();
                   void sendPdfToBoard(item.pdfPath!, board).catch(reportError);
                 }}
               />
@@ -1735,7 +1976,7 @@ function ItemMenu({
                         title={path}
                         style={{ paddingLeft: 8 + depth * 14 }}
                         onSelect={() => {
-                          onClose();
+                          close();
                           actions.addTo(keys, path);
                         }}
                       >

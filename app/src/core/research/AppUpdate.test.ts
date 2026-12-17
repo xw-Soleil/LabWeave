@@ -32,6 +32,7 @@ import {
   cancelAppUpdateOnClose,
   checkForAppUpdate,
   finishAppUpdateOnClose,
+  formatAppVersion,
   isAppUpdateWaitingForClose,
 } from "./AppUpdate";
 
@@ -41,6 +42,17 @@ describe("AppUpdate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.toast.loading.mockReturnValue("progress-toast");
+  });
+
+  it.each([
+    ["0.3.5+1", "0.3.5.1"],
+    ["10.20.30+42", "10.20.30.42"],
+    ["0.3.5", "0.3.5"],
+    ["0.3.5-mcp.2+1", "0.3.5-mcp.2+1"],
+    ["0.3.5+1.sha", "0.3.5+1.sha"],
+    ["0.3.5+abc", "0.3.5+abc"],
+  ])("formats only numeric app build numbers for display: %s", (version, display) => {
+    expect(formatAppVersion(version)).toBe(display);
   });
 
   it("reports an up-to-date app only when checking by hand", async () => {

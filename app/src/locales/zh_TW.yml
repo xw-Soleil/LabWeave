@@ -3539,6 +3539,12 @@ research:
     removeCollectionHint: 只把這個分類和它的子分類去掉，裡面的文獻還在，會歸到別的分類或「未分類條目」。
     collectionActions: "{{name}} 的操作"
     toggleCollection: "展開或收起 {{name}}"
+    add: 添加
+    closeSidebar: 關閉分類和標籤
+    closeInfo: 關閉信息
+    clearSelection: 取消選擇
+    picked: "已選 {{count}}"
+    more: 更多操作
     newItem: 新建條目
     newItemTitle: 新建條目
     importPdf: 導入 PDF

@@ -251,6 +251,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn numeric_build_is_newer_than_base_and_older_than_next_patch() {
+        // 直接解析更新插件接受的清单，使用与默认更新检查相同的 Version 比较。
+        let version = |value: &str| {
+            serde_json::from_value::<tauri_plugin_updater::RemoteRelease>(serde_json::json!({
+                "version": value,
+                "platforms": {}
+            }))
+            .unwrap()
+            .version
+        };
+        let build = version("0.3.5+1");
+        assert!(build > version("0.3.5"));
+        assert!(build < version("0.3.6"));
+    }
+
+    #[test]
     fn picks_the_newest_release_that_has_a_manifest() {
         let body = br#"[
             {"draft": true, "assets": [{"name": "latest.json", "browser_download_url": "https://example.com/draft/latest.json"}]},

@@ -695,6 +695,11 @@ function TabStrip() {
   );
 }
 
+// 文献信息和聊天共用右侧位置。收起聊天时保留会话，和面板自己的关闭按钮一致。
+function hideRightChat() {
+  setSidePanelPinned("right", false);
+}
+
 export default function DockedArea({
   onTabClick,
   onTabClose,
@@ -755,8 +760,11 @@ export default function DockedArea({
       : RIBBON_WIDTH;
   const dockedRight = rightPinned && viewport >= 530 ? `${sideWidths.right}px` : "0px";
   const splitDocked = docked && main?.type === "split";
-  // 后台 PDF 也保持相同的阅读宽度，切换白板时不跟着画布扩展到两侧。
+  // 后台 PDF 和文献库保持相同的阅读宽度，切换白板时不跟着画布扩展到两侧。
   const floatingPages = main?.type === "group";
+  const rightActive = sides.right && shownTabOf(sides.right, rightTabs);
+  const chatShown =
+    !!rightActive && isSidePanelShown(sideStates.right) && rightActive === findResearchPanelTab("ai", rightTabs);
   const readingLeft = focused
     ? "12px"
     : `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${leftPinned && viewport >= 530 ? sideWidths.left + 12 : 0}px)`;
@@ -812,7 +820,11 @@ export default function DockedArea({
         <KeptLibraryTab
           tabs={groupTabs}
           activeTab={activeTab}
-          style={{ top: DOCKED_TOP, left: pageLeft, right: pageRight, bottom: 0 }}
+          style={pageStyle}
+          floating={floatingPages}
+          focused={focused}
+          chatShown={chatShown}
+          onHideChat={chatShown ? hideRightChat : undefined}
         />
         <KeptPdfTabs
           groupId={group.id}

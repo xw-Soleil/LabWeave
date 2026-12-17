@@ -3324,6 +3324,12 @@ research:
     removeCollectionHint: Only the collection and its subcollections go away. The papers stay and move to their other collections or to Unfiled items.
     collectionActions: "Actions for {{name}}"
     toggleCollection: "Expand or collapse {{name}}"
+    add: Add
+    closeSidebar: Close sidebar
+    closeInfo: Close details
+    clearSelection: Clear selection
+    picked: "{{count}} selected"
+    more: More actions
     newItem: New item
     newItemTitle: New item
     importPdf: Import PDF

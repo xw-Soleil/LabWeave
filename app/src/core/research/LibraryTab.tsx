@@ -8,8 +8,15 @@ import { Library } from "lucide-react";
 import { lazy, memo, Suspense, type ComponentType, type CSSProperties } from "react";
 import { URI } from "vscode-uri";
 
+export interface LibraryWorkspaceProps {
+  floating?: boolean;
+  focused?: boolean;
+  chatShown?: boolean;
+  onHideChat?: () => void;
+}
+
 /** 文献库页的代码读好之后放在这里（见 warmLibrary） */
-let loadedView: ComponentType | undefined;
+let loadedView: ComponentType<LibraryWorkspaceProps> | undefined;
 const loadView = () =>
   import("./LibraryView").then((module) => {
     loadedView = module.default;
@@ -34,10 +41,10 @@ export class LibraryTab extends Tab {
   // 预读完就直接显示，省去懒加载的空白帧。一个标签始终用同一种组件，避免重挂后丢失分组。
   private readonly component = memo(
     loadedView ??
-      function LazyLibrary() {
+      function LazyLibrary(props: LibraryWorkspaceProps) {
         return (
           <Suspense fallback={null}>
-            <LibraryView />
+            <LibraryView {...props} />
           </Suspense>
         );
       },
@@ -64,12 +71,13 @@ export function KeptLibraryTab({
   tabs,
   activeTab,
   style,
-}: {
+  ...workspace
+}: LibraryWorkspaceProps & {
   tabs: Tab[];
   activeTab: Tab | undefined;
   style: CSSProperties;
 }) {
-  const tab = tabs.find((candidate) => candidate instanceof LibraryTab && !candidate.closing);
+  const tab = tabs.find((candidate): candidate is LibraryTab => candidate instanceof LibraryTab && !candidate.closing);
   if (!tab) return null;
   const View = tab.getComponent();
   const hidden = tab !== activeTab;
@@ -80,7 +88,7 @@ export function KeptLibraryTab({
       style={{ ...style, visibility: hidden ? "hidden" : undefined }}
       inert={hidden}
     >
-      <View />
+      <View {...workspace} />
     </div>
   );
 }

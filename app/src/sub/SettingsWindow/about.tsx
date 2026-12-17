@@ -1,7 +1,7 @@
 import logoUrl from "@/assets/icon.png";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { checkForAppUpdate } from "@/core/research/AppUpdate";
+import { checkForAppUpdate, formatAppVersion } from "@/core/research/AppUpdate";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-shell";
 import { useEffect, useState } from "react";
@@ -57,7 +57,7 @@ export default function AboutTab() {
                 }}
                 className="border-border bg-muted text-muted-foreground hover:text-foreground focus-visible:outline-ring inline-flex cursor-pointer items-center rounded-full border px-3 py-1 text-lg font-medium transition-colors [corner-shape:round] focus-visible:outline-2"
               >
-                v{appVersion}
+                v{formatAppVersion(appVersion)}
               </a>
               <Button
                 variant="outline"

@@ -68,7 +68,7 @@ vi.mock("./Library", () => ({
     trashed: snapshot.items.filter((item) => item.trashed).length,
     byStatus: { unread: snapshot.items.length, toRead: 0, reading: 0, read: 0 },
     byCollection: {},
-    byTag: {},
+    byTag: { PDE: 1 },
   }),
   updateItem: mocks.update,
   trashItem: mocks.trash,
@@ -131,6 +131,7 @@ beforeEach(() => {
   ])
     action.mockResolvedValue(undefined);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("localStorage", { getItem: vi.fn(), setItem: vi.fn() });
   // jsdom 没有 CSS.escape；选中一行后列表要靠它找到那一行滚过去
   vi.stubGlobal("CSS", { escape: (value: string) => value });
   vi.stubGlobal(
@@ -289,6 +290,73 @@ describe("selecting several papers, collections and the trash", () => {
     await act(async () => root.render(<LibraryView />));
   }
 
+  it("keeps a floating library mounted and gives chat, focus and details the right amount of space", async () => {
+    mocks.snapshot = library(2);
+    const tab = new LibraryTab();
+    const hideChat = vi.fn();
+    const showView = (chatShown = false, focused = false) =>
+      act(async () =>
+        root.render(
+          <KeptLibraryTab
+            tabs={[tab]}
+            activeTab={tab}
+            style={{}}
+            floating
+            chatShown={chatShown}
+            focused={focused}
+            onHideChat={hideChat}
+          />,
+        ),
+      );
+    await showView();
+    const info = container.querySelector<HTMLElement>('button[title="library.info"]')!;
+    const list = container.querySelector('[role="listbox"]')!;
+    const tree = container.querySelector('aside[aria-label="library.collections"]')!;
+    expect(list.closest("section")!.classList.contains("pg-board-panel")).toBe(true);
+    expect(info.closest(".pg-board-bar")).not.toBeNull();
+    expect(info.getAttribute("aria-pressed")).toBe("false");
+    await click(rows()[0]);
+    await click(info);
+    expect(info.getAttribute("aria-pressed")).toBe("true");
+    await showView(true);
+    expect(container.querySelector('aside[aria-label="library.info"]')).toBeNull();
+    await click(info);
+    expect(hideChat).toHaveBeenCalledOnce();
+    await showView();
+    expect(info.getAttribute("aria-pressed")).toBe("true");
+    await showView(false, true);
+    expect(tree.classList.contains("hidden")).toBe(true);
+    expect(info.getAttribute("aria-pressed")).toBe("false");
+    await showView();
+    expect(tree.classList.contains("hidden")).toBe(false);
+    expect(info.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector('[role="listbox"]')).toBe(list);
+    expect(selectedRows()).toEqual(["Paper 1"]);
+  });
+
+  it("switches the sidebar to tags and keeps selection actions outside the scrolling list", async () => {
+    const path = "/lib/条目/Paper1/Paper1.pdf";
+    await showLibrary({ items: [{ ...paper(1), pdfPath: path }, paper(2)] });
+    const tab = container.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+    await act(async () => {
+      tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+    });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
+    await click(container.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"] button')!);
+    expect(container.querySelector("section")?.textContent).toContain("#PDE");
+    const bar = () => container.querySelector<HTMLElement>('[role="group"][aria-label="library.selectedCount"]');
+    expect(bar()).toBeNull();
+    await click(rows()[0]);
+    expect(bar()!.closest("section")).toBeNull();
+    await click(bar()!.querySelector<HTMLElement>('[aria-label="library.openPdf"]')!);
+    expect(mocks.open).toHaveBeenCalledWith(path);
+    await click(rows()[1], { ctrlKey: true });
+    expect(bar()!.querySelector('[aria-label="library.openPdf"]')).toBeNull();
+    await click(bar()!.querySelector<HTMLElement>('[aria-label="library.clearSelection"]')!);
+    expect(selectedRows()).toEqual([]);
+    expect(bar()).toBeNull();
+  });
+
   it("keeps the same collection, query, sort, selection and scroll while reading a PDF", async () => {
     const tab = new LibraryTab();
     const pdf = new ComponentTab({ title: "Paper2.pdf", layout: "docked" });
@@ -299,7 +367,7 @@ describe("selecting several papers, collections and the trash", () => {
       items: [paper(1), { ...paper(2), collections: ["AI/PDE"], pdfPath: path }],
     };
     const showTab = (activeTab: Tab) =>
-      act(async () => root.render(<KeptLibraryTab tabs={[tab, pdf]} activeTab={activeTab} style={{}} />));
+      act(async () => root.render(<KeptLibraryTab tabs={[tab, pdf]} activeTab={activeTab} style={{}} floating />));
     await showTab(tab);
     await click(treeRow("PDE"));
     const input = container.querySelector<HTMLInputElement>('input[aria-label="library.searchPlaceholder"]')!;

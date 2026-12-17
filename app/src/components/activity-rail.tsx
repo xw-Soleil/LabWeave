@@ -45,7 +45,7 @@ export const RESEARCH_SIDE_PANEL_LEFT = `calc(1.375rem + ${FLOAT_RAIL_WIDTH})`;
 export const DOCKED_TOP = "2.5rem";
 export const RIBBON_WIDTH = "calc(2.5rem * var(--pg-ui-scale, 1))";
 
-// 点击侧栏时 activeTab 指向工具，判断画布应该看主分组正在显示的页面。
+// 点击侧栏时 activeTab 指向工具，决定布局和主页面高亮时看主分组。
 const mainTabAtom = atom((get) => {
   const { main } = separateFixedSideGroups(get(tabGroupRootAtom));
   if (main?.type !== "group") return undefined;
@@ -54,7 +54,7 @@ const mainTabAtom = atom((get) => {
 
 export const floatingWorkspaceAtom = atom((get) => {
   const current = get(mainTabAtom);
-  return current instanceof Project || current instanceof DocumentTab;
+  return current instanceof Project || current instanceof DocumentTab || current instanceof LibraryTab;
 });
 
 /** 快捷键的显示文本（macOS 上写成「⌘2」）；没绑或停用时为空。改键后自动更新 */
@@ -161,7 +161,8 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   // 没打开工作区时阶段小结的按钮变灰；AI 对话照样能开
   const hasWorkspace = tabs.some((tab) => tab instanceof Project && !tab.closing);
   const activeTab = useAtomValue(activeTabAtom);
-  const board = useAtomValue(mainTabAtom) instanceof Project;
+  const mainTab = useAtomValue(mainTabAtom);
+  const board = mainTab instanceof Project;
   const pickerFromRail = useAtomValue(boardPickerFromRailAtom);
   const pickerOpen = useAtomValue(boardPickerOpenAtom);
   const docked = !useAtomValue(floatingWorkspaceAtom) && !isClassroomMode;
@@ -234,7 +235,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         <RailButton
           label={t("shell.rail.library")}
           keyBindId="researchOpenLibrary"
-          active={activeTab instanceof LibraryTab}
+          active={(mainTab ?? activeTab) instanceof LibraryTab}
           onClick={() => openLibraryTab()}
         >
           <Library />
