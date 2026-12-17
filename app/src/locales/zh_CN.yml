@@ -3080,6 +3080,17 @@ research:
     retry: 重试
     retryHint: 读取失败，可重新读取或用系统程序打开。
     openSystem: 用系统程序打开
+    slides:
+      page: "{{page}} / {{total}}"
+      slide: 第 {{page}} 页
+      previous: 上一页
+      next: 下一页
+      notes: 讲稿（备注）
+      reload: 重新读取
+      empty: 这份 PPT 里没有页。
+      unsupported: 预览画不出这一块
+      hint: 这里只是预览，文字换行可能和 PowerPoint 里略有出入；要修改请用系统程序打开。
+      partial: 有 {{count}} 处内容画不出来或只画了大概，以 PowerPoint 里的为准。
     image:
       openInTab: 在新标签页打开
       clickHint: "{{key}} 点击"
@@ -3180,6 +3191,7 @@ research:
       annotationDestinationExists: 目标位置已有批注文件，已取消移动，未覆盖。
       annotationRollbackFailed: 文件移动失败，批注恢复也失败。请保留原位置、目标位置及其批注文件，检查磁盘后再操作。
       annotationReadOnly: 此批注只读，不能修改。
+      slidesUnreadable: 这个文件读不出来，可能不是 .pptx，或者已经损坏。
       fileChanged: 文件已被其他程序修改，未覆盖磁盘内容。请复制需要保留的编辑，再重新读取文件。
       pdfTimeout: PDF 读取或渲染超时，已停止处理。可以重试或用系统程序打开。
       pdfWorkerFailed: PDF 解析程序无法启动或已停止。请重试或用系统程序打开。

@@ -2212,3 +2212,17 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 
 - 内容是 0.3.3 加上第 173～176 条：灵感库打开就能记、PDF 里截图记灵感；Windows 上能找到装好的 Codex 转接器、启动本机 AI 不再弹黑窗口；内置 skill、组会 PPT 新模板和简图；AI 对话不再跟着白板走。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.3` 改成 `0.3.4`。
+
+### 178. 软件里直接看 PPT：`.pptx` 在标签页里预览（2026-12-17）
+
+- 以前 `.pptx` 只能交给系统里的 PowerPoint / WPS 打开，做完组会 PPT 想看一眼也得跳出去。现在在软件里开成一个标签页：左边一列缩略图，中间当前页，下面讲稿（备注），底栏翻页、「重新读取」、「用系统程序打开」。只看不改。
+- 从哪儿进：文件面板里点 `.pptx`（右键也能「在右侧分屏打开」）；汇报任务做完后底栏的「PPT」按钮（`ReportTask.tsx`，原来是交给系统打开）；AI 用 `export_slides` 导出后，除了汇报文档再开一个 PPT 预览（`SlideTools.ts`，给 AI 的说明和 `meeting-slides` skill 里的话一并改了）。`.docx`、`.xlsx` 等照旧交给系统。
+- 读文件（新文件 `SlideDeck.ts`）：`.pptx` 是个压缩包，用已有的 zip.js 解开，自己读里面的 XML，不调外部程序、不加新依赖。读出每页的背景、方框（矩形、圆角、圆）、文字、线和箭头（含直角折线）、图片、表格、分组，以及备注。
+  - 别的软件做的 PPT 靠版式和母版定位置和样式：占位框的位置、字号、加粗、对齐、上下对齐、项目符号、缩进按「本页 → 版式 → 母版」一层层找；颜色认主题色和它的深浅、透明度变化；版式、母版上的装饰和校徽垫在最下面。
+  - 画不了的不悄悄丢掉：图表、SmartArt 等在原位置画一个虚线框写「预览画不出这一块」；认不出的形状按矩形画，渐变按第一种颜色画，都记进这一页的「有几处和原样不同」，在底栏显示。动画、切换效果、艺术字、阴影不画。
+  - 不是 PPT 的文件报 `slidesUnreadable`，界面上给出「用系统程序打开」。
+- 画出来（新文件 `SlidesView.tsx`）：每页按原尺寸用普通网页元素画，再整体缩放到窗口大小；文字能选中复制。行距按 PowerPoint 的单倍行距（字号的 1.2 倍）。软件全局把圆角改成了超椭圆，幻灯片里单独改回正圆。键盘 ← → ↑ ↓、PageUp / PageDown、空格、Home / End 翻页；翻到哪页记在标签页上。回到窗口时文件改过了就自动重新读（AI 重新导出后不用关了再开）。
+- `DocumentTab.tsx`：标签页多一种 `slides`；`documentKindOf` 在原来的文件分类之上只多认 `.pptx`，没有改 `fileKindOf`，白板上的文件卡片和给 AI 的文件清单不受影响。`DocumentView.tsx` 按种类分给 `SlidesView`；`research-file-menu.tsx` 的「在右侧分屏打开」改成凡是能在标签页里开的都有。
+- 文案：`document.slides.*`、`document.errors.slidesUnreadable`（`zh_CN.yml`、`en.yml`，`zh_TW.yml` 用 sync-locales 生成）。
+- 测试：新增 `SlideDeck.test.ts`（本软件导出的 8 种图示共 11 页全部读出、没有一处画不了；手工拼的别处 PPT：占位框继承、主题色、分组缩放、表格和边线、折线、只有空格的项目符号、图表标成不支持、非 PPT 报错）、`SlidesView.test.tsx`（缩略图、键盘和点击翻页、备注、记住页码、文件改了重新读、读不了时的提示）；`DocumentTab.test.tsx`、`SlideTools.test.ts` 照新行为改；`research-file-menu.test.tsx`、`FileManagerWindow.test.tsx` 的替身补上 `documentKindOf`。
+- 对过的：把预览画出的页面和 PowerPoint 导出的图逐页并排比（1280×720）。本软件做的一份真实汇报 10 页基本一致；另外四份别处来源的共 30 页都能读出，抽看了其中 12 页：标题、正文、表格、图片位置一致，差别在原生图表只画成虚线框、斜切的标题条画成了矩形、个别项目符号偏小。预览的整个界面（缩略图栏、讲稿、底栏）用开发服务器单独挂出来看过；没有在打好包的软件里点开看过。

@@ -415,7 +415,7 @@ export async function viewSlideImages(input: { job: string; ids?: string[] }) {
   };
 }
 
-/** 交稿：核对不过的逐条退回；过了导出到 汇报/<名字>/，在标签页里打开报告，活动记录里记一笔 */
+/** 交稿：核对不过的逐条退回；过了导出到 汇报/<名字>/，在标签页里打开报告和 PPT 预览，活动记录里记一笔 */
 export async function exportSlides(input: { job: string; draft: unknown; clip?: boolean }) {
   const job = jobs.get(input.job);
   if (!job) return fail(EXPIRED);
@@ -440,12 +440,13 @@ export async function exportSlides(input: { job: string; draft: unknown; clip?: 
   void flushActivityLog();
   const { openDocumentFile } = await import("./DocumentTab");
   await openDocumentFile(result.markdownPath);
+  await openDocumentFile(result.pptxPath);
   return {
     success: true as const,
     pptx: result.pptxPath,
     report: result.markdownPath,
     folder: result.directory,
     warnings: result.warnings,
-    next: "告诉用户 PPT 和报告放在哪（报告已经在标签页里打开）；warnings 里的是讲之前要核对的地方，挑要紧的说。",
+    next: "告诉用户 PPT 和报告放在哪（都已经在标签页里打开，PPT 那一页是预览，可以直接翻看）；warnings 里的是讲之前要核对的地方，挑要紧的说。",
   };
 }

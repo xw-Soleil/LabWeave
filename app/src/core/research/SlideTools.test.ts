@@ -454,7 +454,8 @@ describe("export_slides", () => {
       since: "2026-12-04T10:00:00+08:00",
       until: expect.any(String),
     });
-    expect(mocks.opened).toHaveBeenCalledWith(`${folder}/报告.md`);
+    // 报告先开，PPT 预览后开，停在 PPT 上
+    expect(mocks.opened.mock.calls).toEqual([[`${folder}/报告.md`], [`${folder}/汇报.pptx`]]);
   });
 
   it("says why exporting failed in words the agent can pass on", async () => {

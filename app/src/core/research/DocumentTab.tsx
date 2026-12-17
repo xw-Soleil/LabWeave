@@ -5,7 +5,7 @@ import { activeResourceTabAtom, store, tabsAtom } from "@/state";
 import { exists } from "@tauri-apps/plugin-fs";
 import { open } from "@tauri-apps/plugin-shell";
 import i18next from "i18next";
-import { FileText, Image, NotebookPen } from "lucide-react";
+import { FileText, Image, NotebookPen, Presentation } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { toast } from "sonner";
 import { URI } from "vscode-uri";
@@ -48,11 +48,18 @@ export function documentError(error: unknown): string {
     "annotationDestinationExists",
     "annotationRollbackFailed",
     "annotationReadOnly",
+    "slidesUnreadable",
   ];
   if (known.includes(code)) return documentText(`errors.${code}`);
   if (error instanceof Error && error.name === "PasswordException") return documentText("errors.pdfLocked");
   return documentText("errors.failed", { error: code });
 }
+
+export type DocumentKind = "markdown" | "pdf" | "image" | "slides";
+
+/** 能在标签页里打开的文件是哪一种；.pptx 只在这里认，白板上的文件卡片、AI 读的文字版不管它 */
+export const documentKindOf = (path: string): DocumentKind | null =>
+  /\.pptx$/i.test(path) ? "slides" : fileKindOf(path);
 
 export class DocumentTab extends Tab {
   uri: URI;
@@ -73,6 +80,8 @@ export class DocumentTab extends Tab {
   pdfLocation: PdfLocation = { page: 1, scale: "fit-width" };
   /** 白板上的 PDF 摘录卡片双击过来：跳到这一页（从 1 数）并选中这条批注，阅读器处理完清空 */
   pdfTarget?: PdfTarget;
+  /** 看 PPT 时翻到第几页（从 0 数），切走标签页再回来还在这一页 */
+  slidesPage = 0;
   private loading?: Promise<void>;
   private readonly component = () => (
     <Suspense fallback={<div className="text-muted-foreground p-6">{documentText("loading")}</div>}>
@@ -82,7 +91,7 @@ export class DocumentTab extends Tab {
 
   constructor(
     public path: string,
-    readonly kind: "markdown" | "pdf" | "image",
+    readonly kind: DocumentKind,
   ) {
     super({});
     this.uri = URI.file(path);
@@ -115,7 +124,7 @@ export class DocumentTab extends Tab {
     return this.path.split("/").at(-1) ?? this.path;
   }
   override get icon() {
-    return this.kind === "markdown" ? NotebookPen : this.kind === "image" ? Image : FileText;
+    return { markdown: NotebookPen, image: Image, slides: Presentation, pdf: FileText }[this.kind];
   }
   override get hasUnsavedChanges() {
     return this.pendingAnnotations || (this.markdown?.dirty ?? this.annotations?.dirty ?? false);
@@ -287,8 +296,8 @@ export async function openDocumentFile(
   path: string,
   options?: { heading?: string; pdf?: PdfTarget },
 ): Promise<DocumentTab | undefined> {
-  const kind = fileKindOf(path);
-  if (kind !== "markdown" && kind !== "pdf" && kind !== "image") {
+  const kind = documentKindOf(path);
+  if (!kind) {
     await open(path);
     return;
   }

@@ -2865,6 +2865,17 @@ research:
     retry: Retry
     retryHint: Could not read the file. Reload or open it with a system app.
     openSystem: Open with system app
+    slides:
+      page: "{{page}} / {{total}}"
+      slide: Slide {{page}}
+      previous: Previous slide
+      next: Next slide
+      notes: Speaker notes
+      reload: Reload
+      empty: This deck has no slides.
+      unsupported: Not shown in the preview
+      hint: This is a preview; line breaks may differ slightly from PowerPoint. To edit, open it with a system app.
+      partial: "{{count}} item(s) are missing or only approximated here; PowerPoint shows the real thing."
     image:
       openInTab: Open in new tab
       clickHint: "{{key}}-click"
@@ -2965,6 +2976,7 @@ research:
       annotationDestinationExists: An annotation file already exists at the destination. The move was cancelled without overwriting it.
       annotationRollbackFailed: The file move and annotation rollback failed. Keep both locations and their annotation files, and check the disk.
       annotationReadOnly: This annotation is read only.
+      slidesUnreadable: Can't read this file. It may not be a .pptx, or it may be damaged.
       fileChanged: The file changed in another app and was not overwritten. Copy any edits you want to keep, then reload.
       pdfTimeout: PDF reading or rendering timed out and was stopped. Retry or open it with a system app.
       pdfWorkerFailed: The PDF worker could not start or has stopped. Retry or open it with a system app.

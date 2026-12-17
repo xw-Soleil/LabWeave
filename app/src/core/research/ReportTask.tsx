@@ -11,6 +11,7 @@ import { retryResearchReportExport, type ReportProgress, type ResearchReportResu
 
 /*
  * 汇报在后台生成：任务的状态，和窗口左下角的小条（进度、取消、打开报告和 PPT、导出失败后重新导出）。
+ * 报告和 PPT 都在标签页里打开（PPT 是预览，见 SlidesView.tsx）。
  * 任务状态和小条出自同伴 cleverfool-rnh 的 PR（xw-Soleil/LabWeave 第 1 号）里的 ResearchProgressDialog.tsx；
  * 他那个选周、填重点的对话框没有搬，材料在阶段小结整理时就挑好了（StageReviewTray.tsx）。
  */
@@ -180,7 +181,12 @@ export function ReportTaskBar() {
             <FileText />
             {t("openReport")}
           </Button>
-          <Button size="sm" variant="ghost" className={small} onClick={() => openOutside(task.result!.pptxPath)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className={small}
+            onClick={() => void openReport(task.result!.pptxPath).catch(fail)}
+          >
             <Presentation />
             {t("openSlides")}
           </Button>

@@ -12,7 +12,11 @@ const mocks = vi.hoisted(() => ({
   reveal: vi.fn(),
 }));
 vi.mock("@/core/research/ResearchRename", () => ({ moveResearchFile: vi.fn() }));
-vi.mock("@/core/research/DocumentTab", () => ({ documentError: String, openDocumentFile: vi.fn() }));
+vi.mock("@/core/research/DocumentTab", () => ({
+  documentError: String,
+  documentKindOf: (path: string) => (/\.(md|pdf|pptx)$/i.test(path) ? "document" : null),
+  openDocumentFile: vi.fn(),
+}));
 vi.mock("@/core/research/ResearchFolder", () => ({
   ResearchFolder: { duplicateFile: mocks.duplicate, listFolders: vi.fn(), toRelative: (path: string) => path },
 }));

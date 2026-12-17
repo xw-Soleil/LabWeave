@@ -144,12 +144,17 @@ describe("document tab actions", () => {
       expect(store.get(activeResourceTabAtom)).toBe(first);
     },
   );
-  it("opens images in a tab of this app and leaves Office files to the system", async () => {
+  it("opens images and decks in a tab of this app and leaves other Office files to the system", async () => {
+    // 每个文件各是各的（默认的假 stat 给所有路径同一个编号，会被当成同一份）
+    mocks.stat.mockImplementation(async (path: string) => ({ isFile: true, dev: 2, ino: path.length }));
     const image = await openDocumentFile("/r/a.png");
+    const deck = await openDocumentFile("/r/汇报.PPTX");
     await openDocumentFile("/r/a.docx");
+    await openDocumentFile("/r/old.ppt");
     expect(image?.kind).toBe("image");
-    expect(mocks.open.mock.calls).toEqual([["/r/a.docx"]]);
-    expect(store.get(tabsAtom)).toEqual([image]);
+    expect(deck?.kind).toBe("slides");
+    expect(mocks.open.mock.calls).toEqual([["/r/a.docx"], ["/r/old.ppt"]]);
+    expect(store.get(tabsAtom)).toEqual([image, deck]);
   });
   it("does not reuse a stale inode after the original path has been replaced", async () => {
     const first = await openDocumentFile("/r/a.md");
