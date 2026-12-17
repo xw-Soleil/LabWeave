@@ -398,6 +398,60 @@ describe("LocalAgent session controls", () => {
     expect(f.statuses.some((status) => status.kind === "agent-error")).toBe(false);
   });
 
+  it("Antigravity 按当前模型报告思考强度，切换用真实配置 ID，固定强度模型不沿用旧档位", async () => {
+    const model = {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select" as const,
+      currentValue: "gemini-4-neon",
+      options: [
+        { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+        { value: "orchestrator", name: "Orchestrator" },
+      ],
+    };
+    const f = controlFixture({
+      sessionId: "s1",
+      configOptions: [
+        model,
+        {
+          id: "effort-picker",
+          name: "Thinking Level",
+          category: "thought_level",
+          type: "select",
+          currentValue: "high",
+          options: [
+            { value: "medium", name: "Medium" },
+            { value: "high", name: "High" },
+            { value: "xhigh", name: "Extra" },
+          ],
+        },
+      ],
+    });
+    const connection = await f.start("antigravity");
+    await connection.openSession(session);
+    expect(f.controls.at(-1)?.thoughtLevel?.current).toBe("high");
+    expect(f.setConfig).not.toHaveBeenCalled();
+    await connection.setThoughtLevel("xhigh");
+    expect(f.setConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: { sessionId: "s1", configId: "effort-picker", value: "xhigh" } }),
+    );
+    expect(f.controls.at(-1)?.thoughtLevel?.current).toBe("xhigh");
+    await expect(connection.setThoughtLevel("max")).rejects.toMatchObject({ reason: "protocol" });
+    await f.peer.client.notify(methods.client.session.update, {
+      sessionId: "s1",
+      update: {
+        sessionUpdate: "config_option_update",
+        configOptions: [{ ...model, currentValue: "orchestrator" }],
+      },
+    });
+    await vi.waitFor(() => expect(f.controls.at(-1)?.currentModel).toBe("orchestrator"));
+    expect(f.controls.at(-1)?.thoughtLevel).toBeUndefined();
+    await expect(connection.setThoughtLevel("medium")).rejects.toMatchObject({ reason: "protocol" });
+    expect(f.setConfig).toHaveBeenCalledTimes(1);
+    expect(f.setMode).not.toHaveBeenCalled();
+  });
+
   it("旧 models 可以读，但没有 config option 不能切换模型", async () => {
     const f = controlFixture({ ...codexSession, configOptions: undefined });
     const connection = await f.start();

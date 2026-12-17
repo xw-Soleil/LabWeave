@@ -404,6 +404,17 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
           { value: "model-2", name: "Two" },
         ],
       },
+      {
+        id: "thought_level",
+        name: "Thinking Level",
+        category: "thought_level",
+        type: "select" as const,
+        currentValue: "high",
+        options: [
+          { value: "low", name: "Low" },
+          { value: "high", name: "High" },
+        ],
+      },
     ];
     let fail = false;
     const f = await setup((app) =>
@@ -429,6 +440,7 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
       commands: [],
     });
     await expect(f.transport.setMode("read-only")).rejects.toMatchObject({ reason: "protocol" });
+    await expect(f.transport.setThoughtLevel("low")).rejects.toMatchObject({ reason: "protocol" });
     await f.transport.prepareSession(f.chatId);
     expect(f.prompts).toHaveLength(0);
     // 照程序自己的默认配置，不替用户切换
@@ -440,11 +452,15 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
     const count = listener.mock.calls.length;
     await f.transport.setMode("read-only");
     await f.transport.setModel("model-2");
+    await f.transport.setThoughtLevel("low");
+    expect(f.controls.at(-1)?.thoughtLevel?.current).toBe("low");
     expect(listener).toHaveBeenCalledTimes(count);
     expect(f.controls.at(-1)).toMatchObject({ currentMode: "read-only", currentModel: "model-2" });
     fail = true;
     await expect(f.transport.setMode("agent")).rejects.toMatchObject({ reason: "protocol" });
     await expect(f.transport.setModel("model-1")).rejects.toMatchObject({ reason: "protocol" });
+    await expect(f.transport.setThoughtLevel("high")).rejects.toMatchObject({ reason: "protocol" });
+    expect(f.controls.at(-1)?.thoughtLevel?.current).toBe("low");
     expect(f.controls.at(-1)).toMatchObject({ currentMode: "read-only", currentModel: "model-2" });
     expect(f.statuses.at(-1)).toMatchObject({ kind: "ready" });
     await f.transport.dispose();

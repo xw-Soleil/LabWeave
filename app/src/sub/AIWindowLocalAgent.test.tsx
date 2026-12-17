@@ -16,7 +16,7 @@ vi.mock("@/sub/SettingsWindow", () => ({ default: { open: vi.fn() } }));
 vi.mock("@/sub/SettingsWindow/settings", () => ({ setSettingsInitialPage: vi.fn() }));
 vi.mock("streamdown", () => ({ Streamdown: () => null }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
-import { LocalAgentNotice, useLocalAgentStatus } from "./AIWindowLocalAgent";
+import { LocalAgentModelMenu, LocalAgentNotice, useLocalAgentStatus } from "./AIWindowLocalAgent";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -57,6 +57,59 @@ async function show(
     ),
   );
 }
+
+describe("local agent model menu", () => {
+  it("在当前模型菜单切换思考强度，换成固定档位的模型后隐藏，忙时禁用", async () => {
+    const i18n = createInstance();
+    const locale = parse(readFileSync(path.resolve("app/src/locales/zh_CN.yml"), "utf8"));
+    await i18n.init({ lng: "zh_CN", resources: { zh_CN: { research: locale.research } } });
+    const selectLevel = vi.fn();
+    const selectModel = vi.fn();
+    const renderMenu = (adjustable: boolean, disabled = false) =>
+      act(async () =>
+        root.render(
+          <I18nextProvider i18n={i18n}>
+            <LocalAgentModelMenu
+              controls={{
+                modes: [],
+                currentMode: null,
+                models: [{ id: "neon", name: "Gemini 4 Neon" }],
+                currentModel: "neon",
+                commands: [],
+                thoughtLevel: adjustable
+                  ? {
+                      configId: "thought_level",
+                      current: "high",
+                      options: [
+                        { id: "low", name: "Low" },
+                        { id: "high", name: "High" },
+                      ],
+                    }
+                  : undefined,
+              }}
+              disabled={disabled}
+              onSelect={selectModel}
+              onSelectThoughtLevel={selectLevel}
+            />
+          </I18nextProvider>,
+        ),
+      );
+    await renderMenu(true);
+    const trigger = container.querySelector("button")!;
+    expect(trigger.getAttribute("aria-label")).toContain("思考强度 高");
+    await act(async () => {
+      trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    const levels = document.querySelector('[aria-label="思考强度"]');
+    expect(levels?.querySelector('[aria-checked="true"]')?.textContent).toBe("高");
+    await act(async () => levels!.querySelector<HTMLElement>('[role="menuitemradio"]')!.click());
+    expect(selectLevel).toHaveBeenCalledWith("low");
+    expect(selectModel).not.toHaveBeenCalled();
+    await renderMenu(false, true);
+    expect(trigger.textContent).toBe("Gemini 4 Neon");
+    expect(trigger.disabled).toBe(true);
+  });
+});
 
 describe("local agent restoration notice", () => {
   it.each(["zh_CN", "en"])("explains recovery in %s without exposing legacy diagnostics", async (language) => {

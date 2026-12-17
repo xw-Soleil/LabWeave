@@ -1060,9 +1060,9 @@ function AIChatPanel({
     localAgent.prepareSession(session.id).catch(() => undefined);
   }, [localAgent, session.id, sessionLoaded]);
 
-  function switchAgentControl(kind: "mode" | "model", id: string) {
+  function switchAgentControl(action: "setMode" | "setModel" | "setThoughtLevel", id: string) {
     if (!localAgent) return;
-    (kind === "mode" ? localAgent.setMode(id) : localAgent.setModel(id)).catch((error) =>
+    localAgent[action](id).catch((error) =>
       toast.error(
         t("ai.composer.switchFailed", {
           detail: error instanceof Error ? error.message : String(error),
@@ -1510,12 +1510,13 @@ function AIChatPanel({
                 <LocalAgentModeMenu
                   controls={agentControls}
                   disabled={requesting || !sessionLoaded || agentStatus?.kind !== "ready"}
-                  onSelect={(id) => switchAgentControl("mode", id)}
+                  onSelect={(id) => switchAgentControl("setMode", id)}
                 />
                 <LocalAgentModelMenu
                   controls={agentControls}
                   disabled={requesting || !sessionLoaded || agentStatus?.kind !== "ready"}
-                  onSelect={(id) => switchAgentControl("model", id)}
+                  onSelect={(id) => switchAgentControl("setModel", id)}
+                  onSelectThoughtLevel={(id) => switchAgentControl("setThoughtLevel", id)}
                 />
               </>
             )}

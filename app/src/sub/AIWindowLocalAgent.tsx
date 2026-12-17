@@ -195,32 +195,64 @@ export function LocalAgentModelMenu({
   controls,
   disabled,
   onSelect,
+  onSelectThoughtLevel,
 }: {
   controls: LocalAgentSessionControls;
   disabled: boolean;
   onSelect: (id: string) => void;
+  onSelectThoughtLevel: (id: string) => void;
 }) {
   const { t } = useTranslation("research");
-  if (controls.models.length === 0) return null;
+  const thought = controls.thoughtLevel;
+  const levels =
+    thought && thought.options.length > 1
+      ? thought.options.map((item) => ({
+          ...item,
+          name: t(`ai.composer.thoughtLevels.${item.id}`, { defaultValue: item.name }),
+        }))
+      : [];
+  if (!controls.models.length && !levels.length) return null;
   const current = controls.models.find((model) => model.id === controls.currentModel);
+  const label = current?.name ?? controls.currentModel ?? t("ai.composer.model");
+  const level = levels.find((item) => item.id === thought?.current)?.name;
+  const title = level ? `${label} · ${t("ai.composer.thoughtLevel")} ${level}` : label;
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={disabled}
-        className={composerMenuTriggerClass}
-        title={current?.name ?? t("ai.composer.model")}
-      >
-        <span className="truncate">{current?.name ?? controls.currentModel ?? t("ai.composer.model")}</span>
+      <DropdownMenuTrigger disabled={disabled} className={composerMenuTriggerClass} title={title} aria-label={title}>
+        <span className="truncate">{label}</span>
+        {level && <span className="max-w-14 shrink-0 truncate">· {level}</span>}
         <ChevronDown className="size-3 shrink-0" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="max-h-80 w-64 overflow-y-auto">
-        <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
-          {t("ai.composer.model")}
-        </DropdownMenuLabel>
+        {thought && levels.length > 0 && (
+          <>
+            <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+              {t("ai.composer.thoughtLevel")}
+            </DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              aria-label={t("ai.composer.thoughtLevel")}
+              value={thought.current}
+              onValueChange={onSelectThoughtLevel}
+              className="grid grid-cols-2"
+            >
+              {levels.map((item) => (
+                <DropdownMenuRadioItem key={item.id} value={item.id} disabled={disabled}>
+                  <ChoiceText name={item.name} description={item.description} />
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            {controls.models.length > 0 && <DropdownMenuSeparator />}
+          </>
+        )}
+        {controls.models.length > 0 && (
+          <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">
+            {t("ai.composer.model")}
+          </DropdownMenuLabel>
+        )}
         <DropdownMenuRadioGroup value={controls.currentModel ?? ""} onValueChange={onSelect}>
           {controls.models.map((model) => (
-            <DropdownMenuRadioItem key={model.id} value={model.id}>
+            <DropdownMenuRadioItem key={model.id} value={model.id} disabled={disabled}>
               <ChoiceText name={model.name} description={model.description} />
             </DropdownMenuRadioItem>
           ))}

@@ -94,7 +94,7 @@ const LOCAL_AGENT_CATALOG: &[LocalAgentDefinition] = &[
         host_env: None,
         login_command: Some("agy login"),
         homepage: "https://antigravity.google/",
-        tested: false,
+        tested: true,
     },
     LocalAgentDefinition {
         id: "gemini",
@@ -1455,7 +1455,7 @@ mod tests {
                 "agy",
                 Some("agy login"),
                 None,
-                false,
+                true,
             ),
             ("gemini", "gemini", &["--acp"], "gemini", None, None, false),
             ("kimi", "kimi", &["acp"], "kimi", None, None, false),

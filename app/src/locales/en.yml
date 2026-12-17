@@ -1156,7 +1156,7 @@ settings:
     options:
       codex: Codex
       claude: Claude Code
-      antigravity: Antigravity (untested)
+      antigravity: Antigravity
       gemini: Gemini CLI (untested)
       kimi: Kimi Code (untested)
       cursor: Cursor (untested)
@@ -3783,6 +3783,14 @@ research:
       source: AI in use
       sourceNotReady: Setup incomplete
       model: Model
+      thoughtLevel: Thinking effort
+      thoughtLevels:
+        none: None
+        low: Low
+        medium: Medium
+        high: High
+        xhigh: Extra
+        max: Max
       mode: Permission mode
       send: Send
       stop: Stop

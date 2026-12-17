@@ -576,6 +576,12 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
     await this.connection.setModel(id);
   }
 
+  async setThoughtLevel(id: string): Promise<void> {
+    if (!this.connection || this.status.kind !== "ready" || this.lifetime.signal.aborted)
+      throw new LocalAgentError("protocol");
+    await this.connection.setThoughtLevel(id);
+  }
+
   private setStatus(status: LocalAgentStatus): void {
     this.status = status;
     this.statusListeners.forEach((listener) => listener(status));

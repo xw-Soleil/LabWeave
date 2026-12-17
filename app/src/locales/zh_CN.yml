@@ -1390,7 +1390,7 @@ settings:
     options:
       codex: Codex
       claude: Claude Code
-      antigravity: Antigravity（未实测）
+      antigravity: Antigravity
       gemini: Gemini CLI（未实测）
       kimi: Kimi Code（未实测）
       cursor: Cursor（未实测）
@@ -3998,6 +3998,14 @@ research:
       source: 使用的 AI
       sourceNotReady: 设置未完成
       model: 模型
+      thoughtLevel: 思考强度
+      thoughtLevels:
+        none: 关闭
+        low: 低
+        medium: 中
+        high: 高
+        xhigh: 超高
+        max: 最高
       mode: 权限模式
       send: 发送
       stop: 停止

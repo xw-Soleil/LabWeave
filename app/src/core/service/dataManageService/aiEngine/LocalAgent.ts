@@ -36,6 +36,7 @@ export type LocalAgentSessionControls = {
   currentMode: string | null;
   models: LocalAgentChoice[];
   currentModel: string | null;
+  thoughtLevel?: { configId: string; current: string; options: LocalAgentChoice[] };
   commands: LocalAgentCommand[];
 };
 
@@ -461,6 +462,9 @@ export class LocalAgentConnection {
     if (response.configOptions != null) {
       const mode = response.configOptions.find((option) => option.category === "mode" && option.type === "select");
       const model = response.configOptions.find((option) => option.category === "model" && option.type === "select");
+      const thought = response.configOptions.find(
+        (option) => option.category === "thought_level" && option.type === "select",
+      );
       const choices = (option: typeof mode): LocalAgentChoice[] =>
         option?.type === "select"
           ? option.options
@@ -474,6 +478,11 @@ export class LocalAgentConnection {
         currentMode: mode?.type === "select" ? mode.currentValue : null,
         models: choices(model),
         currentModel: model?.type === "select" ? model.currentValue : null,
+        // 强度随模型变化，新的配置没有这个选项时不能沿用上一个模型的档位。
+        thoughtLevel:
+          thought?.type === "select"
+            ? { configId: thought.id, current: thought.currentValue, options: choices(thought) }
+            : undefined,
         commands: state.controls.commands,
       };
     } else {
@@ -501,6 +510,7 @@ export class LocalAgentConnection {
             description: model.description ?? undefined,
           })),
           currentModel: models.currentModelId,
+          thoughtLevel: undefined,
         };
       }
     }
@@ -515,13 +525,21 @@ export class LocalAgentConnection {
     await this.setControl("model", id);
   }
 
-  private async setControl(kind: "mode" | "model", id: string): Promise<void> {
+  async setThoughtLevel(id: string): Promise<void> {
+    await this.setControl("thoughtLevel", id);
+  }
+
+  private async setControl(kind: "mode" | "model" | "thoughtLevel", id: string): Promise<void> {
     const sessionId = this.sessionId;
     const state = sessionId ? this.sessionControls.get(sessionId) : undefined;
     if (!sessionId || !state || this.disposed) throw new LocalAgentError("protocol");
-    const configId = kind === "mode" ? state.modeConfigId : state.modelConfigId;
-    const choices = kind === "mode" ? state.controls.modes : state.controls.models;
-    if (!choices.some((choice) => choice.id === id) || (kind === "model" && !configId))
+    const { thoughtLevel } = state.controls;
+    const { configId, choices } = {
+      mode: { configId: state.modeConfigId, choices: state.controls.modes },
+      model: { configId: state.modelConfigId, choices: state.controls.models },
+      thoughtLevel: { configId: thoughtLevel?.configId, choices: thoughtLevel?.options },
+    }[kind];
+    if (!choices?.some((choice) => choice.id === id) || (kind !== "mode" && !configId))
       throw new LocalAgentError("protocol");
     try {
       const response: Partial<NewSessionResponse> | null = configId
@@ -530,7 +548,12 @@ export class LocalAgentConnection {
       if (response?.configOptions != null) {
         this.readControls(response, sessionId);
       } else {
-        state.controls = { ...state.controls, [kind === "mode" ? "currentMode" : "currentModel"]: id };
+        if (kind === "thoughtLevel") {
+          if (state.controls.thoughtLevel !== thoughtLevel || !thoughtLevel) return;
+          state.controls = { ...state.controls, thoughtLevel: { ...thoughtLevel, current: id } };
+        } else {
+          state.controls = { ...state.controls, [kind === "mode" ? "currentMode" : "currentModel"]: id };
+        }
         if (sessionId === this.sessionId) this.options.onControls(state.controls);
       }
     } catch (error) {
