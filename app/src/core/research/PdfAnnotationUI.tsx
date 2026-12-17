@@ -85,6 +85,8 @@ export function usePdfAnnotations(
   reveal: () => void,
 ) {
   const [tool, setTool] = useState<Tool>("select");
+  const [filterText, setFilterText] = useState("");
+  const [filterColor, setFilterColor] = useState("");
   const [color, setColor] = useState<string>(annotationColors.yellow);
   const [selected, setSelected] = useState("");
   const [menu, setMenu] = useState(false);
@@ -323,6 +325,10 @@ export function usePdfAnnotations(
     commit,
     edit,
     history,
+    filterText,
+    setFilterText,
+    filterColor,
+    setFilterColor,
     external,
     receiveExternal,
     scanExternal,
@@ -444,7 +450,13 @@ function Colors({
   );
 }
 
-export function PdfAnnotationToolbar({ controller: c }: { controller: AnnotationController }) {
+export function PdfAnnotationToolbar({
+  controller: c,
+  className,
+}: {
+  controller: AnnotationController;
+  className?: string;
+}) {
   const reload = async () => {
     if (
       c.tab.hasUnsavedChanges &&
@@ -461,7 +473,7 @@ export function PdfAnnotationToolbar({ controller: c }: { controller: Annotation
       <div
         role="toolbar"
         aria-label={t("annotation.tools")}
-        className="flex flex-wrap items-center gap-1 border-b px-2 py-1"
+        className={cn("flex flex-wrap items-center gap-1 border-b px-2 py-1", className)}
       >
         {Object.entries(tools).map(([name, Icon]) => (
           <Button
@@ -923,8 +935,7 @@ export function PdfAnnotationSidebar({
   jump: (page: number, x: number, y: number) => void;
   onSend?: (annotation: PdfAnnotation, board: BoardChoice) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [color, setColor] = useState("");
+  const { filterText: query, setFilterText: setQuery, filterColor: color, setFilterColor: setColor } = c;
   const scan = c.scanExternal;
   useEffect(() => {
     void scan();

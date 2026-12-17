@@ -3,6 +3,7 @@ import TabContextMenu from "./tab-context-menu";
 import { Project, ProjectState } from "@/core/Project";
 import { documentRedesignAtom } from "@/core/research/DocumentLayoutPreview";
 import { isPdfTab, KeptPdfTabs } from "@/core/research/KeptPdfTabs";
+import { KeptLibraryTab, LibraryTab } from "@/core/research/LibraryTab";
 import { findResearchPanelTab, peekLeftSide } from "@/core/research/ResearchSession";
 import { SinceLastToggle } from "@/core/research/SinceLastToggle";
 import { NodeStrip } from "@/core/research/NodeStrip";
@@ -789,6 +790,7 @@ export default function DockedArea({
       <section
         key={group.id}
         data-pg-tab-group-id={group.id}
+        data-pg-pdf-panels={`${leftPinned}-${rightPinned}-${focused}`}
         className={cn("relative size-full min-h-0 min-w-0", CLIPPED)}
         onPointerDownCapture={() => focusGroupTab(activeTab)}
         onScroll={keepUnscrolled}
@@ -804,13 +806,21 @@ export default function DockedArea({
                 : { top: DOCKED_TOP, left: pageLeft, right: pageRight, bottom: 0 }
           }
         >
-          {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
+          {activeTab &&
+            !isPdfTab(activeTab) &&
+            !(activeTab instanceof LibraryTab) &&
+            React.createElement(activeTab.getComponent())}
         </div>
+        <KeptLibraryTab
+          tabs={groupTabs}
+          activeTab={activeTab}
+          style={{ top: DOCKED_TOP, left: pageLeft, right: pageRight, bottom: 0 }}
+        />
         <KeptPdfTabs
           groupId={group.id}
           tabs={groupTabs}
           activeTab={activeTab}
-          className="absolute bottom-0 transition-[left,right] duration-200 ease-out motion-reduce:transition-none"
+          className="absolute bottom-0"
           style={pageStyle}
         />
         <div

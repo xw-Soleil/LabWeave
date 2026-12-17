@@ -345,19 +345,47 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(TestWorker.instances[0].terminate).not.toHaveBeenCalled();
   });
 
-  it("keeps the sidebar, annotation tools and system opener accessible from the compact toolbar", async () => {
+  it("shows the original annotation tools and opens filters directly in the redesigned reader", async () => {
     store.set(documentRedesignAtom, true);
     await show(new DocumentTab("/r/a.pdf", "pdf"));
     expect(container.querySelector("aside")).toBeNull();
-    await click("pdf.toggleSidebar");
-    expect(container.querySelector("aside")).not.toBeNull();
-    await click("annotation.tools");
+    const toolbar = button("annotation.select").closest('[role="toolbar"]')!;
+    expect(toolbar.classList.contains("hidden")).toBe(false);
+    for (const tool of [
+      "select",
+      "highlight",
+      "underline",
+      "note",
+      "text",
+      "image",
+      "ink",
+      "eraser",
+      "color",
+      "undo",
+      "redo",
+    ]) {
+      expect(toolbar.contains(button(`annotation.${tool}`))).toBe(true);
+    }
+    expect(toolbar.contains(button("save"))).toBe(true);
+    expect(toolbar.contains(button("reload"))).toBe(true);
+    expect(button("pdf.copy")).not.toBeNull();
     await click("annotation.highlight");
     expect(button("annotation.highlight").getAttribute("aria-pressed")).toBe("true");
-    await click("annotation.tools");
-    expect(button("annotation.tools").getAttribute("aria-expanded")).toBe("false");
-    await click("annotation.tools");
+    await boardMenu(button("modes.more"));
+    const toggle = document.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!;
+    await act(async () => toggle.click());
+    expect(toolbar.classList.contains("hidden")).toBe(true);
+    await click("pdf.annotations");
+    expect(toolbar.classList.contains("hidden")).toBe(false);
     expect(button("annotation.select").getAttribute("aria-pressed")).toBe("true");
+    const filter = () => container.querySelector<HTMLInputElement>('[aria-label="document.annotation.filter"]')!;
+    await type(filter(), "example");
+    await click("pdf.toggleSidebar");
+    expect(container.querySelector("aside")).toBeNull();
+    await click("pdf.annotations");
+    expect(filter().value).toBe("example");
+    expect(container.querySelectorAll('aside [role="tab"]')).toHaveLength(3);
+    expect(TestWorker.instances).toHaveLength(1);
     const items = await boardMenu(button("modes.more"));
     const open = items.find((item) => item.textContent === "document.openSystem")!;
     await act(async () => open.click());
@@ -531,6 +559,62 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(sidebar.style.width).toBe(`${initialWidth + 64}px`);
     await act(async () => divider.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     expect(sidebar.style.width).toBe("320px");
+  });
+
+  it.each(["fit-width", "fit-page", 1.8])("moves the same PDF layer across sidebar toggles at %s", async (mode) => {
+    store.set(documentRedesignAtom, true);
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    tab.pdfLocation = { page: 1, scale: mode };
+    await show(tab);
+    const viewport = container.querySelector<HTMLElement>(".pg-document-pdf")!;
+    const area = viewport.closest<HTMLElement>("[data-reader-panel]")!;
+    const cancel = vi.fn();
+    const animate = vi.fn((frames: { transform: string }[]) => ({
+      frames,
+      cancel,
+      playState: "running",
+    }));
+    Object.defineProperty(viewport, "animate", { value: animate });
+    const resizeTo = async (width: number) => {
+      vi.spyOn(area, "getBoundingClientRect").mockReturnValue({
+        left: 800 - width,
+        top: 0,
+        width,
+        height: 600,
+      } as DOMRect);
+      vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth")!.get!).mockReturnValue(width);
+      vi.mocked(Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!.get!).mockReturnValue(width);
+      await act(async () => resize.forEach((callback) => callback()));
+    };
+    const percent = () => Number(button("pdf.zoom").textContent!.replace("%", ""));
+    const before = percent();
+    await click("pdf.toggleSidebar");
+    await resizeTo(320);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate).toHaveBeenLastCalledWith(
+      [
+        expect.objectContaining({ transform: expect.stringContaining("translate(-240px, 0px)") }),
+        { transform: "none" },
+      ],
+      expect.objectContaining({ duration: 200 }),
+    );
+    if (typeof mode === "number") expect(percent()).toBe(180);
+    else expect(percent()).toBeLessThan(before);
+    const transform = animate.mock.calls[0][0][0].transform;
+    const scale = Number(transform.match(/scale\(([^)]+)\)/)?.[1]);
+    expect(scale).toBeCloseTo(before / percent(), 1);
+    expect(tab.pdfLocation.scale).toBe(mode);
+    await resizeTo(318);
+    expect(animate).toHaveBeenCalledTimes(1);
+    await click("pdf.toggleSidebar");
+    expect(cancel).not.toHaveBeenCalled();
+    await resizeTo(800);
+    expect(cancel).toHaveBeenCalled();
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(percent()).toBe(before);
+    expect(tab.pdfLocation.scale).toBe(mode);
+    expect(container.querySelector(".pg-document-pdf")).toBe(viewport);
+    expect(TestWorker.instances).toHaveLength(1);
   });
 
   it.each(["fit-width", "fit-page"])("restores %s and recalculates it on viewport resize", async (mode) => {

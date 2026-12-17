@@ -2,7 +2,7 @@ import { Settings } from "@/core/service/Settings";
 import { invoke } from "@tauri-apps/api/core";
 import { copyFile, exists, lstat, mkdir, open, readDir, readFile, remove, rename } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { noteLibraryItem } from "./ActivityLog";
 import { documentKey, documentPath } from "./DocumentFile";
 import {
@@ -81,7 +81,9 @@ export interface LibraryState {
   snapshot: LibrarySnapshot | null;
   loading: boolean;
   error: Error | null;
-  /** 只重读修改时间变了的条目：切回窗口、鼠标移进文献库、自己改完之后都用这个 */
+  /** 切回窗口、鼠标移进文献库时合并短时间内的检查。 */
+  checkForChanges: () => Promise<void>;
+  /** 自己改完后立即检查，只重读修改时间变了的条目。 */
   refresh: () => Promise<void>;
   /** 整个重读一遍，给「刷新」按钮用 */
   reloadAll: () => Promise<void>;
@@ -91,7 +93,7 @@ const itemsName = "条目";
 const concurrency = 8;
 let authorization: { setting: string; canonical?: string; task: Promise<string> } | undefined;
 const writes = new Map<string, Promise<unknown>>();
-/** 标签切走时界面会卸载；读好的内容留在这里，切回来先显示它，再在后台比一遍修改时间 */
+/** 关闭文献库再打开时先显示读好的内容，再在后台比一遍修改时间。 */
 let kept: { root: string; snapshot: LibrarySnapshot; stamps: LibraryStamps } | undefined;
 /** 启动后正在预读的那一次（见 preloadLibrary）。这时打开文献库就等它读完，不另读一遍 */
 let warming: { root: string; done: Promise<void> } | undefined;
@@ -932,12 +934,14 @@ export function loadedLibraryTags(root: string): string[] {
   return [...new Set(kept.snapshot.items.filter((item) => !item.trashed).flatMap((item) => item.tags))];
 }
 
-export function useLibrary(root: string | null): LibraryState {
-  const [state, setState] = useState<{ root: string | null } & Omit<LibraryState, "refresh" | "reloadAll">>(() => {
+export function useLibrary(root: string | null, pane?: RefObject<HTMLElement | null>): LibraryState {
+  type State = { root: string | null } & Pick<LibraryState, "snapshot" | "loading" | "error">;
+  const [state, setState] = useState<State>(() => {
     const snapshot = kept?.root === root ? kept.snapshot : null;
     return { root, snapshot, loading: !!root && !snapshot, error: null };
   });
-  const actions = useRef({ refresh: async () => {}, reloadAll: async () => {} });
+  const actions = useRef({ check: async () => {}, refresh: async () => {}, reloadAll: async () => {} });
+  const checkForChanges = useCallback(() => actions.current.check(), []);
   const refresh = useCallback(() => actions.current.refresh(), []);
   const reloadAll = useCallback(() => actions.current.reloadAll(), []);
   useEffect(() => {
@@ -994,14 +998,14 @@ export function useLibrary(root: string | null): LibraryState {
     };
     // 用户定的是「切回来时刷新」，不装实时监听：切回窗口、鼠标移进文献库时比一遍修改时间
     const check = () => {
-      if (Date.now() - lastCheck < 1500) return pending;
+      if (pane?.current?.closest("[inert]") || Date.now() - lastCheck < 1500) return pending;
       lastCheck = Date.now();
       return reload(false);
     };
     const onVisible = () => {
       if (document.visibilityState === "visible") void check();
     };
-    actions.current = { refresh: () => reload(false), reloadAll: () => reload(true) };
+    actions.current = { check, refresh: () => reload(false), reloadAll: () => reload(true) };
     publish(!!root && !snapshot, null);
     if (root) {
       void reload(!snapshot);
@@ -1012,12 +1016,12 @@ export function useLibrary(root: string | null): LibraryState {
       stopped = true;
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", onVisible);
-      actions.current = { refresh: async () => {}, reloadAll: async () => {} };
+      actions.current = { check: async () => {}, refresh: async () => {}, reloadAll: async () => {} };
     };
-  }, [root]);
+  }, [root, pane]);
   return state.root === root
-    ? { ...state, refresh, reloadAll }
-    : { snapshot: null, loading: !!root, error: null, refresh, reloadAll };
+    ? { ...state, checkForChanges, refresh, reloadAll }
+    : { snapshot: null, loading: !!root, error: null, checkForChanges, refresh, reloadAll };
 }
 
 type LibraryStamps = { manifest: string; items: Map<string, string> };

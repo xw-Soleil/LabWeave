@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as disk from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as nativeJoin } from "node:path";
-import { act, createElement } from "react";
+import { act, createElement, useRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { parse } from "yaml";
 import { readFileSync } from "node:fs";
@@ -704,8 +704,9 @@ describe("collections, queries and counts", () => {
 });
 
 function Probe({ path }: { path: string | null }) {
-  state = useLibrary(path);
-  return null;
+  const pane = useRef<HTMLDivElement>(null);
+  state = useLibrary(path, pane);
+  return createElement("div", { ref: pane });
 }
 async function mount(path: string | null) {
   view ??= createRoot(document.createElement("div"));
@@ -846,6 +847,29 @@ describe("useLibrary refresh when the user comes back", () => {
     });
     expect(fs.readDir).not.toHaveBeenCalled();
     expect(noteReads()).toEqual([]);
+  });
+
+  it("skips hidden tabs and shares a single file check across window focus and pointer entry", async () => {
+    await item("One");
+    const container = document.createElement("div");
+    view = createRoot(container);
+    await mount(root);
+    container.setAttribute("inert", "");
+    vi.mocked(fs.readDir).mockClear();
+    await refreshed(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await state.checkForChanges();
+    });
+    expect(fs.readDir).not.toHaveBeenCalled();
+    container.removeAttribute("inert");
+    await refreshed(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await state.checkForChanges();
+    });
+    expect(vi.mocked(fs.readDir).mock.calls.filter(([path]) => path === root)).toHaveLength(1);
+    await updateItem(root, "One", { title: "new title" });
+    await refreshed(() => state.refresh());
+    expect(state.snapshot?.items[0].title).toBe("new title");
   });
 });
 

@@ -7,7 +7,7 @@ vi.mock("@/utils/store", () => ({ createStore: vi.fn() }));
 vi.mock("@/core/service/Settings", () => ({ Settings: {} }));
 vi.mock("@/core/service/Telemetry", () => ({ Telemetry: {} }));
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
-import { bindPdfZoom, zoomPdf } from "./PdfZoom";
+import { bindPdfZoom, pdfPanelMotion, zoomPdf } from "./PdfZoom";
 
 let container: HTMLDivElement;
 let controller: AbortController;
@@ -66,6 +66,42 @@ function key(options: KeyboardEventInit, target: EventTarget = container) {
 }
 
 describe("PDF zoom input", () => {
+  it("animates the visible document for a file panel toggle, respecting reduced motion and hidden tabs", () => {
+    const viewport = document.createElement("div");
+    viewport.className = "pg-document-pdf";
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }));
+    Object.defineProperty(viewport, "animate", { value: animate });
+    container.append(viewport);
+    container.dataset.pgPdfPanels = "open";
+    const motion = pdfPanelMotion(container);
+    const refit = vi.fn(() => 0.75);
+    const toggle = (open: boolean) => {
+      container.dataset.pgPdfPanels = open ? "open" : "closed";
+      vi.mocked(container.getBoundingClientRect).mockReturnValue({
+        left: open ? 240 : 40,
+        top: 120,
+        width: open ? 600 : 800,
+        height: 800,
+      } as DOMRect);
+      motion.resize(refit);
+    };
+    toggle(false);
+    expect(animate).toHaveBeenCalledWith(
+      [{ transform: "translate(100px, 0px) scale(0.75)" }, { transform: "none" }],
+      expect.anything(),
+    );
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    toggle(true);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(animate).toHaveBeenCalledOnce();
+    expect(refit).toHaveBeenCalledTimes(2);
+    container.setAttribute("inert", "");
+    toggle(false);
+    expect(refit).toHaveBeenCalledTimes(2);
+    expect(animate).toHaveBeenCalledOnce();
+  });
+
   it.each(["ctrlKey", "metaKey"])("anchors %s wheel and consumes the shortcut", (modifier) => {
     const event = wheel({ [modifier]: true, deltaY: -30 });
     expect(event.defaultPrevented).toBe(true);

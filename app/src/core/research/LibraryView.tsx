@@ -286,10 +286,10 @@ export default function LibraryView() {
 
 function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: () => void }) {
   const t = useLibraryText();
-  const library = useLibrary(root);
-  const { loading, error, refresh, reloadAll } = library;
+  const pane = useRef<HTMLDivElement>(null);
+  const library = useLibrary(root, pane);
+  const { loading, error, checkForChanges, refresh, reloadAll } = library;
   const snapshot = library.snapshot ?? undefined;
-  const lastEnter = useRef(0);
   const [scope, setScope] = useState<Scope>({ kind: "all" });
   const [tags, setTags] = useState<string[]>([]);
   const [status, setStatus] = useState<ReadStatus>();
@@ -607,7 +607,10 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
 
   if (error?.message === "library.manifestMissing" && !snapshot)
     return (
-      <div className="bg-background flex h-full flex-col items-center justify-center gap-4 p-8 pt-9 text-center">
+      <div
+        ref={pane}
+        className="bg-background flex h-full flex-col items-center justify-center gap-4 p-8 pt-9 text-center"
+      >
         <Library className="text-muted-foreground/60 size-12" strokeWidth={1.25} />
         <div className="flex max-w-md flex-col gap-1.5">
           <h2 className="text-base font-semibold">{t("library.notLibraryTitle")}</h2>
@@ -629,12 +632,9 @@ function LibraryBrowser({ root, onChangeRoot }: { root: string; onChangeRoot: ()
 
   return (
     <div
+      ref={pane}
       className="bg-background grid h-full min-h-0 grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] pt-9 text-[13px]"
-      onPointerEnter={() => {
-        if (Date.now() - lastEnter.current < 1500) return;
-        lastEnter.current = Date.now();
-        void refresh();
-      }}
+      onPointerEnter={() => void checkForChanges()}
     >
       {layout.tree && (
         <aside className="bg-foreground/[0.02] col-start-1 row-span-2 flex min-h-0 w-56 flex-col border-r">

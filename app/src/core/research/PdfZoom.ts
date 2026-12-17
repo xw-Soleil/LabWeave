@@ -6,6 +6,46 @@ export interface PdfZoomTarget {
 
 const clampScale = (scale: number) => Math.max(0.25, Math.min(4, scale));
 
+/** 侧栏开合时直接按最终宽度排一次版。把整个阅读层从上一帧的位置过渡到新位置，
+ * 让正文、链接、选区和批注始终用同一份坐标。拖动分隔条时仍由阅读器自行合并连续的尺寸变化。 */
+export function pdfPanelMotion(area: HTMLElement) {
+  const group = area.closest<HTMLElement>("[data-pg-pdf-panels]");
+  const layout = () => `${group?.dataset.pgPdfPanels}/${area.dataset.readerPanel}`;
+  let panels = layout();
+  let previous = area.getBoundingClientRect();
+  let animation: Animation | undefined;
+  const cancel = () => {
+    animation?.cancel();
+    animation = undefined;
+  };
+  const resize = (refit: () => number) => {
+    const before = previous;
+    const after = (previous = area.getBoundingClientRect());
+    const next = layout();
+    const switched = panels !== next;
+    panels = next;
+    if (!switched || !before.width || !after.width || !after.height || before.width === after.width) return;
+    if (area.closest("[inert]")) return;
+    const viewport = area.querySelector<HTMLElement>(".pg-document-pdf");
+    // 连续点开、收起时，接住上一次动画还没走完的位移和比例。
+    const live = animation?.playState === "running" ? viewport?.getBoundingClientRect() : undefined;
+    cancel();
+    const ratio = refit();
+    if (!viewport?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const centerX = (rect: DOMRect) => rect.left + rect.width / 2;
+    const centerY = (rect: DOMRect) => rect.top + rect.height / 2;
+    const dx = centerX(before) - centerX(after) + (live ? centerX(live) - centerX(after) : 0);
+    const dy = centerY(before) - centerY(after) + (live ? centerY(live) - centerY(after) : 0);
+    const scale = ratio * (live ? live.width / after.width : 1);
+    if (!Number.isFinite(scale) || scale <= 0 || (!dx && !dy && scale === 1)) return;
+    animation = viewport.animate(
+      [{ transform: `translate(${dx}px, ${dy}px) scale(${scale})` }, { transform: "none" }],
+      { duration: 200, easing: "ease-out" },
+    );
+  };
+  return { resize, cancel };
+}
+
 export function zoomPdf(viewer: PdfZoomTarget, scale: number, point?: [number, number]) {
   if (!Number.isFinite(scale)) return;
   const rect = viewer.container.getBoundingClientRect();
