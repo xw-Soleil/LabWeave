@@ -2082,7 +2082,7 @@ function InfoPane({
       <EditableText
         value={item.title}
         multiline
-        className="text-[15px] leading-snug font-semibold"
+        className="text-[15px] leading-snug font-semibold md:text-[15px]"
         label={t("library.fields.title")}
         onSave={(title) => {
           if (title.trim()) save({ title: title.trim() });
@@ -2176,47 +2176,17 @@ function InfoPane({
           <p className="text-foreground/80 line-clamp-[12] text-xs leading-relaxed select-text">{item.abstract}</p>
         </section>
       )}
-      <div className="flex gap-2">
-        {item.pdfPath && (
-          <Button size="sm" className="flex-1" onClick={() => void openDocumentFile(item.pdfPath!).catch(reportError)}>
-            <FileText data-icon="inline-start" />
-            {t("library.openPdf")}
-          </Button>
-        )}
+      {!item.trashed && (
         <Button
           size="sm"
           variant="outline"
-          className="flex-1"
-          onClick={() => void openDocumentFile(item.notePath).catch(reportError)}
+          className="max-w-full"
+          onClick={() => run(() => completeItem(root, item, t))}
         >
-          <NotebookPen data-icon="inline-start" />
-          {t("library.openNote")}
+          <WandSparkles />
+          <span className="truncate">{t("library.lookup.complete")}</span>
         </Button>
-        {item.pdfPath ? (
-          <BoardMenu onPick={(board) => void sendPdfToBoard(item.pdfPath!, board).catch(reportError)}>
-            <Button size="sm" variant="outline" aria-label={t("library.sendToBoard")} title={t("library.sendToBoard")}>
-              <LayoutDashboard />
-            </Button>
-          </BoardMenu>
-        ) : (
-          <span title={t("library.noPdfToBoard")} className="inline-flex">
-            <Button size="sm" variant="outline" disabled aria-label={t("library.noPdfToBoard")}>
-              <LayoutDashboard />
-            </Button>
-          </span>
-        )}
-        {!item.trashed && (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={t("library.lookup.complete")}
-            title={t("library.lookup.complete")}
-            onClick={() => run(() => completeItem(root, item, t))}
-          >
-            <WandSparkles />
-          </Button>
-        )}
-      </div>
+      )}
     </div>
   );
 }
@@ -2265,7 +2235,23 @@ function EditableText({
     ),
   };
   return multiline ? (
-    <Textarea rows={1} style={{ fieldSizing: "content", minHeight: 0 }} {...shared} />
+    // 部分 macOS WebView 不支持 field-sizing。用同宽、同字体的隐藏文本撑开标题和作者，超长内容仍可滚动。
+    <div className="grid min-w-0 grid-cols-1">
+      <span
+        aria-hidden
+        className={cn(
+          "invisible col-start-1 row-start-1 max-h-48 overflow-hidden px-1 py-0.5 text-base [overflow-wrap:anywhere] whitespace-pre-wrap md:text-sm",
+          className,
+        )}
+      >
+        {draft + " "}
+      </span>
+      <Textarea
+        rows={1}
+        {...shared}
+        className={cn(shared.className, "col-start-1 row-start-1 field-sizing-fixed h-full min-h-0 max-w-full")}
+      />
+    </div>
   ) : (
     <input {...shared} />
   );

@@ -166,6 +166,15 @@ describe("the literature list", () => {
     const title = container.querySelector('textarea[aria-label="library.fields.title"]')!;
     expect(info.closest("section, aside")).toBeNull();
     expect(title.closest("aside")).not.toBeNull();
+    const details = title.closest("aside")!;
+    expect(details.textContent).toContain("library.lookup.complete");
+    expect(details.querySelector('[aria-label="library.openNote"]')).toBeNull();
+    expect(details.textContent).not.toContain("library.openNote");
+    expect(
+      container.querySelector(
+        '[role="group"][aria-label="library.selectedCount"] button[aria-label="library.openNote"]',
+      ),
+    ).not.toBeNull();
   });
 
   it("draws the first screen at once and the rest straight after", async () => {
