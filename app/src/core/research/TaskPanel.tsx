@@ -14,14 +14,16 @@ import {
   ChevronDown,
   ExternalLink,
   FileText,
+  Folder,
   Images,
   Link2,
   Maximize2,
   MousePointerClick,
+  Plus,
   SquarePen,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   appendRecordItem,
@@ -51,9 +53,10 @@ import { isNode } from "./ProjectRecord";
 import { ResearchFolder } from "./ResearchFolder";
 import { isTabVisibleInWorkspace, markResearchPanelTab } from "./ResearchSession";
 import { setTaskHover } from "./TaskHover";
+import { panelChromeContext, taskKindAtom } from "./SidePanels";
 
 /*
- * 右侧栏的「任务」页签：随手记任务和备注，记下的进「进展记录/进行中.md」。
+ * 侧栏的「任务」页签：随手记任务和备注，记下的进「进展记录/进行中.md」。
  * 清单那一部分出自原来的便签浮窗（同伴 cleverfool-rnh 的 PR，xw-Soleil/LabWeave 第 1 号，是它的来历）。
  * 这个文件只在用到时才加载：别处要打开页签，用 import("./TaskPanel") 再调 openTaskPanel。
  */
@@ -65,15 +68,11 @@ export interface TaskCard {
   label: string;
 }
 
-interface Draft {
-  kind: RecordKind;
-  text: string;
-}
 /** 清单只显示哪些：全部，还是跟着画布上选中的走 */
 type Scope = "all" | "selection";
 
 // 页签切到后面时里面的东西会被卸掉，所以没写完的字和筛选条件放在外面，切回来还在
-const draftAtom = atom<Draft>({ kind: "task", text: "" });
+const draftAtom = atom<Record<RecordKind, string>>({ task: "", note: "" });
 const scopeAtom = atom<Scope>("all");
 const tagAtom = atom<string | null>(null);
 const focusAtom = atom(0);
@@ -213,7 +212,9 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
   const days = useDaysSinceStage(root);
   const selection = useBoardSelection(root);
   const [busy, setBusy] = useState(false);
-  const [draft, setDraft] = useAtom(draftAtom, { store });
+  const inSidebar = useContext(panelChromeContext) === "records";
+  const [kind, setKind] = useAtom(taskKindAtom, { store });
+  const [drafts, setDrafts] = useAtom(draftAtom, { store });
   const [scope, setScope] = useAtom(scopeAtom, { store });
   const [tag, setTag] = useAtom(tagAtom, { store });
   const focus = useAtomValue(focusAtom, { store });
@@ -234,7 +235,8 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
     // 只在别处刚要求过的那一次把光标放进来；平常切回这一页不抢光标，按键还归画布
     if (focus === focusHandled) return;
     focusHandled = focus;
-    input.current?.focus();
+    // 侧栏这时可能还在窗口外面往里滑，不能让浏览器为了露出输入框去滚版面
+    input.current?.focus({ preventScroll: true });
   }, [focus]);
 
   /**
@@ -276,7 +278,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           .map(({ card, label }) => ({ board: selection.board, card, label: label || selection.title }));
 
   const add = () => {
-    const content = draft.text.trim();
+    const content = drafts[kind].trim();
     if (!content) return;
     void change(async (base) => {
       const links: RecordLink[] = [];
@@ -293,10 +295,10 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
         if (link) links.push(link);
         else toast.info(t("noContext"));
       }
-      return appendRecordItem(root, base, draft.kind, content, undefined, { links });
+      return appendRecordItem(root, base, kind, content, undefined, { links });
     }, true).then((added) => {
       if (!added) return;
-      setDraft((value) => ({ ...value, text: "" }));
+      setDrafts((value) => (value[kind] === drafts[kind] ? { ...value, [kind]: "" } : value));
       if (alive.current) setAttach("auto");
     });
   };
@@ -329,7 +331,10 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
   };
   const visible = (item: RecordItem) => matchesRecordFilter(record!, item, filter);
   const filtering = !!activeTag || !!scoped;
-  const groups = RECORD_GROUPS.map((name) => ({ name, items: groupItems(record, name).filter(visible) }));
+  const groups = RECORD_GROUPS.filter((name) => !inSidebar || (name === "note") === (kind === "note")).map((name) => ({
+    name,
+    items: groupItems(record, name).filter(visible),
+  }));
   const nothing = groups.every(({ items }) => items.length === 0);
 
   // 做总结的当天算新阶段的第 1 天
@@ -351,17 +356,19 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
       onKeyDown={(event) => event.stopPropagation()}
       onKeyUp={(event) => event.stopPropagation()}
     >
-      <div className="flex shrink-0 items-center gap-2 px-3 pt-2.5">
-        {/* 写课题名，不写「任务」：页签条和下面的切换按钮上已经有这两个字了 */}
-        <h2 className="min-w-0 truncate text-sm font-medium" title={root}>
+      <div className="flex h-11 shrink-0 items-center gap-1.5 pr-3 pl-4">
+        <Folder className="text-muted-foreground size-3.5 shrink-0" />
+        <h2 className="min-w-0 truncate text-[13px] font-medium" title={root}>
           {projectName(root)}
         </h2>
-        <span className="text-muted-foreground shrink-0 text-xs">{since}</span>
+        <span className="text-muted-foreground truncate text-xs" title={since}>
+          {since}
+        </span>
         <span className="flex-1" />
         <Button
           variant="ghost"
           size="icon"
-          className="size-7"
+          className="text-muted-foreground hover:text-foreground size-7"
           title={t("showAll")}
           aria-label={t("showAll")}
           onClick={() => openRecordPanel()}
@@ -371,7 +378,7 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
         <Button
           variant="ghost"
           size="icon"
-          className="size-7"
+          className="text-muted-foreground hover:text-foreground size-7"
           title={t("openFile")}
           aria-label={t("openFile")}
           onClick={openFile}
@@ -379,72 +386,79 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           <FileText className="size-3.5" />
         </Button>
       </div>
-      <div className="flex shrink-0 flex-col gap-1.5 px-3 pt-2">
-        <div className="flex items-center gap-1">
-          {RECORD_KINDS.map((candidate) => (
-            <Button
-              key={candidate}
-              size="sm"
-              variant={candidate === draft.kind ? "secondary" : "ghost"}
-              className="h-6 rounded-[6px] px-2 text-xs"
-              aria-pressed={candidate === draft.kind}
-              onClick={() => setDraft((value) => ({ ...value, kind: candidate }))}
-            >
-              {t(`kind.${candidate}`)}
-            </Button>
-          ))}
-        </div>
-        <Input
-          ref={input}
-          className="h-8 text-xs md:text-xs"
-          value={draft.text}
-          disabled={busy}
-          placeholder={t(`placeholder.${draft.kind}`)}
-          onChange={(event) => setDraft((value) => ({ ...value, text: event.target.value }))}
-          onKeyDown={(event) => {
-            // 输入法还在选字时的回车不算
-            if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) add();
-          }}
-        />
-        <div className="flex min-h-6 items-center">
-          {linking.length > 0 ? (
-            <span
-              className="bg-primary/10 text-primary inline-flex max-w-full items-center gap-1 rounded-full py-0.5 pr-1 pl-2 text-[11px]"
-              title={selection.cards.length > MAX_LINKED ? t("tasks.linkLimit", { count: MAX_LINKED }) : undefined}
-            >
-              <Link2 className="size-3 shrink-0" />
-              <span className="truncate">{t("tasks.linkTo", { label: linkingLabel })}</span>
-              <button
-                type="button"
-                className="hover:bg-primary/15 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full"
-                title={t("tasks.unlink")}
-                aria-label={t("tasks.unlink")}
-                onClick={() => setAttach("off")}
+      <div className="flex shrink-0 flex-col gap-2 px-4 pt-1">
+        {!inSidebar && (
+          <div className="flex items-center gap-1">
+            {RECORD_KINDS.map((candidate) => (
+              <Button
+                key={candidate}
+                size="sm"
+                variant={candidate === kind ? "secondary" : "ghost"}
+                className="h-6 rounded-[6px] px-2 text-xs"
+                aria-pressed={candidate === kind}
+                onClick={() => setKind(candidate)}
               >
-                <X className="size-3" />
-              </button>
-            </span>
-          ) : (
+                {t(`kind.${candidate}`)}
+              </Button>
+            ))}
+          </div>
+        )}
+        <div className="relative flex items-center">
+          <Plus className="text-muted-foreground pointer-events-none absolute left-2.5 size-4" />
+          <Input
+            ref={input}
+            className="bg-foreground/[0.04] focus-visible:bg-background focus-visible:border-foreground/25 h-9 rounded-[9px] border-transparent px-8 text-[13px] shadow-none focus-visible:ring-0 md:text-[13px]"
+            value={drafts[kind]}
+            disabled={busy}
+            placeholder={t(`placeholder.${kind}`)}
+            onChange={(event) => {
+              const text = event.target.value;
+              setDrafts((value) => ({ ...value, [kind]: text }));
+            }}
+            onKeyDown={(event) => {
+              // 输入法还在选字时的回车不算
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) add();
+            }}
+          />
+          <button
+            type="button"
+            className={cn(
+              "hover:bg-accent absolute right-1 flex size-7 cursor-pointer items-center justify-center rounded-md",
+              linking.length || attach === "on" ? "text-primary" : "text-muted-foreground",
+            )}
+            aria-label={t("attach")}
+            aria-pressed={!!linking.length || attach === "on"}
+            title={t("attachHint")}
+            onClick={() =>
+              setAttach((value) =>
+                selection.cards.length ? (value === "off" ? "auto" : "off") : value === "on" ? "auto" : "on",
+              )
+            }
+          >
+            <Link2 className="size-4" />
+          </button>
+        </div>
+        {(linking.length > 0 || attach === "on") && (
+          <span
+            className="text-primary inline-flex max-w-full items-center gap-1 py-0.5 text-xs"
+            title={selection.cards.length > MAX_LINKED ? t("tasks.linkLimit", { count: MAX_LINKED }) : undefined}
+          >
+            <Link2 className="size-3 shrink-0" />
+            <span className="truncate">{linkingLabel ? t("tasks.linkTo", { label: linkingLabel }) : t("attach")}</span>
             <button
               type="button"
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px]",
-                attach === "on" ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent",
-              )}
-              aria-pressed={attach === "on"}
-              title={t("attachHint")}
-              onClick={() =>
-                setAttach((value) => (selection.cards.length > 0 ? "auto" : value === "on" ? "auto" : "on"))
-              }
+              className="hover:bg-primary/15 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full"
+              title={t("tasks.unlink")}
+              aria-label={t("tasks.unlink")}
+              onClick={() => setAttach("off")}
             >
-              <Link2 className="size-3" />
-              {t("attach")}
+              <X className="size-3" />
             </button>
-          )}
-        </div>
+          </span>
+        )}
       </div>
       {(tags.length > 0 || anyLinked || scope !== "all") && (
-        <div className="border-border/60 flex shrink-0 flex-wrap items-center gap-1 border-t px-3 pt-2" role="group">
+        <div className="flex shrink-0 flex-wrap items-center gap-1 px-4 pt-2" role="group">
           <FilterChip
             active={scope === "selection"}
             title={t("tasks.onlySelectedHint")}
@@ -467,9 +481,13 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           ))}
         </div>
       )}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2.5">
-        {!loading && !record?.items.length && <p className="text-muted-foreground text-xs">{t("tasks.empty")}</p>}
-        {!!record?.items.length && nothing && (
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {!loading && nothing && !filtering && (
+          <p className="text-muted-foreground text-xs">
+            {inSidebar ? t(kind === "task" ? "tasks.emptyTasks" : "tasks.emptyNotes") : t("tasks.empty")}
+          </p>
+        )}
+        {!loading && nothing && filtering && (
           <p className="text-muted-foreground text-xs">
             {t("tasks.noMatch")}
             {filtering && (
@@ -493,9 +511,11 @@ function Tasks({ root, t }: { root: string; t: Translate }) {
           const shown = whole ? items : items.slice(-SHOWN);
           return (
             <section key={name} aria-label={t(`group.${name}`)}>
-              <div className="mb-0.5 flex items-center gap-2">
-                <h3 className="text-xs font-medium">{t(`group.${name}`)}</h3>
-                <span className="text-muted-foreground text-xs">{items.length}</span>
+              <div className="text-muted-foreground mb-1 flex items-center gap-1.5">
+                <h3 className="text-xs font-medium">
+                  {name === "open" && inSidebar ? t("state.open") : t(`group.${name}`)}
+                </h3>
+                <span className="text-xs tabular-nums">{items.length}</span>
                 {name !== "open" && !filtering && items.length > SHOWN && (
                   <button
                     type="button"
@@ -539,10 +559,10 @@ function FilterChip({
       aria-pressed={active}
       title={title}
       className={cn(
-        "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+        "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors",
         active
-          ? "bg-primary/10 text-primary border-primary/30"
-          : "text-muted-foreground border-border/70 hover:bg-accent hover:text-foreground",
+          ? "bg-foreground/[0.09] text-foreground font-medium"
+          : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
       )}
       onClick={onClick}
     >
@@ -573,7 +593,7 @@ function Row({
   const cardLink = item.links.find((link) => linkedCards(record, { links: [link] }).length > 0);
   return (
     <div
-      className="group/row hover:bg-accent/50 -mx-1.5 flex items-start gap-2 rounded-[6px] px-1.5 py-1"
+      className="group/row hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04] -mx-2 flex items-start gap-2.5 rounded-lg px-2 py-2"
       // 鼠标停在这一条上：画布上它关联的卡片保持原样，别的变淡
       onMouseEnter={() =>
         setTaskHover(
@@ -590,7 +610,7 @@ function Row({
           checked={item.done}
           disabled={busy}
           aria-label={t(item.done ? "markPending" : "markDone", { text: title })}
-          className="accent-primary mt-0.5 size-3.5 shrink-0 cursor-pointer"
+          className="accent-foreground mt-[3px] size-3.5 shrink-0 cursor-pointer"
           onChange={() => onToggle(item)}
         />
       )}
@@ -598,8 +618,8 @@ function Row({
         <button
           type="button"
           className={cn(
-            "hover:text-primary block w-full cursor-pointer text-left text-xs leading-relaxed break-words",
-            item.done && "text-muted-foreground",
+            "block w-full cursor-pointer text-left text-[13px] leading-5 break-words",
+            item.done ? "text-muted-foreground line-through" : "underline-offset-2 hover:underline",
           )}
           title={cardLink ? t("tasks.locate", { label: cardLink.label }) : t("tasks.details")}
           onClick={() => (cardLink ? follow(cardLink) : openRecordPanel(item.id))}
@@ -628,7 +648,7 @@ function Row({
                 key={`${link.href}-${index}`}
                 type="button"
                 title={displayRecordLink(record.path, link.href)}
-                className="text-primary inline-flex max-w-full cursor-pointer items-center gap-1 text-[11px] hover:underline"
+                className="text-muted-foreground hover:text-foreground mt-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 text-xs hover:underline"
                 onClick={() => follow(link)}
               >
                 <ExternalLink className="size-3 shrink-0" />
@@ -694,6 +714,7 @@ export function openTaskPanel(): void {
     toast.warning(i18next.t("nodeRecord.noProject", { ns: "research" }));
     return;
   }
+  store.set(taskKindAtom, "task");
   TaskPanel.open();
   store.set(focusAtom, (value) => value + 1);
 }

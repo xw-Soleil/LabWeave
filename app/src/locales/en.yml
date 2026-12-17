@@ -120,6 +120,8 @@ settings:
       zh_TW: Traditional Chinese
   themeMode:
     title: Theme Mode
+    toDark: Switch to dark mode
+    toLight: Switch to light mode
     researchTitle: Light / dark
     researchDescription: |
       Whether the interface and the board are light or dark. The button on the right of the title bar switches it too.
@@ -901,7 +903,7 @@ settings:
     options:
       none: No Rendering (Improve Performance)
       top: Small text at the top
-      cover: Semi-transparent overlay frame (optimal effect)
+      cover: Semi-transparent overlay frame
     title: The rendering type of the abbreviated main title in the frame
     description: |
       When you zoom out and a section becomes small on screen, how its title is shown: not at all, as a line of small text at the top, or as large semi-transparent text covering the whole section.
@@ -1357,7 +1359,7 @@ globalMenu:
     appearance: Personalization
   ai:
     title: AI
-    openAIPanel: Open AI Panel
+    openAIPanel: Open Chat
   window:
     title: Window
     fullscreen: Fullscreen
@@ -2904,8 +2906,8 @@ research:
     pdf:
       toolbar: PDF reading toolbar
       readingArea: PDF reading area
-      toggleSidebar: Toggle reading sidebar
       snipRestricted: This PDF doesn't allow copying its content, so it can't be snipped
+      closeSidebar: Close reading sidebar
       sidebar: Reading sidebar
       resizeSidebar: Drag to resize the sidebar, double-click to reset
       thumbnails: Thumbnails
@@ -2963,7 +2965,14 @@ research:
       page: "Page {{page}}"
       jump: Jump to annotation
       filter: Filter text, comments or tags
-      empty: No matching annotations. Select text or use a tool above to add one.
+      search: Search annotations
+      clearSearch: Clear search
+      filterColor: Filter by color
+      allColors: All colors
+      clearFilters: Clear filters
+      noMatches: No matching annotations
+      empty: No annotations yet
+      emptyHint: Select text to highlight it or add a comment.
       external: External annotation · Read only
       readOnly: Read-only annotation
       noComment: This annotation has no comment.
@@ -3041,7 +3050,7 @@ research:
     title: Research Workbench
     rail:
       workspace: Boards
-      ai: AI chat
+      ai: Chat
       files: Files
       library: Library
       summary: Stage summary
@@ -3071,6 +3080,15 @@ research:
     pinSidePanel: Pin the panel
     unpinSidePanel: Hide the panel; it slides out when you move the mouse to the window edge
     showSidePanel: Show the panel
+    closeSidePanel: Collapse sidebar
+    showChat: Open chat
+    hideChat: Hide chat
+    focusMode: Focus mode
+    exitFocus: Exit focus mode
+    focusLabel: Focus
+    leaveFocusLabel: Exit focus
+    focusHint: Hide the activity bar, side panels and status bar
+    leaveFocusHint: Exit focus and restore the previous layout
   statusBar:
     outsideFolder: Outside research folder
     outsideFolderHint: This board is outside the current project and was opened temporarily. It saves as usual, but gets no AI text copy, stays out of recent files, is not reopened on the next launch, and external AI cannot change it. To include it in the current project, use Save As to store it in the research folder.
@@ -3081,6 +3099,8 @@ research:
     unsaved: Unsaved
     stashed: Stashed locally
     noVisibleNodes: No nodes in view
+    select: Select
+    pan: Pan canvas
     zoomOut: Zoom out
     zoomIn: Zoom in
     zoomReset: Zoom to 100%
@@ -3090,7 +3110,7 @@ research:
     title: Menu
     keyBindsGroup:
       title: Research Workbench
-      description: Shortcuts for boards, AI chat and the file panel. They also work while a side panel or a text box has focus.
+      description: Shortcuts for boards, chat and the file panel. They also work while a side panel or a text box has focus.
     items:
       file:
         title: File
@@ -3131,10 +3151,10 @@ research:
         title: Show in Finder
       researchFocusWorkspace:
         title: Boards
-        description: Go back to the current board
+        description: Open or close the board switcher
       researchToggleAIChat:
-        title: AI Chat
-        description: Show or hide the AI chat panel on the right
+        title: Chat
+        description: Show or hide chat on the right
       researchToggleFileManager:
         title: Files
         description: Show or hide the file panel on the left
@@ -3707,6 +3727,9 @@ research:
     done: "Exported {{name}}"
   workspace:
     title: Boards
+    switchBoard: Switch board
+    search: Search boards
+    noMatch: No matching boards
     noFolder: No research folder chosen yet
     empty: No boards in the current project yet
     opened: Open
@@ -3723,7 +3746,7 @@ research:
       outsideFolder: "Not saved: please save the board inside the current project ({{root}}). You picked {{path}}"
       autoSaveFailed: "Autosave failed, so your changes are not in the file yet: {{error}}. It will try again later, or you can save manually."
   ai:
-    title: AI assistant
+    title: Chat
     noWorkspace: Choose a research folder first
     noWorkspaceHint: AI chats are saved with the research folder. Once you choose one, you can ask even with no board open.
     setupTitle: Set up the AI API in Settings first
@@ -3734,18 +3757,22 @@ research:
       model: model name
       apiKey: API key
     openSettings: Open AI settings
-    emptyTitle: Ask the AI about your line of thought
-    emptyDescription: The AI reads the cards, links, groups and file excerpts on the current board to sum up your reasoning and find gaps. It only reads the board and never changes it.
+    emptyTitle: Where should we start?
+    emptyDescription: Explore ideas and connections in read-only mode.
     quickPrompts:
-      lineOfThought: What is my line of thought?
-      whatIsMissing: What is missing?
+      lineOfThought: Outline the reasoning on this board
+      whatIsMissing: Find claims that still need evidence
       explainSelected: Explain the cards I selected
       summarizeReading: "Summarize “{{title}}”, which I'm reading"
+      explainExcerpt: Explain the selected text
+      explainPage: Explain the main points on this page
+      extractTasks: List unfinished tasks in this document
+      relateBoard: Find related nodes on the board
       folderOverview: What materials are in my research folder?
       readingList: Suggest a reading order for the materials in my research folder
-    inputPlaceholder: "Ask about the board, e.g. how are these papers related?"
-    inputPlaceholderCommands: "Ask about the board; type / for commands such as /compact"
-    inputPlaceholderFolder: "Ask about your research folder, e.g. what are these papers about?"
+    inputPlaceholder: Ask about this board…
+    inputPlaceholderCommands: Type a message or / for commands
+    inputPlaceholderFolder: Ask about your research folder…
     link:
       confirm: Open this link in your browser?
     composer:
@@ -3765,7 +3792,9 @@ research:
       contextFrom: "Reported by {{name}}"
       contextEmpty: "Context: usage appears after the first message"
       commands: Commands (or type / in the box)
-      copy: Copy this reply
+      copy: Copy message
+      copySelection: Copy selection
+      copyFailed: "Could not copy the text. {{detail}}"
       copied: Copied
       contextOpen: Click for details
       folder: Research folder
@@ -3790,12 +3819,13 @@ research:
       share: Usage
       deferred: Grey rows load on demand and are not counted as used yet
       memoryFiles: Memory files
-    emptyDescriptionLocal: "{{name}} reads the cards, links, groups and file excerpts on the current board, and can edit the board when you ask. It says what it will change first."
+    emptyDescriptionLocal: "{{name}} can read this board and edit it on request."
     emptyTitleFolder: Ask about your research folder
-    emptyDescriptionFolder: No board is open. The AI sees the file list of your research folder and the document you are reading. Open a board to switch to that board's chats.
-    emptyDescriptionFolderLocal: "No board is open. {{name}} sees the files in your research folder and the document you are reading. Open a board to switch to that board's chats."
-    emptyHint: Select cards, or select text in a PDF, before asking and the AI sees them too. Page numbers in answers link back to the source.
-    emptyHintFolder: Select text in a PDF before asking and the AI sees it too. Page numbers in answers link back to the source.
+    emptyReading: Where would you like to start?
+    emptyDescriptionFolder: Ask about the current document and your list of files.
+    emptyDescriptionFolderLocal: "{{name}} can read your research folder and the current document."
+    emptyHint: Select cards or text in a PDF to ask about them.
+    emptyHintFolder: Select text in a PDF to ask about it.
     folderChatLoading: Preparing the chat…
     folderChatFailed: "Couldn't prepare the chat: {{message}}"
     startWith: Suggested questions
@@ -3813,7 +3843,7 @@ research:
     chat:
       history: Chat history
       new: New chat
-      close: Close AI panel
+      close: Close chat
       owner: "Chats are saved with the research folder “{{name}}” and stay when you switch boards or documents"
       jumpToLatest: Jump to latest
       loadFailed: "Couldn't load the chats: {{message}}"
@@ -4030,14 +4060,14 @@ research:
       placed: On a board
       archived: Archived
     sourceKinds:
-      ai: AI chat
+      ai: Chat
       other: Other
     sourceGroups:
       doc: Papers and notes
       board: Boards
       web: Web and forums
       video: Videos
-      ai: AI chats
+      ai: Chats
       other: Other
     sites:
       bilibili: Bilibili video
@@ -4222,6 +4252,8 @@ research:
       onlySelectedHint: Show only items linked to what is selected on the canvas
       onlyTag: "Show only items tagged #{{tag}}"
       empty: No tasks or notes yet. Type above and press Enter to add one.
+      emptyTasks: No tasks yet. Type above and press Enter to add one.
+      emptyNotes: No notes yet. Type above and press Enter to add one.
       noMatch: No items match the filter
       clearFilter: Clear filter
       locate: "Locate “{{label}}” on the canvas"
@@ -4267,7 +4299,7 @@ research:
       missing: "The file for “{{name}}” can't be found."
       refresh: Refresh
       loading: Reading the record
-      emptyCurrent: Nothing noted in this stage yet. Add an item below, or use the Tasks tab in the right sidebar.
+      emptyCurrent: Nothing noted in this stage yet. Add an item below or open Tasks.
       emptyGroup:
         open: No tasks to complete
         finished: No completed tasks
@@ -4396,7 +4428,7 @@ research:
     failed: "The link couldn't be opened: {{message}}"
   tabs:
     untitled: "Untitled {{n}}"
-    aiChat: AI Chat
+    aiChat: Chat
     unsaved: Unsaved
     saving: Saving
     savingWait: Still saving, close it when this finishes
@@ -4420,7 +4452,7 @@ research:
       title: Get started in three steps
       step1: Choose a research folder and put your papers (PDF), images and notes in it
       step2: Create a board, drag files from the file panel onto it, then connect, group and write down ideas
-      step3: Open the AI chat and let it help you organize the board and spot gaps
+      step3: Open Chat in the top right to organize your board and spot gaps
   settings:
     title: Research Workbench
     dialogTitle: Settings

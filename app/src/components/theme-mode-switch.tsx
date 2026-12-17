@@ -10,6 +10,7 @@ export default function ThemeModeSwitch() {
   const { t } = useTranslation("settings");
   const [themeMode] = Settings.use("themeMode");
   const isDark = themeMode === "dark";
+  const label = t(isDark ? "themeMode.toLight" : "themeMode.toDark");
   const switchRef = useRef<HTMLButtonElement>(null);
   const handleToggle = () => {
     const rect = switchRef.current?.getBoundingClientRect();
@@ -30,16 +31,14 @@ export default function ThemeModeSwitch() {
         <button
           type="button"
           ref={switchRef}
-          aria-label={isDark ? "切换为浅色主题" : "切换为深色主题"}
+          aria-label={label}
           onClick={handleToggle}
           className="text-muted-foreground hover:bg-accent hover:text-foreground flex size-7 items-center justify-center rounded-[6px] transition-colors"
         >
-          {isDark ? <Moon className="size-4" /> : <Sun className="size-4" />}
+          {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">
-        {isDark ? t("themeMode.options.dark") : t("themeMode.options.light")}
-      </TooltipContent>
+      <TooltipContent side="bottom">{label}</TooltipContent>
     </Tooltip>
   );
 }

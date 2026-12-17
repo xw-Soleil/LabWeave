@@ -12,7 +12,7 @@ import { hideSinceLast, showSinceLast, sinceLastCounts } from "./SnapshotDiff";
 
 type Counts = NonNullable<ReturnType<typeof sinceLastCounts>>;
 const BUTTON =
-  "text-muted-foreground hover:bg-accent hover:text-foreground flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full px-1.5 text-[11px] font-medium disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent [&_svg]:size-3.5";
+  "text-muted-foreground hover:bg-accent hover:text-foreground flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[5px] px-1.5 text-xs font-medium disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent [&_svg]:size-3.5";
 
 /** 快照文件夹名「2026-11-21 1030」写成「11-21 10:30」 */
 const shortTime = (name: string) => name.replace(/^\d{4}-(\d\d-\d\d) (\d\d)(\d\d)(?:-\d+)?$/, "$1 $2:$3");
@@ -119,6 +119,7 @@ export function SinceLastToggle({ project }: { project: Project }) {
       <button
         type="button"
         aria-pressed={!!counts}
+        aria-label={t("snapshot.since")}
         // 正在做阶段小结整理时，画布上的标记归整理管，退出整理再用这个开关
         disabled={!base || counts?.review}
         title={counts?.review ? t("stageReview.toggleBusy") : hint}
@@ -126,18 +127,19 @@ export function SinceLastToggle({ project }: { project: Project }) {
         onClick={toggle}
       >
         <History />
-        {counts ? t("snapshot.counts", counts) : t("snapshot.since")}
+        <span className="@max-[525px]:hidden">{counts ? t("snapshot.counts", counts) : t("snapshot.since")}</span>
       </button>
       <button
         type="button"
         // 整理的时候不让开回看：那会把正在整理的这块白板切到后面去
         disabled={!hasNode || opening || counts?.review}
         title={hasNode ? t("lookback.openHint") : t("lookback.noNodeHint")}
+        aria-label={t("lookback.open")}
         className={BUTTON}
         onClick={lookBack}
       >
         <Rewind />
-        {t("lookback.open")}
+        <span className="@max-[525px]:hidden">{t("lookback.open")}</span>
       </button>
     </div>
   );

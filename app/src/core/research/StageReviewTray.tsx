@@ -193,7 +193,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
 
   return (
     <div
-      className="bg-background/95 border-border/60 text-foreground absolute bottom-2 z-10 flex max-h-[min(72%,36rem)] w-72 flex-col rounded-[10px] border text-[12px] shadow-md select-none"
+      className="bg-background/95 border-border/60 text-foreground absolute bottom-15 z-10 flex max-h-[min(70%,36rem)] w-72 max-w-full flex-col rounded-[10px] border text-[12px] shadow-md select-none"
       style={{ right }}
     >
       <div className="flex items-start gap-2 px-3 pt-2.5 pb-1.5">

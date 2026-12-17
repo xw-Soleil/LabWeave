@@ -33,7 +33,9 @@ import { ControllerInput } from "./ControllerInput";
 @service("controller")
 export class Controller {
   setCursorName(name: CursorNameEnum) {
-    this.project.canvas.element.style.cursor = name;
+    // 抓手模式下，经过分组的缩放点和连线端点时也保持手形。
+    const hand = this.camera.handTool && !this.isMouseDown.some(Boolean);
+    this.project.canvas.element.style.cursor = hand ? CursorNameEnum.Grab : name;
   }
 
   // 检测正在按下的键
@@ -110,12 +112,11 @@ export class Controller {
   private cancelInput(location: Vector) {
     this.pressingKeySet.clear();
     this.project.camera.stopImmediately();
-    this.camera.cancelGesture();
     this.isMouseDown.fill(false);
     this.isMovingEdge = false;
     this.isCameraPointerGesture = false;
     for (const controller of this.controllers) controller.mouseMoveOutWindowForcedShutdown(location);
-    this.setCursorName(CursorNameEnum.Default);
+    this.camera.cancelGesture();
   }
 
   private dispatch(callback: (controller: ControllerClass) => void) {
@@ -145,7 +146,8 @@ export class Controller {
       down: (event) => {
         this.mousedown(event);
         this.camera.mousedown(event);
-        this.isCameraPointerGesture = this.camera.isUsingMouseGrabMove;
+        // 编辑时镜头可能暂时锁住，抓手的左键仍不能交给画图和选框工具。
+        this.isCameraPointerGesture = this.camera.isUsingMouseGrabMove || (event.button === 0 && this.camera.handTool);
         if (!this.isCameraPointerGesture)
           this.dispatch((c) => {
             if (c !== this.camera) c.mousedown(event);
@@ -153,7 +155,7 @@ export class Controller {
       },
       move: (event) => {
         this.resetCountdownTimer();
-        if (this.isCameraPointerGesture) this.camera.mousemove(event);
+        if (event.buttons && this.isCameraPointerGesture) this.camera.mousemove(event);
         else this.dispatch((c) => c.mousemove(event));
       },
       up: (event) => {

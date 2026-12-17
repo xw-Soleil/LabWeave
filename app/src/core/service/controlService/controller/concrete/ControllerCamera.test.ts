@@ -7,6 +7,8 @@ vi.mock("@/core/service/Settings", () => ({
     moveFriction: 0.1,
     scaleExponent: 0.2,
     scaleCameraByMouseLocation: true,
+    enableSpaceKeyMouseLeftDrag: true,
+    mouseLeftMode: "draw",
     researchWheelBehavior: "pan",
     researchMouseWheelPanStep: 100,
     researchMouseWheelZoomStep: 15,
@@ -60,6 +62,69 @@ const wheel = (values: Partial<WheelEvent>) =>
     ctrlKey: false,
     ...values,
   }) as WheelEvent;
+
+describe("board hand tool", () => {
+  const down = { button: 0, clientX: 50, clientY: 50 } as MouseEvent;
+  const space = { key: " " } as KeyboardEvent;
+
+  it("takes left drags on this board only and keeps the configured drawing mode", () => {
+    const { camera, control, project } = setup();
+    const other = setup().control;
+    const cursor = project.controller.setCursorName;
+    control.setHandTool(true);
+    expect(cursor).toHaveBeenLastCalledWith("grab");
+    expect(other.handTool).toBe(false);
+    other.mousedown(down);
+    expect(other.isUsingMouseGrabMove).toBe(false);
+
+    project.controller.isMouseDown[0] = true;
+    control.mousedown(down);
+    expect(cursor).toHaveBeenLastCalledWith("grabbing");
+    control.mousemove({ clientX: 64, clientY: 47 } as MouseEvent);
+    expect(camera.location).toEqual(new Vector(-14, 3));
+    project.controller.isMouseDown[0] = false;
+    control.mouseup(down);
+    expect(cursor).toHaveBeenLastCalledWith("grab");
+    expect(control.handTool).toBe(true);
+
+    control.setHandTool(false);
+    expect(cursor).toHaveBeenLastCalledWith("default");
+    control.mousedown(down);
+    expect(control.isUsingMouseGrabMove).toBe(false);
+    expect(Settings.mouseLeftMode).toBe("draw");
+  });
+
+  it("keeps the hand tool selected after cancelling a drag and releasing space", () => {
+    const { control, project } = setup();
+    control.setHandTool(true);
+    control.keydown(space);
+    control.keyup(space);
+    expect(project.controller.setCursorName).toHaveBeenLastCalledWith("grab");
+    control.mousedown(down);
+    control.cancelGesture();
+    expect(control.isUsingMouseGrabMove).toBe(false);
+    expect(control.handTool).toBe(true);
+    expect(project.controller.setCursorName).toHaveBeenLastCalledWith("grab");
+    project.controller.isCameraLocked = true;
+    control.mousedown(down);
+    expect(control.isUsingMouseGrabMove).toBe(false);
+  });
+
+  it("lets space temporarily pan after switching back and restores the cursor on release", () => {
+    const { control, project } = setup();
+    control.setHandTool(true);
+    project.controller.pressingKeySet.add(" ");
+    control.keydown(space);
+    control.setHandTool(false);
+    expect(project.controller.setCursorName).toHaveBeenLastCalledWith("grab");
+    control.mousedown(down);
+    project.controller.pressingKeySet.delete(" ");
+    control.keyup(space);
+    expect(project.controller.setCursorName).toHaveBeenLastCalledWith("grabbing");
+    control.mouseup(down);
+    expect(project.controller.setCursorName).toHaveBeenLastCalledWith("default");
+  });
+});
 
 describe("trackpad camera handoff", () => {
   it.each([1e-6, 1e6])("supports gesture zoom beyond the old limits at %s", (scale) => {

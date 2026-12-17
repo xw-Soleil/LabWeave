@@ -98,6 +98,10 @@ let appRendered = false;
     if (!isCliMode) {
       // 没有可恢复的工作区时，编辑区本身就显示欢迎页（见 components/research-welcome.tsx）
       await startResearchSession();
+      if (import.meta.env.DEV && isDesktop && !isWeb) {
+        const { openPreviewPdf } = await import("./core/research/OpenPreviewPdf");
+        await openPreviewPdf();
+      }
     }
     if (isCliMode) {
       try {

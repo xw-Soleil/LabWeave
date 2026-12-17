@@ -49,6 +49,12 @@ export interface LivePreviewConfig {
   openWikilink: (target: string) => void;
 }
 
+/** 进展记录里的白板文件和卡片链接，两种预览使用同样的标识。 */
+export function boardReference(href?: string) {
+  if (!href || /^[a-z][a-z\d+.-]*:/i.test(href) || !/\.prg(?:#|$)/i.test(href)) return undefined;
+  return /#node(?:=|%3d)/i.test(href) ? "node" : "board";
+}
+
 interface Mounted {
   root: Root;
   observer: ResizeObserver;
@@ -687,9 +693,12 @@ function build(state: EditorState, config: () => LivePreviewConfig, selection = 
           !state.doc.line(current.number - 1).text.trim() &&
           /^#{1,6}\s/.test(state.doc.line(current.number - 2).text);
         line(current.from, `cm-lp-h cm-lp-h${heading[1]}${afterHeading ? " cm-lp-h-after" : ""}`);
-        if (!active)
-          for (let child = node.node.firstChild; child; child = child.nextSibling)
-            if (child.name === "HeaderMark") hide(child.from, text[child.to] === " " ? child.to + 1 : child.to);
+        for (let child = node.node.firstChild; child; child = child.nextSibling) {
+          if (child.name !== "HeaderMark") continue;
+          const end = text[child.to] === " " ? child.to + 1 : child.to;
+          if (!active) hide(child.from, end);
+          else decorations.push(Decoration.mark({ class: "cm-lp-heading-mark" }).range(child.from, end));
+        }
         return;
       }
       if (name === "FencedCode") {
@@ -734,6 +743,7 @@ function build(state: EditorState, config: () => LivePreviewConfig, selection = 
         return;
       }
       if (name === "TaskMarker") {
+        line(state.doc.lineAt(node.from).from, "cm-lp-task-row");
         if (!active)
           decorations.push(
             Decoration.replace({
@@ -762,9 +772,15 @@ function build(state: EditorState, config: () => LivePreviewConfig, selection = 
         const url = node.node.getChild("URL");
         if (!active && marks.length >= 2 && url && marks[1].from > marks[0].to) {
           hide(marks[0].from, marks[0].to);
+          const href = state.doc.sliceString(url.from, url.to).replace(/^<(.+)>$/, "$1");
+          const reference = boardReference(href);
           decorations.push(
             Decoration.mark({
-              attributes: { class: "cm-lp-link", "data-lp-href": state.doc.sliceString(url.from, url.to) },
+              attributes: {
+                class: "cm-lp-link",
+                "data-lp-href": href,
+                ...(reference && { "data-board-ref": reference }),
+              },
             }).range(marks[0].to, marks[1].from),
           );
           hide(marks[1].from, node.to);

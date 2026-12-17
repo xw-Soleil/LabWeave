@@ -2,6 +2,11 @@ import { setViewInsetsProvider, type ViewInsets } from "@/core/research/ViewInse
 import { findTabGroupByTabId, FIXED_SIDE_GROUP_IDS, type FixedSideEdge } from "@/core/TabGroup";
 import { activeTabAtom, store, tabGroupRootAtom } from "@/state";
 import { atom, useAtomValue } from "jotai";
+import { createContext } from "react";
+import type { RecordKind } from "./NodeRecord";
+
+export const panelChromeContext = createContext<FixedSideEdge | "records" | null>(null);
+export const taskKindAtom = atom<RecordKind>("task");
 
 /**
  * 左右两个侧栏浮在画布上面。固定（pinned）时一直显示；没固定时平时收起，
@@ -25,8 +30,7 @@ const PINNED_STORAGE_KEY = {
   right: "pg-research-side-pinned-right",
 } as const satisfies Record<FixedSideEdge, string>;
 
-// 文件面板平时收起，用的时候弹出来；AI 对话一打开就一直在，聊着天不能自己缩回去
-const DEFAULT_PINNED: Record<FixedSideEdge, boolean> = { left: false, right: true };
+const DEFAULT_PINNED: Record<FixedSideEdge, boolean> = { left: true, right: true };
 
 /** 鼠标停在这些元素上时，临时弹出的面板不收回：面板本身、触发区，以及从面板里弹出来的菜单和对话框 */
 function holdSelector(edge: FixedSideEdge) {
@@ -51,17 +55,48 @@ function initialStates(): SidePanelStates {
 }
 
 const sidePanelStatesAtom = atom<SidePanelStates | null>(null);
+export const focusModeAtom = atom(false);
+const compactPanelsAtom = atom(false);
+const preferredSideAtom = atom<FixedSideEdge>("right");
+
+// 专注、窗口变窄只临时收起面板，不改用户固定的宽度和开关。
+const visibleStatesAtom = atom((get): SidePanelStates => {
+  const states = get(sidePanelStatesAtom) ?? initialStates();
+  const hidden = { pinned: false, peek: false };
+  if (get(focusModeAtom)) return { left: hidden, right: hidden };
+  if (!get(compactPanelsAtom) || !isSidePanelShown(states.left) || !isSidePanelShown(states.right)) return states;
+  // 窄窗口只显示最近点开的那一侧。临时预览结束时再露出原来的面板。
+  // 被临时让位的侧栏可能本来就固定了。预览时点击它仍应固定在前面。
+  const peek = { pinned: false, peek: true };
+  if (states.left.peek) return { left: peek, right: hidden };
+  if (states.right.peek) return { left: hidden, right: peek };
+  return get(preferredSideAtom) === "left"
+    ? { left: states.left, right: hidden }
+    : { left: hidden, right: states.right };
+});
+
+export function setCompactPanels(compact: boolean) {
+  store.set(compactPanelsAtom, compact);
+}
+
+export function toggleFocusMode() {
+  for (const edge of ["left", "right"] as const) {
+    cancelTimers(edge);
+    update(edge, { peek: false });
+  }
+  store.set(focusModeAtom, (focus) => !focus);
+}
 
 export function getSidePanelStates(): SidePanelStates {
-  return store.get(sidePanelStatesAtom) ?? initialStates();
+  return store.get(visibleStatesAtom);
 }
 
 export function useSidePanelStates(): SidePanelStates {
-  return useAtomValue(sidePanelStatesAtom, { store }) ?? initialStates();
+  return useAtomValue(visibleStatesAtom, { store });
 }
 
 function update(edge: FixedSideEdge, patch: Partial<SidePanelState>) {
-  const states = getSidePanelStates();
+  const states = store.get(sidePanelStatesAtom) ?? initialStates();
   const next = { ...states[edge], ...patch };
   if (next.pinned === states[edge].pinned && next.peek === states[edge].peek) return;
   store.set(sidePanelStatesAtom, { ...states, [edge]: next });
@@ -73,6 +108,15 @@ export function isSidePanelShown(state: SidePanelState) {
 
 export function setSidePanelPinned(edge: FixedSideEdge, pinned: boolean) {
   cancelTimers(edge);
+  if (pinned) {
+    store.set(focusModeAtom, false);
+    store.set(preferredSideAtom, edge);
+    if (store.get(compactPanelsAtom)) {
+      const other = edge === "left" ? "right" : "left";
+      cancelTimers(other);
+      update(other, { peek: false });
+    }
+  }
   update(edge, { pinned, peek: false });
   if (typeof localStorage !== "undefined") localStorage.setItem(PINNED_STORAGE_KEY[edge], String(pinned));
 }
@@ -118,9 +162,13 @@ let autoPinSuppressed = 0;
 
 function revealOnActivate() {
   const next = activeSideTab();
-  const edge = autoPinSuppressed > 0 ? null : edgeToRevealOnActivate(lastActiveSideTabId, next, getSidePanelStates());
+  const previous = lastActiveSideTabId;
   lastActiveSideTabId = next?.tabId;
-  if (edge) setSidePanelPinned(edge, true);
+  if (autoPinSuppressed || !next || next.tabId === previous) return;
+  const states = getSidePanelStates();
+  if (edgeToRevealOnActivate(previous, next, states)) setSidePanelPinned(next.edge, true);
+  // 首次打开另一侧的标签时，布局要到下一帧才知道两侧放不下。
+  else if (!states[next.edge].peek) store.set(preferredSideAtom, next.edge);
 }
 
 /** 启动时恢复面板：按上次固定没固定显示，打开面板时不自动固定 */
@@ -156,6 +204,7 @@ function cancelTimers(edge: FixedSideEdge) {
  * beforeShow 在弹出状态设好之后执行（比如先打开文件面板），这样打开面板抢到焦点也不会被当成要固定。
  */
 export function enterSidePeekTrigger(edge: FixedSideEdge, beforeShow?: () => void) {
+  if (store.get(focusModeAtom)) return;
   window.clearTimeout(hideTimers[edge]);
   hideTimers[edge] = undefined;
   const state = getSidePanelStates()[edge];
@@ -252,14 +301,16 @@ export function occludedInsets(
 }
 
 function visiblePanels(): { edge: FixedSideEdge; rect: DOMRect }[] {
-  return Array.from(document.querySelectorAll<HTMLElement>("[data-pg-side-panel][data-pg-side-shown='true']")).flatMap(
-    (element) => {
-      const edge = element.dataset.pgSidePanel;
-      return edge === "left" || edge === "right"
-        ? [{ edge: edge as FixedSideEdge, rect: element.getBoundingClientRect() }]
-        : [];
-    },
-  );
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      "[data-pg-side-panel][data-pg-side-shown='true'], [data-pg-rail='floating']",
+    ),
+  ).flatMap((element) => {
+    const edge = element.dataset.pgRail ? "left" : element.dataset.pgSidePanel;
+    return edge === "left" || edge === "right"
+      ? [{ edge: edge as FixedSideEdge, rect: element.getBoundingClientRect() }]
+      : [];
+  });
 }
 
 /** 启动后由 App 调用：开始跟踪焦点和鼠标，并把镜头避让接到 Camera 上。返回取消函数 */

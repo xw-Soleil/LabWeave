@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { activeTabAtom, store, tabGroupRootAtom } from "@/state";
+import type { Tab } from "../Tab";
+import { createTabGroup, FIXED_SIDE_GROUP_IDS } from "../TabGroup";
+import { subWindowOpenModesSchema } from "../subWindowOpenModes";
 
 // 真的 @/state 会顺带加载 Tauri 接口；这里只测纯函数，给一个空的 store
 vi.mock("@/state", async () => {
@@ -9,12 +13,132 @@ vi.mock("@/state", async () => {
 });
 
 import {
+  SIDE_PEEK_DELAY,
   decidePanelToggle,
+  enterSidePeekTrigger,
+  focusModeAtom,
   edgeToRevealOnActivate,
+  getSidePanelStates,
   isPeekHeld,
   occludedInsets,
+  registerSidePanels,
+  setCompactPanels,
+  setSidePanelPinned,
+  toggleFocusMode,
   type SidePanelStates,
 } from "./SidePanels";
+
+describe("temporary sidebar layout", () => {
+  it("groups files and records on the left, with chat on the right, unless customized", () => {
+    expect(subWindowOpenModesSchema.parse({})).toMatchObject({
+      FileManagerWindow: "dockedLeft",
+      TaskPanel: "dockedLeft",
+      AIWindow: "dockedRight",
+    });
+    expect(subWindowOpenModesSchema.parse({ TaskPanel: "floating" }).TaskPanel).toBe("floating");
+  });
+
+  afterEach(() => {
+    setCompactPanels(false);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("restores the same pinned sides after focus mode without modifying preferences", () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", false);
+    toggleFocusMode();
+    expect(getSidePanelStates().left.pinned).toBe(false);
+    expect(getSidePanelStates().right.pinned).toBe(false);
+    expect(localStorage.getItem("pg-research-side-pinned-left")).toBe("true");
+    toggleFocusMode();
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    expect(getSidePanelStates().right.pinned).toBe(false);
+  });
+
+  it("keeps focus mode distinct from a workspace with both panels already closed", () => {
+    setSidePanelPinned("left", false);
+    setSidePanelPinned("right", false);
+    toggleFocusMode();
+    expect(store.get(focusModeAtom)).toBe(true);
+    toggleFocusMode();
+    expect(store.get(focusModeAtom)).toBe(false);
+    expect(getSidePanelStates().left.pinned).toBe(false);
+    expect(getSidePanelStates().right.pinned).toBe(false);
+  });
+
+  it("restores the workspace after widening unless it was explicitly closed", () => {
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", true);
+    setCompactPanels(true);
+    expect(getSidePanelStates().left.pinned).toBe(false);
+    setCompactPanels(false);
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    setCompactPanels(true);
+    setSidePanelPinned("left", false);
+    setCompactPanels(false);
+    expect(getSidePanelStates().left.pinned).toBe(false);
+  });
+
+  it("switches between files and chat in a narrow window without losing the other panel", () => {
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", true);
+    setCompactPanels(true);
+    expect(getSidePanelStates()).toMatchObject({ left: { pinned: false }, right: { pinned: true } });
+    setSidePanelPinned("left", true);
+    expect(getSidePanelStates()).toMatchObject({ left: { pinned: true }, right: { pinned: false } });
+    toggleFocusMode();
+    toggleFocusMode();
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    setSidePanelPinned("left", false);
+    expect(getSidePanelStates().right.pinned).toBe(true);
+  });
+
+  it("keeps a newly opened files tab visible when adding it makes the layout compact", () => {
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", true);
+    const unregister = registerSidePanels();
+    try {
+      const files = { id: crypto.randomUUID(), layout: "docked" } as Tab;
+      store.set(tabGroupRootAtom, createTabGroup([files.id], FIXED_SIDE_GROUP_IDS.left));
+      store.set(activeTabAtom, files);
+      setCompactPanels(true);
+      expect(getSidePanelStates().left.pinned).toBe(true);
+      expect(getSidePanelStates().right.pinned).toBe(false);
+    } finally {
+      unregister();
+      store.set(activeTabAtom, undefined);
+      store.set(tabGroupRootAtom, null);
+    }
+  });
+
+  it("pins a preview of the temporarily hidden side when the user clicks its button", () => {
+    vi.useFakeTimers();
+    setSidePanelPinned("left", true);
+    setSidePanelPinned("right", true);
+    setCompactPanels(true);
+    enterSidePeekTrigger("left");
+    vi.advanceTimersByTime(SIDE_PEEK_DELAY);
+    expect(getSidePanelStates().left).toEqual({ pinned: false, peek: true });
+    setSidePanelPinned("left", true);
+    expect(getSidePanelStates().left).toEqual({ pinned: true, peek: false });
+    setCompactPanels(false);
+    expect(getSidePanelStates().right.pinned).toBe(true);
+  });
+
+  it("exits focus mode when the user explicitly reopens a panel", () => {
+    setSidePanelPinned("left", true);
+    toggleFocusMode();
+    setSidePanelPinned("right", true);
+    expect(getSidePanelStates().left.pinned).toBe(true);
+    expect(getSidePanelStates().right.pinned).toBe(true);
+  });
+});
 
 const states = (left: Partial<SidePanelStates["left"]>, right: Partial<SidePanelStates["right"]> = {}) => ({
   left: { pinned: false, peek: false, ...left },

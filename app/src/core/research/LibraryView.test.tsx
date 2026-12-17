@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ComponentTab, type Tab } from "@/core/Tab";
 import type { LibraryItem, LibrarySnapshot } from "./Library";
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   trash: vi.fn(),
   open: vi.fn(),
+  check: vi.fn(),
+  reloadAll: vi.fn(),
   sendToBoard: vi.fn(),
   restore: vi.fn(),
   addTo: vi.fn(),
@@ -46,8 +49,9 @@ vi.mock("./Library", () => ({
     snapshot: mocks.snapshot,
     loading: false,
     error: null,
+    checkForChanges: mocks.check,
     refresh: async () => {},
-    reloadAll: async () => {},
+    reloadAll: mocks.reloadAll,
   }),
   // 只照着分类筛：别的筛选条件这里的测试用不到
   queryLibrary: (snapshot: LibrarySnapshot, filter: { collection?: string; direct?: boolean } = {}) =>
@@ -80,6 +84,7 @@ vi.mock("./Library", () => ({
   removeCollection: vi.fn(),
 }));
 import LibraryView from "./LibraryView";
+import { KeptLibraryTab, LibraryTab } from "./LibraryTab";
 
 const paper = (index: number): LibraryItem => ({
   key: `Paper${index}`,
@@ -283,6 +288,53 @@ describe("selecting several papers, collections and the trash", () => {
     mocks.snapshot = { ...library(4), ...snapshot };
     await act(async () => root.render(<LibraryView />));
   }
+
+  it("keeps the same collection, query, sort, selection and scroll while reading a PDF", async () => {
+    const tab = new LibraryTab();
+    const pdf = new ComponentTab({ title: "Paper2.pdf", layout: "docked" });
+    const path = "/lib/条目/Paper2/Paper2.pdf";
+    mocks.snapshot = {
+      ...library(0),
+      collections: ["AI", "AI/PDE"],
+      items: [paper(1), { ...paper(2), collections: ["AI/PDE"], pdfPath: path }],
+    };
+    const showTab = (activeTab: Tab) =>
+      act(async () => root.render(<KeptLibraryTab tabs={[tab, pdf]} activeTab={activeTab} style={{}} />));
+    await showTab(tab);
+    await click(treeRow("PDE"));
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="library.searchPlaceholder"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Paper");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const year = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "library.fields.year",
+    )!;
+    await click(year);
+    await click(rows()[0]);
+    const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
+    list.scrollTop = 134;
+    await click(rows()[0].querySelector<HTMLElement>('[aria-label="library.openPdf"]')!);
+    expect(mocks.open).toHaveBeenCalledWith(path);
+    await showTab(pdf);
+    expect(list.closest("[inert]")).not.toBeNull();
+    expect(list.closest<HTMLElement>("[inert]")!.style.visibility).toBe("hidden");
+    await showTab(tab);
+    expect(container.querySelector('[role="listbox"]')).toBe(list);
+    expect(list.closest("[inert]")).toBeNull();
+    expect(list.scrollTop).toBe(134);
+    expect(rows()).toHaveLength(1);
+    expect(selectedRows()).toEqual(["Paper 2"]);
+    expect(input.value).toBe("Paper");
+    expect(year.querySelector("svg")).not.toBeNull();
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(mocks.reloadAll).not.toHaveBeenCalled();
+    await click(container.querySelector<HTMLElement>('button[title="library.refresh"]')!);
+    expect(mocks.reloadAll).toHaveBeenCalledOnce();
+    tab.closing = true;
+    await showTab(pdf);
+    expect(container.querySelector('[role="listbox"]')).toBeNull();
+  });
 
   it("adds with Ctrl, extends with Shift, and shows how many are selected instead of one paper's details", async () => {
     await show(5);

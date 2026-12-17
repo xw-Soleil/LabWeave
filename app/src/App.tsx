@@ -1,4 +1,5 @@
-import ActivityRail, { dockedChromeAtom } from "@/components/activity-rail";
+import ActivityRail, { floatingWorkspaceAtom, useShortcutText, withShortcut } from "@/components/activity-rail";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import MyContextMenuContent from "@/components/context-menu-content";
 import FloatingTabs from "@/components/floating-tabs";
 import PieMenu from "@/components/pie-menu";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Project, ResearchSaveRefusedError } from "@/core/Project";
 import { startActivityLog, trackActivityBoards } from "@/core/research/ActivityLog";
+import { BoardPicker } from "@/core/research/BoardList";
 import { startInspirationBoardSync, trackInspirationBoards } from "@/core/research/InspirationToBoard";
 import { confirmSaveBeforeClose, requestCloseResearchApp } from "@/core/research/AppShutdown";
 import {
@@ -16,7 +18,13 @@ import {
   scheduleStartupUpdateCheck,
 } from "@/core/research/AppUpdate";
 import { startSnapshotSchedule } from "@/core/research/Snapshot";
-import { persistResearchSession, registerResearchSession } from "@/core/research/ResearchSession";
+import {
+  findResearchPanelTab,
+  persistResearchSession,
+  registerResearchSession,
+  toggleResearchPanel,
+} from "@/core/research/ResearchSession";
+import { focusModeAtom, sideEdgeOfGroup, toggleFocusMode, useSidePanelStates } from "@/core/research/SidePanels";
 import { isResourceTab, Tab } from "@/core/Tab";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { GlobalMenu } from "@/core/service/GlobalMenu";
@@ -42,7 +50,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { arch, platform, version } from "@tauri-apps/plugin-os";
 import { restoreStateCurrent, saveWindowState, StateFlags } from "@tauri-apps/plugin-window-state";
 import { useAtom, useAtomValue } from "jotai";
-import { Copy, Minus, Square, X } from "lucide-react";
+import { Copy, MessageSquare, Minimize, Minus, Scan, Square, X } from "lucide-react";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -75,7 +83,20 @@ const MAC_TRAFFIC_LIGHTS_WIDTH = 78;
 function FloatingCorners() {
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
-  const docked = useAtomValue(dockedChromeAtom);
+  const { t } = useTranslation("research");
+  const focus = useAtomValue(focusModeAtom);
+  const floating = useAtomValue(floatingWorkspaceAtom);
+  const sideStates = useSidePanelStates();
+  const root = useAtomValue(tabGroupRootAtom);
+  const chat = findResearchPanelTab("ai", useAtomValue(tabsAtom));
+  const group = chat && findTabGroupByTabId(root, chat.id);
+  const edge = sideEdgeOfGroup(group?.id);
+  const chatOpen =
+    !!chat &&
+    (edge ? sideStates[edge].pinned && group?.activeTabId === chat.id : !group || group.activeTabId === chat.id);
+  const chatShortcut = useShortcutText("researchToggleAIChat");
+  const focusLabel = t(focus ? "shell.exitFocus" : "shell.focusMode");
+  const chatLabel = t(chatOpen ? "shell.hideChat" : "shell.showChat");
 
   useLayoutEffect(() => {
     const left = leftRef.current;
@@ -87,12 +108,13 @@ function FloatingCorners() {
       const start = isMac ? MAC_TRAFFIC_LIGHTS_WIDTH : 8;
       const menuWidth = left.offsetWidth;
       root.style.setProperty("--pg-top-left-inset", `${start + (menuWidth > 0 ? menuWidth + gap : 0)}px`);
-      root.style.setProperty("--pg-top-right-inset", `${8 + right.offsetWidth + gap}px`);
+      root.style.setProperty("--pg-top-right-inset", `${root.clientWidth - right.offsetLeft + gap}px`);
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(left);
     observer.observe(right);
+    observer.observe(root);
     return () => observer.disconnect();
   }, []);
 
@@ -110,13 +132,49 @@ function FloatingCorners() {
       <div
         ref={rightRef}
         className={cn(
-          // 和标签占同一条带子（离上边 6px、高 28px），两种排法位置不变
-          "absolute top-1.5 right-2 z-30 flex h-7 items-center gap-1 rounded-full border px-1",
-          // 贴边排法里放在顶上那一条里，不要浮起来的边框
-          docked ? "border-transparent" : "bg-background/95 border-border/60 shadow-xs",
+          "text-muted-foreground absolute z-30 flex items-center gap-1",
+          floating ? "pg-board-bar top-1.5 right-3 h-[34px] p-[3px] [&_svg]:stroke-[1.75]" : "top-1.5 right-2 h-7",
         )}
       >
+        <Tooltip>
+          <TooltipTrigger>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "h-7 gap-1.5 rounded-md text-[13px] has-[>svg]:px-2",
+                focus && "bg-foreground/[0.075] text-foreground",
+              )}
+              aria-label={focusLabel}
+              aria-pressed={focus}
+              onClick={toggleFocusMode}
+            >
+              {focus ? <Minimize /> : <Scan />}
+              <span className="max-sm:hidden">{t(focus ? "shell.leaveFocusLabel" : "shell.focusLabel")}</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t(focus ? "shell.leaveFocusHint" : "shell.focusHint")}</TooltipContent>
+        </Tooltip>
         <ThemeModeSwitch />
+        <Tooltip>
+          <TooltipTrigger>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "h-7 gap-1.5 rounded-md text-[13px] has-[>svg]:px-2",
+                chatOpen && "bg-foreground/[0.075] text-foreground",
+              )}
+              aria-label={chatLabel}
+              aria-expanded={chatOpen}
+              onClick={() => void toggleResearchPanel("ai").catch((error) => toast.error(String(error)))}
+            >
+              <MessageSquare />
+              <span className="max-sm:hidden">{t("tabs.aiChat")}</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{withShortcut(chatLabel, chatShortcut)}</TooltipContent>
+        </Tooltip>
         {!isMac && <WindowButtons />}
       </div>
     </>
@@ -438,6 +496,7 @@ export default function App() {
         {/* 窗口最上面一条看不见的拖动区：拖动窗口、双击缩放（标签、按钮盖在它上面照常能点） */}
         <div aria-hidden="true" className="absolute inset-x-0 top-0 z-20 h-3" onMouseDown={handleTitleBarMouseDown} />
         <FloatingCorners />
+        <BoardPicker />
         {/* 不在缩放层里，竖栏自己按 --pg-ui-scale 缩放 */}
         <ActivityRail isClassroomMode={isClassroomMode} />
 

@@ -72,7 +72,7 @@ export const DEFAULT_SUB_WINDOW_OPEN_MODES = {
   SectionReferencePanel: "floating",
   TagWindow: "dockedLeft",
   LittleTagWindow: "floating",
-  TaskPanel: "dockedRight",
+  TaskPanel: "dockedLeft",
   TestWindow: "floating",
   TextImportWindow: "floating",
   SettingsWindow: "docked",

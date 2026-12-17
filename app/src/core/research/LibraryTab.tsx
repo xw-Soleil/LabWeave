@@ -5,7 +5,7 @@ import { store, tabsAtom } from "@/state";
 import i18next from "i18next";
 import { atom } from "jotai";
 import { Library } from "lucide-react";
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, memo, Suspense, type ComponentType, type CSSProperties } from "react";
 import { URI } from "vscode-uri";
 
 /** 文献库页的代码读好之后放在这里（见 warmLibrary） */
@@ -31,18 +31,17 @@ export function warmLibrary() {
 export class LibraryTab extends Tab {
   // 带 uri 才算「资源标签」，和白板、文档一样开在中间的主区域，不会被塞进当前选中的侧栏
   readonly uri = URI.parse("labweave:library");
-  // 代码已经读好就直接画。走懒加载的话，即使代码早就在了，也要先空一拍再画，
-  // 而且那一遍画到一半会被别的界面更新打断重来，实测白白多出一两百毫秒
-  private readonly component = () => {
-    const View = loadedView;
-    return View ? (
-      <View />
-    ) : (
-      <Suspense fallback={null}>
-        <LibraryView />
-      </Suspense>
-    );
-  };
+  // 预读完就直接显示，省去懒加载的空白帧。一个标签始终用同一种组件，避免重挂后丢失分组。
+  private readonly component = memo(
+    loadedView ??
+      function LazyLibrary() {
+        return (
+          <Suspense fallback={null}>
+            <LibraryView />
+          </Suspense>
+        );
+      },
+  );
 
   constructor() {
     super({});
@@ -58,6 +57,32 @@ export class LibraryTab extends Tab {
   getComponent() {
     return this.component;
   }
+}
+
+/** 窗口里只有一个文献库。切去读论文时只隐藏，关闭标签时才卸载列表。 */
+export function KeptLibraryTab({
+  tabs,
+  activeTab,
+  style,
+}: {
+  tabs: Tab[];
+  activeTab: Tab | undefined;
+  style: CSSProperties;
+}) {
+  const tab = tabs.find((candidate) => candidate instanceof LibraryTab && !candidate.closing);
+  if (!tab) return null;
+  const View = tab.getComponent();
+  const hidden = tab !== activeTab;
+  return (
+    <div
+      key={tab.id}
+      className="absolute"
+      style={{ ...style, visibility: hidden ? "hidden" : undefined }}
+      inert={hidden}
+    >
+      <View />
+    </div>
+  );
 }
 
 /** 别处要文献库「按编号添加」一篇（比如灵感卡片上的 arXiv 链接）：文献库页读到后弹出添加框，填好这个编号 */

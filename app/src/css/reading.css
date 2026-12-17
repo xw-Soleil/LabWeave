@@ -2,7 +2,7 @@
  * image-caption、center-images 几个片段，再加「间距同步」插件。
  *   正文 16px、行高 1.8、宽 50rem；
  *   段落之间按源码里空了几行留几个 16px，块本身不带上下边距，阅读和实时预览的间距一样；
- *   标题上方多留 14px，「标题 + 一个空行 + 标题」时第二个不留。
+ *   标题上方多留 0.6rem，「标题 + 一个空行 + 标题」时第二个不留。
  * 数值来自「阅读外观」设置挂上的 --reading-* 变量，没有时用上面这些默认值。
  * 不用 Tailwind 的 prose：它每条规则都要往上翻所有祖先找 not-prose，公式多的长笔记（上万个元素）
  * 在 Mac 的网页引擎里样式重算慢三十倍。也不用 :has()，同样慢。 */
@@ -67,7 +67,7 @@
   --rv-accent-soft: color-mix(in srgb, var(--rv-accent) 16%, transparent);
   --rv-gap: var(--reading-paragraph-gap, 1rem);
   --rv-inner-gap: 0.5em;
-  --rv-heading-gap: 0.875rem;
+  --rv-heading-gap: 0.6rem;
   --rv-code-size: 0.85em;
   --rv-hr-gap: calc(var(--reading-font-size, 16px) * var(--reading-line-height, 1.8) / 2);
   width: 100%;
@@ -110,11 +110,11 @@
   background: rgba(0, 122, 255, 0.25);
 }
 
-/* 文件名大标题：比一级标题再大一档 */
+/* 正文没有开头的一级标题时，用文件名代替 */
 .reading-view .reading-title {
   margin: 0 0 0.4em;
   font-family: var(--rv-heading);
-  font-size: calc(var(--reading-h1, 1.6) * 1.3125em);
+  font-size: calc(var(--reading-h1, 1.6) * 1em);
   font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -152,6 +152,9 @@
 }
 .reading-view .markdown-body > [data-after-heading] {
   margin-top: calc(var(--blank) * var(--rv-gap));
+}
+.reading-view .markdown-body > h1:first-child {
+  margin-top: 0;
 }
 .reading-view .markdown-body > table {
   margin-block: calc(var(--blank) * var(--rv-gap) + 16px) 16px;
@@ -245,13 +248,11 @@
 .reading-view .markdown-body li > pre {
   margin-block: var(--rv-gap);
 }
-.reading-view .markdown-body .contains-task-list {
+.reading-view .markdown-body .task-list-item {
   list-style: none;
 }
 .reading-view .markdown-body .task-list-item > input {
   margin: 0 0.45em 0 -1.35em;
-  vertical-align: -0.1em;
-  accent-color: var(--rv-accent);
 }
 
 /* ========== 代码 ========== */
@@ -634,8 +635,13 @@
   font-weight: 600;
   padding-top: var(--rv-heading-gap) !important;
 }
-.markdown-editor .cm-lp-h-after {
+.markdown-editor .cm-lp-h-after,
+.markdown-editor .cm-lp-h1:first-child {
   padding-top: 0 !important;
+}
+/* 实时编辑器打开时光标默认在第一个字符，点进标题后再展示原始记号。 */
+.markdown-editor .cm-editor:not(.cm-focused) .cm-lp-heading-mark {
+  display: none;
 }
 .markdown-editor .cm-lp-h1 {
   font-size: calc(var(--reading-h1, 1.6) * 1em);
@@ -704,8 +710,40 @@
 }
 .markdown-editor .cm-lp-task {
   margin: 0 0.35em 0 0;
+}
+.markdown-editor .cm-lp-task-row .cm-lp-bullet {
+  display: none;
+}
+.reading-view :is(.task-list-item, .cm-lp-task-row) {
+  line-height: max(2em, calc(var(--reading-line-height, 1.8) * 1em));
+}
+.reading-view :is(.cm-lp-task, .task-list-item input[type="checkbox"]) {
+  width: 0.95em;
+  height: 0.95em;
   vertical-align: -0.1em;
-  accent-color: var(--rv-accent);
+  accent-color: var(--foreground);
+}
+.reading-view :is(.markdown-body, .markdown-editor) [data-board-ref] {
+  color: var(--muted-foreground);
+  text-decoration: none;
+  font-size: 0.875em;
+  margin-inline-start: 0.4em;
+  white-space: normal;
+}
+.reading-view [data-board-ref] .cm-md-link {
+  color: inherit;
+}
+.reading-view [data-board-ref]::before {
+  content: "↗";
+  margin-inline-end: 0.25em;
+}
+.reading-view [data-board-ref="node"]::before {
+  content: "⌖";
+}
+.reading-view :is(.markdown-body, .markdown-editor) [data-board-ref]:hover {
+  color: var(--foreground);
+  background: var(--rv-faint);
+  text-decoration: underline;
 }
 .markdown-editor .cm-lp-math-block {
   overflow-x: auto;

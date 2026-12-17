@@ -133,7 +133,8 @@ vi.mock("@/core/research/ResearchSession", () => ({
 vi.mock("@/core/research/ResearchFolder", () => ({ ResearchFolder: {} }));
 vi.mock("@/core/research/DocumentTab", () => ({ openDocumentFile: () => {} }));
 vi.mock("@/core/research/DocumentFile", () => ({ remoteImageUrl: () => "" }));
-vi.mock("@/core/research/ReportLinkMarkdown", () => ({ ReportLinkAnchor: () => null, reportLinkRehypePlugins: [] }));
+vi.mock("@/ProjectTabs", () => ({ startTabDrag: vi.fn() }));
+vi.mock("@/core/research/ChatFileLink", () => ({ ChatLinkAnchor: () => null, chatLinkRehypePlugins: [] }));
 vi.mock("@/core/research/ReadingContext", async () => {
   const { atom } = await import("jotai");
   return {

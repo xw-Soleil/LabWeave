@@ -342,7 +342,7 @@ export function InspirationComposer({
   const suggestions = typing ? matchTags(knownTags, typing.query) : [];
 
   useEffect(() => {
-    if (autoFocus) field.current?.focus();
+    if (autoFocus) field.current?.focus({ preventScroll: true });
   }, [autoFocus]);
   // 输入框高度跟着字数长，最多十来行
   useEffect(() => {

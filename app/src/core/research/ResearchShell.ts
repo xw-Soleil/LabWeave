@@ -23,6 +23,12 @@ export function fileKindOf(path: string): FileKind | null {
   return null;
 }
 
+export type DocumentKind = FileKind | "slides";
+
+/** 能在标签页里打开的文件是哪一种；.pptx 只在这里认，白板上的文件卡片、AI 读的文字版不管它 */
+export const documentKindOf = (path: string): DocumentKind | null =>
+  /\.pptx$/i.test(path) ? "slides" : fileKindOf(path);
+
 /**
  * 文件面板里不显示、也不往里走的名字：
  * - 点开头的：.workbench、.DS_Store、iCloud 占位文件（.论文.pdf.icloud）、命令行写的临时文件（.名字.uuid.tmp）

@@ -10,13 +10,17 @@ import type { Plugin } from "vite";
  */
 const ASSET_DIRS = ["cmaps", "standard_fonts", "wasm", "iccs"];
 const URL_PREFIX = "pdfjs/";
+const WORKER = "pdf.worker.min.mjs";
 
 function contentTypeOf(file: string) {
+  if (file.endsWith(".mjs")) return "text/javascript";
   return file.endsWith(".wasm") ? "application/wasm" : "application/octet-stream";
 }
 
 export function pdfjsAssets(): Plugin {
   const packageDir = path.resolve(__dirname, "../node_modules/pdfjs-dist");
+  // Vite 开发服务可能把 .mjs?url 当作模块执行，拿不到 Worker 的地址。
+  const workerPath = path.join(packageDir, "legacy/build", WORKER);
 
   return {
     name: "vite-plugin-pdfjs-assets",
@@ -26,8 +30,8 @@ export function pdfjsAssets(): Plugin {
         const url = (req.url ?? "").split("?")[0];
         if (!url.startsWith(prefix)) return next();
         const relative = decodeURIComponent(url.slice(prefix.length));
-        if (!ASSET_DIRS.includes(relative.split("/")[0])) return next();
-        const file = path.resolve(packageDir, relative);
+        if (relative !== WORKER && !ASSET_DIRS.includes(relative.split("/")[0])) return next();
+        const file = relative === WORKER ? workerPath : path.resolve(packageDir, relative);
         if (!file.startsWith(packageDir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
           return next();
         }
@@ -36,6 +40,7 @@ export function pdfjsAssets(): Plugin {
       });
     },
     generateBundle() {
+      this.emitFile({ type: "asset", fileName: URL_PREFIX + WORKER, source: fs.readFileSync(workerPath) });
       for (const dir of ASSET_DIRS) {
         const sourceDir = path.join(packageDir, dir);
         if (!fs.existsSync(sourceDir)) continue;

@@ -177,6 +177,18 @@ describe("ResearchSession", () => {
     expect(mocks.settings.researchSession.openWorkspaces).toEqual([]);
   });
 
+  it("ignores the old docked board list and still restores the file tree and active board", async () => {
+    const panels = { boards: true, files: true, ai: false };
+    mocks.settings.researchSession = { openWorkspaces: ["a.prg"], active: "a.prg", panels };
+
+    await startResearchSession();
+
+    expect(mocks.calls).toEqual(["open:/research/a.prg", "panel:files"]);
+    expect(store.get(tabsAtom)).toHaveLength(1);
+    expect(store.get(activeResourceTabAtom)).toBe(store.get(tabsAtom)[0]);
+    expect(mocks.settings.researchSession.panels).not.toHaveProperty("boards");
+  });
+
   it("records open file workspaces relative to the research folder", () => {
     setResearchSessionTracking(true);
     addProject(URI.parse("draft:1"));
@@ -243,12 +255,12 @@ describe("ResearchSession", () => {
 
     expect(restored).toBe(true);
     expect(mocks.ensureRootRegistered).toHaveBeenCalledOnce();
-    // 「任务」排在 AI 对话前面开，两个都在右侧栏时先看到的还是 AI 对话
+    // 左侧的文件树在任务之后打开，启动时默认可见。
     expect(mocks.calls).toEqual([
       "open:/research/a.prg",
       "open:/research/b.prg",
-      "panel:files",
       "panel:tasks",
+      "panel:files",
       "panel:ai",
     ]);
     expect((store.get(activeTabAtom) as Project | undefined)?.uri.path).toBe("/research/a.prg");

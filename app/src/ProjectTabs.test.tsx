@@ -7,10 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   aiPanelTab: undefined as unknown,
   toastWarning: vi.fn(),
+  togglePicker: vi.fn(),
   outsideRoot: "/elsewhere/",
 }));
 
 vi.mock("./core/research/ResearchSession", () => ({ findResearchPanelTab: () => mocks.aiPanelTab }));
+vi.mock("./core/research/BoardList", async () => ({
+  boardPickerTabIdAtom: (await import("jotai")).atom<string | undefined>(undefined),
+  toggleBoardPicker: mocks.togglePicker,
+}));
 vi.mock("./core/research/TemporaryWorkspace", () => ({
   isTemporaryWorkspace: (project: { uri: URI }) => project.uri.path.startsWith(mocks.outsideRoot),
 }));
@@ -149,6 +154,21 @@ const closeButton = (tab: Tab) => tabElement(tab).querySelector<HTMLButtonElemen
 const mouse = (type: string, button = 0) => new MouseEvent(type, { bubbles: true, button });
 
 describe("ProjectTabs", () => {
+  it("only opens the active board's switcher without dragging, activating or closing the tab", () => {
+    const file = newProject(URI.file("/research/a.prg"));
+    const next = newProject(URI.file("/research/b.prg"));
+    const { onTabClick, onTabClose } = render([file, next]);
+    const picker = tabElement(file).querySelector<HTMLButtonElement>("[data-pg-board-trigger]")!;
+    expect(tabElement(next).querySelector("[data-pg-board-trigger]")).toBeNull();
+    act(() => {
+      picker.dispatchEvent(mouse("mousedown"));
+      picker.click();
+    });
+    expect(mocks.togglePicker).toHaveBeenCalledWith(picker);
+    expect(onTabClick).not.toHaveBeenCalled();
+    expect(onTabClose).not.toHaveBeenCalled();
+  });
+
   it("shows workspace names without .prg, the full path as tooltip, and drafts as untitled", () => {
     const file = newProject(URI.file("/research/垃圾分类模型对比.prg"));
     const draft = newProject(URI.parse("draft:3"));

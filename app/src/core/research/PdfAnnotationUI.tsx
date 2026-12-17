@@ -30,12 +30,15 @@ import {
   Redo2,
   RefreshCw,
   Save,
+  Search,
   Send,
+  SlidersHorizontal,
   StickyNote,
   Trash2,
   Type,
   Underline,
   Undo2,
+  X,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { toast } from "sonner";
@@ -93,6 +96,8 @@ export function usePdfAnnotations(
   reveal: () => void,
 ) {
   const [tool, setTool] = useState<Tool>("select");
+  const [filterText, setFilterText] = useState("");
+  const [filterColor, setFilterColor] = useState("");
   const [color, setColor] = useState<string>(annotationColors.yellow);
   const [selected, setSelected] = useState("");
   const [menu, setMenu] = useState(false);
@@ -152,7 +157,17 @@ export function usePdfAnnotations(
   const select = (id: string, show = true) => {
     if (!live.current) return;
     setSelected(id);
-    if (show) reveal();
+    if (show) {
+      // 从原文跳到批注时，不能让旧筛选条件挡住要编辑的卡片。
+      if (id && (filterText || filterColor)) {
+        const item = tab.annotations?.annotations.find((item) => item.id === id);
+        if (item && !filterAnnotations([item], filterText, filterColor).length) {
+          setFilterText("");
+          setFilterColor("");
+        }
+      }
+      reveal();
+    }
   };
   const action = (work: () => Promise<void>) => {
     const release = engine.retain();
@@ -334,6 +349,10 @@ export function usePdfAnnotations(
     commit,
     edit,
     history,
+    filterText,
+    setFilterText,
+    filterColor,
+    setFilterColor,
     external,
     receiveExternal,
     scanExternal,
@@ -457,11 +476,13 @@ function Colors({
 
 export function PdfAnnotationToolbar({
   controller: c,
+  className,
   onSnip,
 }: {
   controller: AnnotationController;
   /** 截图记到灵感库；这份 PDF 不许复制内容时不给 */
   onSnip?: () => void;
+  className?: string;
 }) {
   const reload = async () => {
     if (
@@ -479,7 +500,7 @@ export function PdfAnnotationToolbar({
       <div
         role="toolbar"
         aria-label={t("annotation.tools")}
-        className="flex flex-wrap items-center gap-1 border-b px-2 py-1"
+        className={cn("flex flex-wrap items-center gap-1 border-b px-2 py-1", className)}
       >
         {Object.entries(tools).map(([name, Icon]) => (
           <Button
@@ -514,7 +535,8 @@ export function PdfAnnotationToolbar({
             <Button
               variant={c.tool === "snip" ? "secondary" : "ghost"}
               size="sm"
-              className="h-8 gap-1.5 px-2 text-xs"
+              className="h-7 gap-1.5 px-2 text-xs"
+              data-snip=""
               aria-label={t("annotation.snip")}
               title={t("annotation.snipHint")}
               aria-pressed={c.tool === "snip"}
@@ -958,28 +980,122 @@ export function PdfAnnotationSidebar({
   jump: (page: number, x: number, y: number) => void;
   onSend?: (annotation: PdfAnnotation, board: BoardChoice) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [color, setColor] = useState("");
+  const { filterText: query, setFilterText: setQuery, filterColor: color, setFilterColor: setColor } = c;
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const scan = c.scanExternal;
   useEffect(() => {
     void scan();
   }, [scan]);
   const filtered = filterAnnotations(c.items, query, color);
+  const needle = query.trim().toLocaleLowerCase();
+  const external = c.external.filter(
+    ({ source }) =>
+      (!color ||
+        ("color" in source && source.color === color) ||
+        ("strokeColor" in source && source.strokeColor === color)) &&
+      (!needle || source.contents?.toLocaleLowerCase().includes(needle)),
+  );
+  const filtering = !!(query || color);
+  const showFilters = filtering || c.items.length + c.external.length > 0;
+  const empty =
+    !filtered.length && !external.length && !c.scanning && !c.scanError && !c.tab.loadingAnnotations && !c.tab.error;
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-col gap-2 border-b p-2">
-        <Input
-          aria-label={t("annotation.filter")}
-          placeholder={t("annotation.filter")}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-        <div className="flex">
-          <Colors fit value={color} onChange={(next) => setColor(next === color ? "" : next)} />
+      {showFilters && (
+        <div className="bg-foreground/[0.045] text-muted-foreground focus-within:ring-ring/40 mx-3 mt-2 flex h-8 shrink-0 items-center gap-1.5 rounded-lg pr-1 pl-2.5 focus-within:ring-1">
+          <Search className="size-3.5 shrink-0" aria-hidden />
+          <Input
+            className="text-foreground h-7 flex-1 rounded-none border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 md:text-xs dark:bg-transparent"
+            aria-label={t("annotation.filter")}
+            placeholder={t("annotation.search")}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6"
+              aria-label={t("annotation.clearSearch")}
+              onClick={() => setQuery("")}
+            >
+              <X className="size-3.5" />
+            </Button>
+          )}
+          <Popover open={paletteOpen} onOpenChange={setPaletteOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="hover:text-foreground relative size-6"
+                aria-label={t("annotation.filterColor")}
+                title={t("annotation.filterColor")}
+              >
+                <SlidersHorizontal className="size-3.5" />
+                {color && (
+                  <span
+                    className="ring-background absolute top-0 right-0 size-2 rounded-full ring-1"
+                    style={{ background: color }}
+                  />
+                )}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-auto rounded-xl p-2">
+              <div className="text-muted-foreground mb-1 flex items-center justify-between gap-3 px-1.5 text-xs">
+                {t("annotation.filterColor")}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-1.5 text-xs"
+                  onClick={() => {
+                    setColor("");
+                    setPaletteOpen(false);
+                  }}
+                >
+                  {t("annotation.allColors")}
+                </Button>
+              </div>
+              <Colors
+                value={color}
+                onChange={(next) => {
+                  setColor(next === color ? "" : next);
+                  setPaletteOpen(false);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
         </div>
-      </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto overscroll-contain p-3">
-        {!filtered.length && <p className="text-muted-foreground text-sm">{t("annotation.empty")}</p>}
+        {empty && (
+          <div
+            role="status"
+            className="text-muted-foreground mt-10 flex flex-col items-center gap-1.5 px-2 text-center text-xs leading-5"
+          >
+            {filtering ? (
+              <>
+                <p>{t("annotation.noMatches")}</p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-foreground h-7 text-xs"
+                  onClick={() => {
+                    setColor("");
+                    setQuery("");
+                  }}
+                >
+                  {t("annotation.clearFilters")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <StickyNote className="mb-1 size-6 opacity-60" strokeWidth={1.5} aria-hidden />
+                <p className="text-foreground text-[13px] font-medium">{t("annotation.empty")}</p>
+                <p>{t("annotation.emptyHint")}</p>
+              </>
+            )}
+          </div>
+        )}
         {filtered.map((item) => (
           <AnnotationCard key={item.id} item={item} c={c} jump={jump} onSend={onSend} />
         ))}
@@ -998,33 +1114,25 @@ export function PdfAnnotationSidebar({
             </AlertDescription>
           </Alert>
         )}
-        {c.external
-          .filter(
-            ({ source }) =>
-              (!color ||
-                ("color" in source && source.color === color) ||
-                ("strokeColor" in source && source.strokeColor === color)) &&
-              (!query || source.contents?.toLocaleLowerCase().includes(query.toLocaleLowerCase())),
-          )
-          .map((item) => (
-            <Card key={item.id} className="gap-2 rounded-md py-2">
-              <CardHeader className="px-3">
-                <CardTitle>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => jump(item.pageIndex, item.source.rect.origin.x, item.source.rect.origin.y)}
-                  >
-                    {t("annotation.page", { page: item.pageIndex + 1 })}
-                  </Button>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-2 px-3">
-                <Badge variant="secondary">{t("annotation.external")}</Badge>
-                <p className="text-xs whitespace-pre-wrap">{item.source.contents || t("annotation.noComment")}</p>
-              </CardContent>
-            </Card>
-          ))}
+        {external.map((item) => (
+          <Card key={item.id} className="gap-2 rounded-md py-2">
+            <CardHeader className="px-3">
+              <CardTitle>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => jump(item.pageIndex, item.source.rect.origin.x, item.source.rect.origin.y)}
+                >
+                  {t("annotation.page", { page: item.pageIndex + 1 })}
+                </Button>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2 px-3">
+              <Badge variant="secondary">{t("annotation.external")}</Badge>
+              <p className="text-xs whitespace-pre-wrap">{item.source.contents || t("annotation.noComment")}</p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
     </div>
   );

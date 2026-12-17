@@ -339,12 +339,22 @@ describe("looking back at a node", () => {
     expect(mocks.shown.mock.calls.at(-1)!.slice(1, 3)).toEqual(["", undefined]);
   });
 
-  it("keeps the selected date in view across switches when scrolling returns a promise", async () => {
+  it("keeps the selected date in the middle of its own strip across switches, without scrolling the page around it", async () => {
     threeNodes();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const originalScroll = Element.prototype.scrollIntoView;
-    const scroll = vi.fn(() => Promise.resolve());
-    Element.prototype.scrollIntoView = scroll;
+    // scrollIntoView 会连外面裁切着的版面一起滚，把标签和状态条推出窗口，所以不能再用
+    const scrollPage = vi.fn();
+    Element.prototype.scrollIntoView = scrollPage;
+    // jsdom 不排版：条子从 100 开始、看得见 120 宽，每个日期 80 宽、一个挨一个
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const left = this.hasAttribute("aria-current") ? 100 + [...this.parentElement!.children].indexOf(this) * 80 : 100;
+      return { left, right: left + 80, top: 0, bottom: 0, width: 80, height: 0, x: left, y: 0, toJSON: () => ({}) };
+    });
+    const visible = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(120);
+    const chipWidth = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80);
     const host = document.createElement("div");
     const view = createRoot(host);
     try {
@@ -354,13 +364,18 @@ describe("looking back at a node", () => {
         await act(async () => {
           view.render(createElement(NodeStrip, { key: board.id, project: board, left: "0", right: "0" }));
         });
-        const selected = host.querySelector('[aria-current="true"]');
+        const selected = host.querySelector('[aria-current="true"]')!;
         expect(selected?.getAttribute("title")).toBe(nodeLabel(board.lookback.node));
-        expect(scroll.mock.contexts.at(-1)).toBe(selected);
+        const strip = selected.parentElement!;
+        expect(strip.scrollLeft).toBe([...strip.children].indexOf(selected) * 80 - (120 - 80) / 2);
         from = board;
       }
+      expect(scrollPage).not.toHaveBeenCalled();
     } finally {
       await act(async () => view.unmount());
+      rect.mockRestore();
+      visible.mockRestore();
+      chipWidth.mockRestore();
       Element.prototype.scrollIntoView = originalScroll;
       vi.unstubAllGlobals();
     }

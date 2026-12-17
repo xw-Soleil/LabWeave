@@ -78,7 +78,7 @@ describe("document tab actions", () => {
     expect(await openDocumentFile("/r/p.pdf", { pdf: { page: 2, annotationId: "B2" } })).toBe(tab);
     expect(tab.pdfTarget).toEqual({ page: 2, annotationId: "B2" });
   });
-  it("reads actual PDF page labels once, falls back only when absent, and closes the metadata reader", async () => {
+  it("reads actual PDF page labels once, uses page numbers for unlabelled files and propagates file changes", async () => {
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     expect(await Promise.all([tab.pdfPageLabel(0), tab.pdfPageLabel(1)])).toEqual(["i", "ii"]);
     expect(await tab.pdfPageLabel(2)).toBe("1");
@@ -92,6 +92,31 @@ describe("document tab actions", () => {
     await expect(failed.pdfPageLabel(0)).rejects.toThrow("fileChanged");
     expect(mocks.labelClose).toHaveBeenCalledTimes(3);
     expect(await failed.pdfPageLabel(0)).toBe("i");
+  });
+  it.each(["pdfWorkerFailed", "pdfTimeout"])("uses page numbers without repeated alerts after %s", async (code) => {
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    mocks.labelOpen.mockImplementationOnce(async (_path, report) => {
+      const failure = new Error(code);
+      report(failure, "read");
+      throw failure;
+    });
+    expect(await Promise.all([tab.pdfPageLabel(0), tab.pdfPageLabel(4)])).toEqual(["1", "5"]);
+    expect(await tab.pdfPageLabel(6)).toBe("7");
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect(mocks.labelOpen).toHaveBeenCalledOnce();
+  });
+  it("propagates a failed file read once and keeps independent cleanup warnings visible", async () => {
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    mocks.labelOpen.mockImplementationOnce(async (_path, report) => {
+      const failure = new Error("fileChanged");
+      report(failure, "read");
+      report(new Error("fileClosed"), "cleanup");
+      throw failure;
+    });
+    await expect(tab.pdfPageLabel(0)).rejects.toThrow("fileChanged");
+    expect(mocks.error).toHaveBeenCalledOnce();
+    expect(mocks.error).toHaveBeenCalledWith("document.errors.fileClosed");
+    expect(await tab.pdfPageLabel(0)).toBe("i");
   });
   it("normalizes a renamed Windows PDF path without changing tab identity or reader location", () => {
     const tab = new DocumentTab("C:/papers/old.pdf", "pdf");

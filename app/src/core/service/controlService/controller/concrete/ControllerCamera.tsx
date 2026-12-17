@@ -29,6 +29,21 @@ export class ControllerCameraClass extends ControllerClass {
    * 是否正在使用空格+左键 拖动视野
    */
   public isPreGrabbingWhenSpace = false;
+  private handToolEnabled = false;
+
+  public get handTool(): boolean {
+    return this.handToolEnabled;
+  }
+
+  public setHandTool(enabled: boolean) {
+    this.handToolEnabled = enabled;
+    this.updateCursor();
+  }
+
+  private updateCursor() {
+    const cursor = this.handTool || this.isPreGrabbingWhenSpace ? CursorNameEnum.Grab : CursorNameEnum.Default;
+    this.project.controller.setCursorName(this.isUsingMouseGrabMove ? CursorNameEnum.Grabbing : cursor);
+  }
 
   private previousPinchPoint: Vector | null = null;
 
@@ -41,7 +56,7 @@ export class ControllerCameraClass extends ControllerClass {
     if (key === " " && Settings.enableSpaceKeyMouseLeftDrag) {
       if (!this.isPreGrabbingWhenSpace) {
         this.isPreGrabbingWhenSpace = true;
-        this.project.controller.setCursorName(CursorNameEnum.Grab);
+        this.updateCursor();
       }
     }
   };
@@ -51,16 +66,9 @@ export class ControllerCameraClass extends ControllerClass {
    * @param event - 键盘事件
    */
   public keyup: (event: KeyboardEvent) => void = (event: KeyboardEvent) => {
-    if (this.project.controller.isCameraLocked) {
-      return;
-    }
-    const key = event.key.toLowerCase();
-
-    if (key === " ") {
-      if (this.isPreGrabbingWhenSpace) {
-        this.isPreGrabbingWhenSpace = false;
-        if (!this.isUsingMouseGrabMove) this.project.controller.setCursorName(CursorNameEnum.Default);
-      }
+    if (event.key === " " && this.isPreGrabbingWhenSpace) {
+      this.isPreGrabbingWhenSpace = false;
+      this.updateCursor();
     }
   };
 
@@ -69,20 +77,20 @@ export class ControllerCameraClass extends ControllerClass {
       return;
     }
     const point = new Vector(event.clientX, event.clientY);
-    const spaceDrag =
-      event.button === 0 && this.project.controller.pressingKeySet.has(" ") && Settings.enableSpaceKeyMouseLeftDrag;
+    const spaceHeld = this.project.controller.pressingKeySet.has(" ") && Settings.enableSpaceKeyMouseLeftDrag;
+    const leftDrag = event.button === 0 && (this.handTool || spaceHeld);
     // 中键拖动始终移动视野,不让给斩断,免得鼠标用户误删东西
     const middleDrag = event.button === 1 && !event.ctrlKey;
     const rightDrag =
       event.button === 2 &&
       Settings.mouseRightDragBackground === "moveCamera" &&
       this.project.stageManager.findEntityByLocation(this.project.renderer.transformView2World(point)) === null;
-    if (spaceDrag || middleDrag || rightDrag) {
+    if (leftDrag || middleDrag || rightDrag) {
       this.dragButton = event.button;
       this.lastDragPoint = point;
       this.isUsingMouseGrabMove = true;
       this.project.camera.stopImmediately();
-      this.project.controller.setCursorName(CursorNameEnum.Grabbing);
+      this.updateCursor();
     }
 
     if (this.isUsingMouseGrabMove && Settings.autoRefreshStageByMouseAction) {
@@ -118,13 +126,6 @@ export class ControllerCameraClass extends ControllerClass {
     this.lastDragPoint = point;
   };
 
-  public mouseMoveOutWindowForcedShutdown(vectorObject: Vector) {
-    super.mouseMoveOutWindowForcedShutdown(vectorObject);
-    this.isUsingMouseGrabMove = false;
-    this.dragButton = null;
-    this.project.controller.setCursorName(CursorNameEnum.Default);
-  }
-
   /**
    * 处理鼠标松开事件
    * @param event - 鼠标事件
@@ -134,23 +135,9 @@ export class ControllerCameraClass extends ControllerClass {
     if (!this.isUsingMouseGrabMove) {
       return;
     }
-    if (event.button === 0 && this.project.controller.pressingKeySet.has(" ")) {
-      if (this.isPreGrabbingWhenSpace) {
-        this.project.controller.setCursorName(CursorNameEnum.Grab);
-      }
-    }
-    if (event.button === 1) {
-      // 中键松开
-      this.project.controller.setCursorName(CursorNameEnum.Default);
-    }
-    if (event.button === 4) {
-      this.project.controller.setCursorName(CursorNameEnum.Default);
-    }
-    if (event.button === 2) {
-      this.project.controller.setCursorName(CursorNameEnum.Default);
-    }
     this.isUsingMouseGrabMove = false;
     this.dragButton = null;
+    this.updateCursor();
   };
 
   /**
@@ -216,6 +203,7 @@ export class ControllerCameraClass extends ControllerClass {
     this.isUsingMouseGrabMove = false;
     this.dragButton = null;
     this.isPreGrabbingWhenSpace = false;
+    this.updateCursor();
   }
 
   public touchmove = (event: TouchEvent) => {

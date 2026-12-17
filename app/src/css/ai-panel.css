@@ -1,6 +1,5 @@
-/* AI 面板的外观：照 Zotero Agent 的路子，一套颜色、字号、间距、圆角贯彻到每个部件。
+/* AI 面板的颜色、字号和间距。
  * 颜色全从主题变量推出来，换主题、深浅色自动跟着变；强调色用主题的主色（LabWeave 的蓝）。
- * 字号只有 11 / 12 / 13 / 14 / 16 / 20 六档，间距只有 4 / 8 / 12 / 16 / 24 五档。
  * 动画只动透明度和位移，系统开了「减少动态效果」就停。不用 :has()，长对话里样式重算会慢。 */
 
 .ai-panel {
@@ -27,7 +26,6 @@
   --ai-fs-3: 13px;
   --ai-fs-4: 14px;
   --ai-fs-5: 16px;
-  --ai-fs-6: 20px;
   --ai-s1: 4px;
   --ai-s2: 8px;
   --ai-s3: 12px;
@@ -162,10 +160,14 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--ai-s1);
+  gap: 1px;
   height: 44px;
-  padding: 0 var(--ai-s2) 0 var(--ai-s3);
-  border-bottom: 1px solid var(--ai-rule);
+  padding: 0 var(--ai-s2) 0 var(--ai-s4);
+  border-bottom: 1px solid color-mix(in srgb, var(--ai-rule) 80%, transparent);
+}
+.ai-head .ai-iconbtn svg {
+  width: 15px;
+  height: 15px;
 }
 .ai-head__where {
   display: flex;
@@ -175,23 +177,6 @@
   min-width: 0;
   font-size: var(--ai-fs-3);
 }
-.ai-head__where svg {
-  width: 14px;
-  height: 14px;
-  color: var(--ai-faint);
-}
-.ai-head__owner {
-  flex: 0 1 auto;
-  max-width: 45%;
-  overflow: hidden;
-  color: var(--ai-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ai-head__sep {
-  flex: none;
-  color: var(--ai-faint);
-}
 .ai-head__title {
   flex: 0 1 auto;
   min-width: 0;
@@ -200,30 +185,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 用哪个 AI：一个小胶囊，圆点说明能不能用 */
+/* 用哪个 AI，圆点说明能不能用 */
 .ai-source {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: var(--ai-s1);
   min-width: 0;
   max-width: 40%;
-  height: 26px;
-  margin-right: var(--ai-s1);
-  padding: 0 var(--ai-s2) 0 10px;
-  border: 1px solid var(--ai-rule);
-  border-radius: var(--ai-pill);
-  background: var(--ai-raised);
+  height: 22px;
+  margin-left: auto;
+  padding: 0 var(--ai-s1);
+  border: 0;
+  border-radius: var(--ai-r1);
+  background: transparent;
   color: var(--ai-muted);
   font-size: var(--ai-fs-2);
   cursor: pointer;
   transition:
     color var(--ai-ease),
-    border-color var(--ai-ease);
+    background var(--ai-ease);
 }
 .ai-source:hover:not(:disabled),
 .ai-source[data-state="open"] {
-  border-color: var(--ai-rule-strong);
+  background: var(--ai-tint-hover);
   color: var(--ai-ink);
 }
 .ai-source:disabled {
@@ -267,15 +252,16 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 .ai-feed__inner {
   display: flex;
   flex-direction: column;
-  gap: var(--ai-s5);
+  gap: 20px;
   min-height: 100%;
   max-width: 46rem;
   margin: 0 auto;
-  padding: var(--ai-s4) var(--ai-s4) var(--ai-s5);
+  padding: var(--ai-s4) var(--ai-s4) 10px;
 }
 .ai-feed__inner--empty {
   justify-content: center;
@@ -286,27 +272,51 @@
   gap: var(--ai-s3);
   min-width: 0;
   animation: ai-rise 140ms ease;
-  cursor: text;
-  user-select: text;
 }
-/* 全局样式给每个元素都设了不可选中，要连子元素一起放开，回答里的字才能复制 */
-.ai-msg * {
+/* 覆盖白板全局的 select-none，包括 WKWebView 上带前缀的属性。 */
+.ai-feed,
+.ai-feed__inner,
+.ai-msg,
+.ai-msg *,
+.ai-textarea {
+  -webkit-user-select: text;
   user-select: text;
+  cursor: text;
+}
+.ai-msg :is(button, a, [role="button"], .cursor-pointer),
+.ai-msg :is(button, a, [role="button"], .cursor-pointer) * {
+  cursor: pointer;
+}
+.ai-msg .ai-acts,
+.ai-msg .ai-acts * {
+  -webkit-user-select: none;
+  user-select: none;
 }
 .ai-msg--user {
+  position: relative;
+  align-self: flex-end;
   align-items: flex-end;
+  max-width: min(calc(100% - 28px), 34rem);
+}
+/* 把复制按钮放在提问左边，隐藏时两条消息之间不会空出一行。 */
+.ai-msg--user .ai-acts {
+  position: absolute;
+  top: var(--ai-s2);
+  right: 100%;
+  margin: 0;
+  padding-right: var(--ai-s1);
 }
 .ai-ubub {
-  max-width: min(88%, 34rem);
-  padding: var(--ai-s2) var(--ai-s3);
-  border: 1px solid var(--ai-rule);
-  border-radius: var(--ai-r3) var(--ai-r3) var(--ai-r0) var(--ai-r3);
-  background: var(--ai-sunk);
+  max-width: 100%;
+  padding: 9px 13px;
+  border-radius: 15px 15px var(--ai-r0) 15px;
+  background: var(--ai-tint-hover);
   font-size: var(--ai-fs-4);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .ai-ubub .ai-md {
+  line-height: 1.6;
   white-space: normal;
 }
 .ai-ubub__chip {
@@ -341,7 +351,7 @@
 .ai-md {
   min-width: 0;
   font-size: var(--ai-fs-4);
-  line-height: 1.65;
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
 .ai-md :is(p, ul, ol, blockquote, pre, table, hr) {
@@ -391,22 +401,28 @@
 .ai-md li > :is(ul, ol, p) {
   margin: var(--ai-s1) 0;
 }
-.ai-md a {
+.ai-md a,
+.ai-md button[data-chat-file] {
   color: var(--ai-accent);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--ai-accent) 35%, transparent);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
-.ai-md a:hover {
+.ai-md a:hover,
+.ai-md button[data-chat-file]:hover {
   text-decoration-color: var(--ai-accent);
+}
+.ai-md button[data-chat-file] {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .ai-md :not(pre) > code {
   padding: 1px var(--ai-s1);
   border-radius: var(--ai-r0);
   background: color-mix(in srgb, var(--foreground) 7%, transparent);
   font: 0.88em var(--ai-mono);
-  overflow-wrap: normal;
+  overflow-wrap: anywhere;
 }
 .ai-md blockquote {
   margin-left: 0;
@@ -685,31 +701,18 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--ai-s5);
+  gap: var(--ai-s4);
   width: 100%;
   max-width: 24rem;
   margin: 0 auto;
 }
 .ai-empty__intro {
-  text-align: center;
-}
-.ai-empty__mark {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  margin: 0 auto var(--ai-s3);
-  border-radius: var(--ai-r2);
-  background: color-mix(in srgb, var(--ai-accent) 10%, transparent);
-  color: var(--ai-accent);
-}
-.ai-empty__mark svg {
-  width: 20px;
-  height: 20px;
+  width: 100%;
+  padding: 0 var(--ai-s2);
 }
 .ai-empty__title {
   margin: 0 0 var(--ai-s2);
-  font-size: var(--ai-fs-6);
+  font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.3;
@@ -717,37 +720,29 @@
 .ai-empty__lead {
   margin: 0;
   color: var(--ai-muted);
+  line-height: 1.65;
 }
 .ai-start {
   display: flex;
   flex-direction: column;
-  gap: var(--ai-s2);
+  gap: 2px;
   width: 100%;
-}
-.ai-start__list {
-  overflow: hidden;
-  border: 1px solid var(--ai-rule);
-  border-radius: var(--ai-r2);
-  background: var(--ai-raised);
 }
 .ai-start__item {
   display: flex;
   align-items: center;
   gap: var(--ai-s2);
   width: 100%;
-  min-height: 40px;
-  padding: var(--ai-s2) var(--ai-s3);
+  min-height: 36px;
+  padding: var(--ai-s2);
   border: 0;
-  border-top: 1px solid var(--ai-rule);
+  border-radius: var(--ai-r1);
   background: none;
   color: var(--ai-ink);
   font-size: var(--ai-fs-3);
   text-align: left;
   cursor: pointer;
   transition: background var(--ai-ease);
-}
-.ai-start__item:first-child {
-  border-top: 0;
 }
 .ai-start__item:hover:not(:disabled) {
   background: var(--ai-tint-hover);
@@ -761,20 +756,25 @@
   min-width: 0;
 }
 .ai-start__item svg {
-  width: 14px;
-  height: 14px;
-  color: var(--ai-faint);
+  width: 16px;
+  height: 16px;
+  color: var(--ai-muted);
+}
+.ai-start__item svg:last-child {
   opacity: 0;
+  width: 14px;
   transition: opacity var(--ai-ease);
 }
-.ai-start__item:hover svg {
+.ai-start__item:hover:not(:disabled) svg:last-child,
+.ai-start__item:focus-visible svg:last-child {
   opacity: 1;
 }
 .ai-empty__hint {
   margin: 0;
-  color: var(--ai-faint);
+  width: 100%;
+  padding: 0 var(--ai-s2);
+  color: var(--ai-muted);
   font-size: var(--ai-fs-2);
-  text-align: center;
 }
 
 /* ---------- 输入框 ---------- */
@@ -783,22 +783,22 @@
   width: 100%;
   max-width: 46rem;
   margin: 0 auto;
-  padding: 0 var(--ai-s3) var(--ai-s3);
+  padding: 0 10px 10px;
 }
 .ai-composer {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px var(--ai-s2) var(--ai-s2) 10px;
-  border: 1px solid var(--ai-rule);
+  padding: 10px 9px var(--ai-s2);
+  border: 1px solid color-mix(in srgb, var(--ai-rule) 94%, var(--ai-ink));
   border-radius: var(--ai-r3);
   background: var(--ai-raised);
-  box-shadow: var(--ai-shadow);
+  box-shadow: 0 2px 5px rgb(0 0 0 / 0.03);
   transition: border-color var(--ai-ease);
 }
 .ai-composer:focus-within {
-  border-color: var(--ai-rule-strong);
+  border-color: var(--ai-faint);
 }
 .ai-chips {
   display: flex;
@@ -811,13 +811,16 @@
   gap: 5px;
   min-width: 0;
   max-width: 100%;
-  height: 24px;
-  padding: 0 var(--ai-s2);
-  border: 1px solid var(--ai-rule);
-  border-radius: var(--ai-pill);
-  background: var(--ai-paper);
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--ai-r1);
+  background: var(--ai-tint-box);
   color: var(--ai-muted);
-  font-size: var(--ai-fs-2);
+  font-size: var(--ai-fs-1);
+}
+.ai-chip:first-child {
+  max-width: calc(60% - var(--ai-s1));
 }
 .ai-chip svg {
   width: 12px;
@@ -835,6 +838,7 @@
 }
 .ai-chip__x {
   display: grid;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
@@ -851,6 +855,7 @@
 }
 .ai-chip--add {
   border-style: dashed;
+  border-color: var(--ai-rule-strong);
   background: none;
   cursor: pointer;
 }
@@ -884,7 +889,7 @@
   min-width: 0;
 }
 .ai-composer__status {
-  flex: none;
+  min-width: 0;
   padding: 0 var(--ai-s1);
   overflow: hidden;
   color: var(--ai-faint);
@@ -896,14 +901,14 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   margin-left: var(--ai-s1);
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--ai-accent);
-  color: var(--ai-on-accent);
+  background: var(--ai-ink);
+  color: var(--ai-paper);
   cursor: pointer;
   transition:
     background var(--ai-ease),
@@ -914,21 +919,36 @@
   height: 16px;
 }
 .ai-send:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ai-accent) 88%, black);
+  background: color-mix(in srgb, var(--ai-ink) 88%, var(--ai-paper));
 }
 .ai-send:disabled {
-  background: var(--ai-sunk);
+  background: var(--ai-tint-on);
   color: var(--ai-faint);
   cursor: default;
-}
-.ai-send--stop,
-.ai-send--stop:hover:not(:disabled) {
-  background: var(--ai-ink);
-  color: var(--ai-paper);
 }
 .ai-send--stop svg {
   width: 10px;
   height: 10px;
+}
+@container (max-width: 420px) {
+  .ai-md,
+  .ai-ubub,
+  .ai-textarea {
+    font-size: var(--ai-fs-3);
+  }
+  .ai-composer__bar [data-slot="dropdown-menu-trigger"] {
+    padding-inline: 5px;
+    border-radius: var(--ai-r1);
+  }
+}
+@container (max-width: 280px) {
+  .ai-feed__inner {
+    padding-inline: var(--ai-s3);
+  }
+  .ai-composer__bar [data-slot="dropdown-menu-trigger"] {
+    gap: 2px;
+    padding-inline: 2px;
+  }
 }
 
 /* 往上翻时出现的「回到底部」 */

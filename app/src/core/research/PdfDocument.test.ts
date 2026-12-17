@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   transport: undefined as unknown,
 }));
 vi.mock("@tauri-apps/plugin-fs", () => ({ open: mocks.open, SeekMode: { Start: 0 } }));
-vi.mock("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url", () => ({ default: "/pdf.worker.mjs" }));
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
   PDFWorker: { create: () => ({ destroy: mocks.workerDestroy }) },
   PDFDataRangeTransport: class {
@@ -25,7 +24,7 @@ vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
 }));
 import { openPdfDocument, pdfWithTimeout } from "./PdfDocument";
 
-let workers: Array<EventTarget & { terminate: ReturnType<typeof vi.fn> }>;
+let workers: Array<EventTarget & { url: string; options: WorkerOptions; terminate: ReturnType<typeof vi.fn> }>;
 let file: {
   stat: ReturnType<typeof vi.fn>;
   seek: ReturnType<typeof vi.fn>;
@@ -40,7 +39,10 @@ beforeEach(() => {
     "Worker",
     class extends EventTarget {
       terminate = vi.fn();
-      constructor() {
+      constructor(
+        readonly url: string,
+        readonly options: WorkerOptions,
+      ) {
         super();
         workers.push(this);
       }
@@ -64,6 +66,8 @@ afterEach(() => {
 describe("PDF worker and range lifecycle", () => {
   it("loads only an initial range, disables eager loading and serves further requested ranges", async () => {
     const session = await openPdfDocument("/allowed/a.pdf", vi.fn());
+    expect(workers[0].url).toBe(new URL("/pdfjs/pdf.worker.min.mjs", window.location.href).href);
+    expect(workers[0].options).toEqual({ type: "module" });
     expect(mocks.open).toHaveBeenCalledWith("/allowed/a.pdf", { read: true });
     expect(session.reader.bytesRead).toBe(262144);
     expect(mocks.getDocument.mock.calls[0][0]).toMatchObject({
@@ -126,7 +130,9 @@ describe("PDF worker and range lifecycle", () => {
     await openPdfDocument("/a.pdf", report);
     file.read.mockRejectedValueOnce(new Error("access denied"));
     (mocks.transport as { requestDataRange(begin: number, end: number): void }).requestDataRange(65536, 131072);
-    await vi.waitFor(() => expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: "access denied" })));
+    await vi.waitFor(() =>
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: "access denied" }), "read"),
+    );
     await vi.waitFor(() => expect(workers[0].terminate).toHaveBeenCalledOnce());
   });
   it("aborts an open document and does not report intentional closure as failure", async () => {
@@ -146,6 +152,7 @@ describe("PDF worker and range lifecycle", () => {
     await pending;
     await session.destroy();
     expect(report).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: "pdfWorkerFailed" }), "read");
   });
   it("clears the deadline timer on successful operations", async () => {
     vi.useFakeTimers();
@@ -170,7 +177,7 @@ describe("PDF worker and range lifecycle", () => {
     await vi.advanceTimersByTimeAsync(1001);
     await closing;
     expect(workers[0].terminate).toHaveBeenCalledOnce();
-    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: "pdfTimeout" }));
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: "pdfTimeout" }), "cleanup");
   });
   it("closes a handle when cancellation arrives during stat", async () => {
     const controller = new AbortController();
@@ -208,7 +215,7 @@ describe("PDF worker and range lifecycle", () => {
     await result;
     expect(workers[0].terminate).toHaveBeenCalledOnce();
     expect(file.close).toHaveBeenCalledOnce();
-    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: "pdfTimeout" }));
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ message: "pdfTimeout" }), "read");
   });
   it("closes a handle that arrives after the open deadline", async () => {
     vi.useFakeTimers();

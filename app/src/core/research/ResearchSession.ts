@@ -21,6 +21,7 @@ import {
   registerSidePanels,
   setSidePanelPinned,
   sideEdgeOfGroup,
+  taskKindAtom,
   withoutAutoPin,
 } from "@/core/research/SidePanels";
 import { closeEmptyDrafts, onOpenFile } from "@/core/service/GlobalMenu";
@@ -65,8 +66,6 @@ export interface ResearchWorkspaceItem {
   mtime?: number;
 }
 
-/** 竖栏「工作区」按钮旁的弹出列表是否打开（快捷键也走 focusWorkspace 事件，所以状态放这里） */
-export const workspacePopoverOpenAtom = atom(false);
 /** 研究文件夹或其中的工作区变了（RESEARCH_FILES_CHANGED_EVENT），列表需要重新读取时加一 */
 export const researchFilesVersionAtom = atom(0);
 
@@ -97,7 +96,11 @@ function toStoredPath(fsPath: string) {
   return ResearchFolder.getRoot() ? ResearchFolder.toRelative(fsPath) : fsPath.replace(/\\/g, "/");
 }
 
-const panelTabIds: Record<ResearchPanel, Set<string>> = { files: new Set(), ai: new Set(), tasks: new Set() };
+const panelTabIds: Record<ResearchPanel, Set<string>> = {
+  files: new Set(),
+  ai: new Set(),
+  tasks: new Set(),
+};
 
 /** 面板模块打开标签页后调用，竖栏和会话记录就能准确认出它 */
 export function markResearchPanelTab(panel: ResearchPanel, tabId: string) {
@@ -151,11 +154,6 @@ export function findMainProject(): Project | undefined {
     if (isProject(any)) return any;
   }
   return tabs.find(isProject);
-}
-
-export function focusMainWorkspace() {
-  const project = findMainProject();
-  if (project) TabWorkspace.focus(project.id);
 }
 
 /** 研究文件夹里的 .prg 加上已打开的非临时工作区 */
@@ -451,7 +449,7 @@ export async function openResearchPanel(panel: ResearchPanel) {
   }
 }
 
-const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { files: "left", ai: "right", tasks: "right" };
+const PANEL_EDGE: Record<ResearchPanel, FixedSideEdge> = { files: "left", ai: "right", tasks: "left" };
 
 /**
  * 竖栏按钮、快捷键切换面板。面板在左右侧栏里时（默认）只切换固定/收起，不关掉，
@@ -461,6 +459,8 @@ export async function toggleResearchPanel(panel: ResearchPanel) {
   const tab = findResearchPanelTab(panel);
   const group = tab ? findTabGroupByTabId(store.get(tabGroupRootAtom), tab.id) : undefined;
   const edge = sideEdgeOfGroup(group?.id);
+  const fromNotes = panel === "tasks" && store.get(taskKindAtom) === "note";
+  if (fromNotes) store.set(taskKindAtom, "task");
   if (tab && !edge) {
     if (panel === "files") await FileManagerWindow.toggle();
     else if (panel === "tasks") await (await import("./TaskPanel")).default.toggle();
@@ -470,7 +470,7 @@ export async function toggleResearchPanel(panel: ResearchPanel) {
   const decision = decidePanelToggle({
     open: !!tab,
     pinned: getSidePanelStates()[edge ?? PANEL_EDGE[panel]].pinned,
-    frontmost: !!tab && group?.activeTabId === tab.id,
+    frontmost: !fromNotes && !!tab && group?.activeTabId === tab.id,
   });
   if (decision === "open" || !tab || !edge) {
     // 打开后焦点落在收着的侧栏上，SidePanels 会把它固定下来
@@ -603,8 +603,8 @@ export async function startResearchSession(): Promise<boolean> {
 
   // 面板按上次固定没固定显示：恢复时打开面板不算「要用它」，不自动固定
   await withoutAutoPin(async () => {
-    // 「任务」排在 AI 对话前面开：两个都在右侧栏时，后开的显示在前面，照旧先看到 AI 对话
-    for (const panel of ["files", "tasks", "ai"] as const) {
+    // 同一侧最后打开的面板在前面，默认左边看文件，右边看聊天。
+    for (const panel of ["tasks", "files", "ai"] as const) {
       if (!session.panels[panel]) continue;
       try {
         await openResearchPanel(panel);
@@ -635,10 +635,6 @@ function handle(task: () => Promise<unknown>) {
 /** 注册竖栏、快捷键、菜单发出的工作区事件；返回取消注册函数 */
 export function registerResearchSession() {
   const unsubscribers = [
-    onResearchEvent("focusWorkspace", () => {
-      focusMainWorkspace();
-      store.set(workspacePopoverOpenAtom, true);
-    }),
     onResearchEvent("newWorkspace", handle(promptNewWorkspace)),
     onResearchEvent("chooseFolder", handle(chooseResearchFolder)),
     onResearchEvent("switchProject", (detail) => {
