@@ -5,7 +5,7 @@
 //! 只认本机回环地址；每个请求都要带口令（`Authorization: Bearer …`），带 `Origin` 的一律拒绝，
 //! 网页即使猜到端口也连不进来。
 
-use crate::project_runtime_bridge::{generate_bridge_token, tokens_match};
+use crate::project_runtime_bridge::{emit_from_bridge, generate_bridge_token, tokens_match};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -16,7 +16,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Runtime, State};
+use tauri::{AppHandle, Runtime, State};
 
 pub(crate) const LOCAL_AGENT_MCP_EVENT: &str = "local-agent-mcp-message";
 
@@ -63,7 +63,7 @@ pub(crate) struct LocalAgentMcpServer {
 impl LocalAgentMcpServer {
     pub(crate) fn start<R: Runtime>(app: AppHandle<R>) -> std::io::Result<Arc<Self>> {
         Self::start_with_emitter(
-            move |message| app.emit(LOCAL_AGENT_MCP_EVENT, message).map_err(|_| ()),
+            move |message| emit_from_bridge(&app, LOCAL_AGENT_MCP_EVENT, message),
             RESPONSE_TIMEOUT,
         )
     }

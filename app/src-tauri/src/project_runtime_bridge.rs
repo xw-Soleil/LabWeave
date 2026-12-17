@@ -50,6 +50,36 @@ pub(crate) enum ProjectRuntimeEvent {
 
 type InvocationEmitter = dyn Fn(ProjectRuntimeEvent) -> Result<(), ()> + Send + Sync;
 
+/// 只从桥接连接线程调用，调用前已释放 pending 锁。直接在后台 emit 时 Tauri 会拿着
+/// WebView 列表锁等主线程执行脚本，而启动中的主线程也要拿这把锁才能接收前端请求。
+pub(crate) fn emit_from_bridge<R, T>(
+    app: &AppHandle<R>,
+    event: &'static str,
+    payload: T,
+) -> Result<(), ()>
+where
+    R: Runtime,
+    T: Serialize + Clone + Send + 'static,
+{
+    let handle = app.clone();
+    dispatch_bridge_event(
+        |task| app.run_on_main_thread(task).map_err(|_| ()),
+        move || handle.emit(event, payload).map_err(|_| ()),
+    )
+}
+
+fn dispatch_bridge_event(
+    schedule: impl FnOnce(Box<dyn FnOnce() + Send>) -> Result<(), ()>,
+    emit: impl FnOnce() -> Result<(), ()> + Send + 'static,
+) -> Result<(), ()> {
+    // 仅连接线程等待实际发送结果。排队成功但执行失败时也要及时清理请求。
+    let (tx, rx) = mpsc::channel();
+    schedule(Box::new(move || {
+        let _ = tx.send(emit());
+    }))?;
+    rx.recv().map_err(|_| ())?
+}
+
 pub(crate) struct ProjectRuntimeBridgeManager {
     endpoint: String,
     pending: Arc<Mutex<HashMap<String, Sender<Value>>>>,
@@ -58,8 +88,7 @@ pub(crate) struct ProjectRuntimeBridgeManager {
 impl ProjectRuntimeBridgeManager {
     pub(crate) fn start<R: Runtime>(app: AppHandle<R>) -> std::io::Result<Arc<Self>> {
         Self::start_with_emitter(move |invocation| {
-            app.emit(PROJECT_RUNTIME_INVOCATION_EVENT, invocation)
-                .map_err(|_| ())
+            emit_from_bridge(&app, PROJECT_RUNTIME_INVOCATION_EVENT, invocation)
         })
     }
 
@@ -275,6 +304,40 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::thread;
+
+    #[test]
+    fn bridge_emits_on_the_scheduled_thread_and_reports_actual_failure() {
+        let ui = thread::current().id();
+        let (queue, tasks) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            dispatch_bridge_event(
+                |task| queue.send(task).map_err(|_| ()),
+                move || {
+                    assert_eq!(thread::current().id(), ui);
+                    Err(())
+                },
+            )
+        });
+        let task = tasks
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        task();
+        assert_eq!(worker.join().unwrap(), Err(()));
+    }
+
+    #[test]
+    fn bridge_handles_rejected_or_dropped_ui_tasks_without_waiting_for_a_reply() {
+        assert!(dispatch_bridge_event(|_| Err(()), || panic!("not queued")).is_err());
+        assert!(dispatch_bridge_event(|_| Ok(()), || panic!("dropped")).is_err());
+        assert!(dispatch_bridge_event(
+            |task| {
+                task();
+                Ok(())
+            },
+            || Ok(())
+        )
+        .is_ok());
+    }
 
     static NEXT_TEST_DIRECTORY: AtomicU64 = AtomicU64::new(1);
 
@@ -494,9 +557,16 @@ mod tests {
             );
         }
         let mut cancellation = TcpStream::connect(&address).unwrap();
-        writeln!(cancellation, "{}", json!({ "cancelRequestId": "request-unauthorized" })).unwrap();
+        writeln!(
+            cancellation,
+            "{}",
+            json!({ "cancelRequestId": "request-unauthorized" })
+        )
+        .unwrap();
         let mut response = String::new();
-        BufReader::new(cancellation).read_line(&mut response).unwrap();
+        BufReader::new(cancellation)
+            .read_line(&mut response)
+            .unwrap();
         assert_eq!(
             serde_json::from_str::<Value>(&response).unwrap(),
             runtime_host_unauthorized()
