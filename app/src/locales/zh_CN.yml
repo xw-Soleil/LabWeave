@@ -3159,7 +3159,14 @@ research:
       page: "第 {{page}} 页"
       jump: 跳到批注位置
       filter: 筛选原文、备注或标签
-      empty: 没有符合条件的批注。选中文字或使用上方工具添加。
+      search: 搜索批注
+      clearSearch: 清空搜索
+      filterColor: 按颜色筛选
+      allColors: 全部颜色
+      clearFilters: 清除筛选
+      noMatches: 没有匹配的批注
+      empty: 暂无批注
+      emptyHint: 选中文字即可高亮或添加备注
       external: 外部批注 · 只读
       readOnly: 只读批注
       noComment: 此批注没有备注。

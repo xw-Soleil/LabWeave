@@ -2944,7 +2944,14 @@ research:
       page: "Page {{page}}"
       jump: Jump to annotation
       filter: Filter text, comments or tags
-      empty: No matching annotations. Select text or use a tool above to add one.
+      search: Search annotations
+      clearSearch: Clear search
+      filterColor: Filter by color
+      allColors: All colors
+      clearFilters: Clear filters
+      noMatches: No matching annotations
+      empty: No annotations yet
+      emptyHint: Select text to highlight it or add a comment.
       external: External annotation · Read only
       readOnly: Read-only annotation
       noComment: This annotation has no comment.

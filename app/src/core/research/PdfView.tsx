@@ -53,9 +53,11 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  MessageSquareText,
   Minus,
   MoreHorizontal,
   MoveHorizontal,
+  PanelLeft,
   Plus,
   Search,
   X,
@@ -364,7 +366,8 @@ export function PdfReaderContent({
   const { state: searchState } = useSearch(tab.id);
   const { canCopyContents } = useDocumentPermissions(tab.id);
   const [sidebarPage, setSidebarPage] = useState<string>();
-  const activeSidebarButton = useRef<HTMLButtonElement>(null);
+  const sidebarButton = useRef<HTMLButtonElement>(null);
+  const lastSidebarPage = useRef("thumbnails");
   const [bookmarks, setBookmarks] = useState<PdfBookmarkObject[] | null>(null);
   const [annotationTools, setAnnotationTools] = useState(true);
   const [readerWidth, setReaderWidth] = useState(0);
@@ -744,7 +747,8 @@ export function PdfReaderContent({
     else setSidebarPage(value);
   };
   const closeSidebar = () => {
-    activeSidebarButton.current?.focus({ preventScroll: true });
+    if (sidebarPage) lastSidebarPage.current = sidebarPage;
+    sidebarButton.current?.focus({ preventScroll: true });
     setSidebarPage(undefined);
   };
   const pagination = (
@@ -827,37 +831,21 @@ export function PdfReaderContent({
           aria-label={t("pdf.toolbar")}
           className="pg-board-bar text-muted-foreground flex max-w-full flex-wrap items-center justify-center gap-0.5 p-1 [&_[data-pdf-icon]]:size-7 [&_svg]:stroke-[1.75]"
         >
-          <div
-            role="group"
+          <Button
+            ref={sidebarButton}
+            variant="ghost"
+            size="sm"
+            className="aria-expanded:text-foreground h-7 gap-1.5 text-xs has-[>svg]:px-2"
             aria-label={t("pdf.sidebar")}
-            className="border-border mr-0.5 flex flex-wrap items-center justify-center gap-0.5 border-r pr-1"
+            title={sidebarPage ? t("pdf.closeSidebar") : sidebarPages.map((name) => t(`pdf.${name}`)).join(" / ")}
+            aria-expanded={!!sidebarPage}
+            aria-controls={sidebarPage ? `pdf-sidebar-${tab.id}` : undefined}
+            onClick={sidebarPage ? closeSidebar : () => showSidebar(lastSidebarPage.current)}
           >
-            {sidebarPages.map((value) => {
-              const active = sidebarPage === value;
-              const label = t(`pdf.${value}`);
-              return (
-                <Button
-                  key={value}
-                  ref={active ? activeSidebarButton : undefined}
-                  variant="ghost"
-                  size="sm"
-                  className="aria-pressed:bg-accent aria-pressed:text-foreground relative h-7 px-2 text-xs"
-                  aria-label={label}
-                  aria-pressed={active}
-                  aria-controls={active ? `pdf-sidebar-${tab.id}` : undefined}
-                  onClick={active ? closeSidebar : () => showSidebar(value)}
-                >
-                  {label}
-                  {value === "annotations" && tab.hasUnsavedChanges && (
-                    <span
-                      className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500"
-                      aria-label={t("annotation.unsaved")}
-                    />
-                  )}
-                </Button>
-              );
-            })}
-          </div>
+            <PanelLeft />
+            {t("pdf.sidebar")}
+          </Button>
+          <span className="bg-border mx-1 h-4 w-px" />
           {pagination}
           <div className="border-border flex items-center gap-0.5 border-x px-1">
             <IconButton
@@ -905,6 +893,20 @@ export function PdfReaderContent({
             </IconButton>
           </div>
           <div className="flex items-center gap-1">
+            <IconButton
+              label={t("pdf.annotations")}
+              className="aria-pressed:text-primary relative"
+              aria-pressed={sidebarPage === "annotations"}
+              onClick={() => (sidebarPage === "annotations" ? closeSidebar() : revealAnnotations())}
+            >
+              <MessageSquareText />
+              {tab.hasUnsavedChanges && (
+                <span
+                  className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500"
+                  aria-label={t("annotation.unsaved")}
+                />
+              )}
+            </IconButton>
             <IconButton label={t("pdf.copy")} disabled={!hasSelection || !canCopyContents} onClick={copy}>
               <Copy />
             </IconButton>
@@ -1006,10 +1008,18 @@ export function PdfReaderContent({
             aria-label={t("pdf.sidebar")}
           >
             <Tabs value={sidebarPage} onValueChange={showSidebar} className="min-h-0 min-w-0 flex-1 gap-0">
-              <div className="flex shrink-0 items-center gap-1 border-b pr-1.5">
-                <TabsList variant="line" className="min-w-0 flex-1 justify-start overflow-x-auto">
+              <div className="flex shrink-0 items-center gap-1 px-2 pt-1">
+                <TabsList
+                  variant="line"
+                  aria-label={t("pdf.sidebar")}
+                  className="min-w-0 flex-1 justify-start gap-1 overflow-x-auto p-0 [&>[data-slot=tabs-indicator]]:hidden"
+                >
                   {sidebarPages.map((value) => (
-                    <TabsTrigger key={value} value={value} className="px-1 text-xs">
+                    <TabsTrigger
+                      key={value}
+                      value={value}
+                      className="after:bg-foreground/75 relative h-8 flex-none border-0 px-2 text-[13px] shadow-none after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-4 after:-translate-x-1/2 after:rounded-full after:opacity-0 data-[state=active]:font-semibold data-[state=active]:after:opacity-100"
+                    >
                       {t(`pdf.${value}`)}
                     </TabsTrigger>
                   ))}
