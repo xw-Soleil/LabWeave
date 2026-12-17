@@ -1,6 +1,7 @@
 import { ProjectTabs, startTabDrag } from "@/ProjectTabs";
 import TabContextMenu from "./tab-context-menu";
 import { Project, ProjectState } from "@/core/Project";
+import { documentRedesignAtom } from "@/core/research/DocumentLayoutPreview";
 import { isPdfTab, KeptPdfTabs } from "@/core/research/KeptPdfTabs";
 import { findResearchPanelTab, peekLeftSide } from "@/core/research/ResearchSession";
 import { SinceLastToggle } from "@/core/research/SinceLastToggle";
@@ -43,7 +44,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   DOCKED_TOP,
-  floatingBoardAtom,
+  floatingWorkspaceAtom,
   RESEARCH_FLOAT_TOP,
   RESEARCH_SIDE_PANEL_LEFT,
   RIBBON_WIDTH,
@@ -705,8 +706,9 @@ export default function DockedArea({
 }) {
   const root = useAtomValue(tabGroupRootAtom);
   const tabs = useAtomValue(tabsAtom);
-  const floatingBoard = useAtomValue(floatingBoardAtom);
-  const docked = !floatingBoard && !isClassroomMode;
+  const floatingWorkspace = useAtomValue(floatingWorkspaceAtom);
+  const redesigned = useAtomValue(documentRedesignAtom);
+  const docked = !floatingWorkspace && !isClassroomMode;
   const focused = useAtomValue(focusModeAtom);
   const sideDrop = useAtomValue(sideDropPreviewAtom);
   const sideStates = useSidePanelStates();
@@ -754,15 +756,23 @@ export default function DockedArea({
       : RIBBON_WIDTH;
   const dockedRight = rightPinned && viewport >= 530 ? `${sideWidths.right}px` : "0px";
   const splitDocked = docked && main?.type === "split";
+  // 后台 PDF 也保持相同的阅读宽度，切换白板时不跟着画布扩展到两侧。
+  const floatingPages = redesigned && main?.type === "group";
+  const readingLeft = focused
+    ? "12px"
+    : `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${leftPinned && viewport >= 530 ? sideWidths.left + 12 : 0}px)`;
+  const readingRight = rightPinned && viewport >= 530 ? `${sideWidths.right + 24}px` : "12px";
 
   // 分屏先给两侧让出空间，再按分屏比例分配，避免某个分组的宽度被整个侧栏吃掉。
   const renderGroup = (group: TabGroup, edges: GroupEdges) => {
     const groupTabs = groupTabsOf(group);
     const activeTab = shownTabOf(group, groupTabs);
     const project = activeTab instanceof Project ? activeTab : undefined;
-    // 文档和后台 PDF 始终按贴边尺寸排版。切到白板时只把画布本身扩展到窗边。
     const pageLeft = edges.left && !splitDocked ? dockedLeft : "0px";
     const pageRight = edges.right && !splitDocked ? dockedRight : "0px";
+    const pageStyle = floatingPages
+      ? { top: RESEARCH_FLOAT_TOP, left: readingLeft, right: readingRight, bottom: 12 }
+      : { top: DOCKED_TOP, left: pageLeft, right: pageRight, bottom: 0 };
     const fullCanvas = !!project && !docked;
     const leftShown = leftTabs.length > 0 && isSidePanelShown(sideStates.left);
     const rightShown = rightTabs.length > 0 && isSidePanelShown(sideStates.right);
@@ -786,22 +796,22 @@ export default function DockedArea({
         {docked && <TabStrip />}
         <div
           className="absolute"
-          style={{
-            top: fullCanvas ? 0 : DOCKED_TOP,
-            left: fullCanvas ? 0 : pageLeft,
-            right: fullCanvas ? 0 : pageRight,
-            bottom: 0,
-          }}
+          style={
+            fullCanvas
+              ? { inset: 0 }
+              : floatingWorkspace
+                ? pageStyle
+                : { top: DOCKED_TOP, left: pageLeft, right: pageRight, bottom: 0 }
+          }
         >
           {activeTab && !isPdfTab(activeTab) && React.createElement(activeTab.getComponent())}
         </div>
-        {/* 藏在后台的 PDF 一直按文档页的位置摆，切到白板时它的宽度不跟着变，阅读位置才不会动 */}
         <KeptPdfTabs
           groupId={group.id}
           tabs={groupTabs}
           activeTab={activeTab}
           className="absolute bottom-0 transition-[left,right] duration-200 ease-out motion-reduce:transition-none"
-          style={{ top: DOCKED_TOP, left: pageLeft, right: pageRight }}
+          style={pageStyle}
         />
         <div
           className={cn(
@@ -856,7 +866,14 @@ export default function DockedArea({
   const mainHasTabs = getTabGroups(main).some((group) => groupTabsOf(group).length > 0);
 
   return (
-    <div className={cn("absolute inset-0 min-h-0 min-w-0", CLIPPED)} onScroll={keepUnscrolled}>
+    <div
+      className={cn(
+        "absolute inset-0 min-h-0 min-w-0",
+        floatingPages && floatingWorkspace && "bg-foreground/[0.025]",
+        CLIPPED,
+      )}
+      onScroll={keepUnscrolled}
+    >
       {main && mainHasTabs ? (
         <div
           className="absolute inset-y-0"

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import TabContextMenu from "./components/tab-context-menu";
 import { displayWorkspaceName, FileName } from "./components/ui/file-name";
 import { Project, ProjectState } from "./core/Project";
-import { boardPickerOpenAtom, toggleBoardPicker } from "./core/research/BoardList";
+import { boardPickerTabIdAtom, toggleBoardPicker } from "./core/research/BoardList";
 import { findResearchPanelTab } from "./core/research/ResearchSession";
 import { finishSideDrop, previewSideDrop, sideDropPreviewAtom } from "./core/research/SidePanelDrag";
 import { isTemporaryWorkspace } from "./core/research/TemporaryWorkspace";
@@ -71,7 +71,7 @@ export const ProjectTabs = memo(function ProjectTabs({
   // 换了研究文件夹，哪些白板算「文件夹外」也跟着变
   const [, setResearchRoot] = useState(Settings.researchFolderPath);
   const activeResourceTab = useAtomValue(activeResourceTabAtom);
-  const pickerOpen = useAtomValue(boardPickerOpenAtom);
+  const pickerTabId = useAtomValue(boardPickerTabIdAtom);
   const { t } = useTranslation("research");
   const overflow = useOverflowEdges(tabsContainerRef, tabs.map((tab) => tab.id).join("\n"));
 
@@ -270,7 +270,7 @@ export const ProjectTabs = memo(function ProjectTabs({
                     data-pg-board-trigger="tab"
                     aria-label={t("workspace.switchBoard")}
                     aria-haspopup="dialog"
-                    aria-expanded={pickerOpen}
+                    aria-expanded={pickerTabId === tab.id}
                     title={t("workspace.switchBoard")}
                     className="text-muted-foreground hover:bg-foreground/10 -mx-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px]"
                     onMouseDown={(event) => {

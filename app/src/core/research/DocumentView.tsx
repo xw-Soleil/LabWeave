@@ -29,6 +29,8 @@ import { EditorView } from "@codemirror/view";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { open } from "@tauri-apps/plugin-shell";
+import i18next from "i18next";
+import { useAtomValue } from "jotai";
 import {
   BookOpen,
   Bot,
@@ -44,6 +46,7 @@ import {
   RefreshCw,
   Save,
   SquareArrowOutUpRight,
+  TextCursorInput,
 } from "lucide-react";
 import {
   createElement,
@@ -61,9 +64,10 @@ import {
 import { toast } from "sonner";
 import { HighlightedCode } from "./CodeHighlight";
 import { editorText, imageAltAndWidth, remoteImageUrl, resolveDocumentImage } from "./DocumentFile";
+import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import { DocumentTab, documentError, documentText as t, openDocumentFile } from "./DocumentTab";
 import MarkdownEditor, { type MarkdownEditMode } from "./MarkdownEditor";
-import type { LivePreviewConfig } from "./MarkdownLivePreview";
+import { boardReference, type LivePreviewConfig } from "./MarkdownLivePreview";
 import type { OutlineHeading, OutlinePosition } from "./NoteHeadings";
 import { NoteOutline } from "./NoteOutline";
 import { NoteProperties, noteStats, splitFrontmatter } from "./NoteProperties";
@@ -72,6 +76,7 @@ import PdfView from "./PdfView";
 import { askAiAboutSelection, clearReadingContext, watchMarkdownReadingSelection } from "./ReadingContext";
 import { followReportLink } from "./ReportLinks";
 import { readingThemeVars, resolveReadingTheme } from "./ReadingTheme";
+import { ResearchFolder } from "./ResearchFolder";
 import { fileKindOf } from "./ResearchShell";
 import { autoTranslateEnabled, selectionForTranslation, TranslateCard } from "./TranslateCard";
 
@@ -293,7 +298,29 @@ function ImageView({ tab }: { tab: DocumentTab }) {
   );
 }
 
-function MarkdownView({ tab }: { tab: DocumentTab }) {
+async function openMarkdownLink(note: string, href: string) {
+  if (await followReportLink(href)) return;
+  if (/^https?:\/\//i.test(href)) return open(href);
+  const path = resolveDocumentImage(note, href);
+  if (/\.prg$/i.test(path)) {
+    // 进展记录用相对白板路径，任务面板和文档都走报告链接的项目范围校验和卡片定位。
+    const root = ResearchFolder.getRoot();
+    if (!root || !ResearchFolder.isInside(note, root) || !ResearchFolder.isInside(path, root))
+      throw new Error("unsupportedLink");
+    const { recordLink } = await import("./ReportTools");
+    const card = /^node=(.+)$/.exec(decodeURIComponent(href.split("#")[1] ?? ""))?.[1];
+    const board = ResearchFolder.toRelative(path, root);
+    const link = recordLink(root, card ? { board, card } : { board });
+    if (!link) throw new Error("unsupportedLink");
+    await followReportLink(link);
+    return;
+  }
+  const kind = fileKindOf(path);
+  if (kind !== "markdown" && kind !== "pdf") throw new Error("unsupportedLink");
+  await openDocumentFile(path);
+}
+
+function MarkdownView({ tab, redesigned }: { tab: DocumentTab; redesigned: boolean }) {
   const [theme] = Settings.use("readingTheme");
   const source = useDeferredValue(editorText(tab.markdown?.text ?? ""));
   const components = useMemo(
@@ -305,22 +332,12 @@ function MarkdownView({ tab }: { tab: DocumentTab }) {
       a: ({ href, children }: ComponentProps<"a">) => (
         <a
           href={href?.startsWith("#") ? href : "#"}
+          data-board-ref={boardReference(href)}
           onAuxClick={(event) => event.preventDefault()}
           onClick={(event) => {
             if (href?.startsWith("#")) return;
             event.preventDefault();
-            void (async () => {
-              if (!href) return;
-              // 报告里指到卡片、批注、笔记的链接（rwb://）
-              if (await followReportLink(href)) return;
-              if (/^https?:\/\//i.test(href)) await open(href);
-              else {
-                const path = resolveDocumentImage(tab.path, href);
-                const kind = fileKindOf(path);
-                if (kind !== "markdown" && kind !== "pdf") throw new Error("unsupportedLink");
-                await openDocumentFile(path);
-              }
-            })().catch((error) => toast.error(documentError(error)));
+            if (href) void openMarkdownLink(tab.path, href).catch((error) => toast.error(documentError(error)));
           }}
         >
           {children}
@@ -417,15 +434,7 @@ function MarkdownView({ tab }: { tab: DocumentTab }) {
     renderImage: (src, alt) => <DocumentImage path={tab.path} src={src} alt={alt} />,
     renderEmbed: (target, width) =>
       createElement(wikilink, { "data-target": target, "data-embed": "1", "data-width": width }, target),
-    openLink: (href) =>
-      void (async () => {
-        if (await followReportLink(href)) return;
-        if (/^https?:\/\//i.test(href)) return open(href);
-        const path = resolveDocumentImage(tab.path, href);
-        const kind = fileKindOf(path);
-        if (kind !== "markdown" && kind !== "pdf") throw new Error("unsupportedLink");
-        await openDocumentFile(path);
-      })().catch((error) => toast.error(documentError(error))),
+    openLink: (href) => void openMarkdownLink(tab.path, href).catch((error) => toast.error(documentError(error))),
     openWikilink: (target) =>
       void (async () => {
         const { createDocumentLinkResolver } = await import("./DocumentLinks");
@@ -467,6 +476,9 @@ function MarkdownView({ tab }: { tab: DocumentTab }) {
     }
   }, [tab, tab.markdownHeading, tab.loadingMarkdown, source, mode]);
   const frontmatter = splitFrontmatter(source);
+  const body = frontmatter?.body ?? source;
+  // 只认正文开头的一级标题，示例代码和后面章节里的标题不影响文件名。
+  const showFileTitle = !redesigned || !/^(?:[ \t]*\n)* {0,3}(?:#[ \t]+\S|\S[^\n]*\n {0,3}=+[ \t]*(?:\n|$))/.test(body);
   const stats = useMemo(() => noteStats(source), [source]);
   const editProperties = (yaml: string) => {
     // 以最新原文为准重拼，预览用的是稍慢一拍的文字，不能拿它覆盖刚打的字
@@ -477,18 +489,15 @@ function MarkdownView({ tab }: { tab: DocumentTab }) {
   };
   const preview = (
     <article className="reading-view">
-      <h1 className="reading-title">{noteTitle(tab.title)}</h1>
+      {showFileTitle && <h1 className="reading-title">{noteTitle(tab.title)}</h1>}
       {frontmatter && <NoteProperties yaml={frontmatter.yaml} onChange={editProperties} />}
-      <Markdown
-        source={frontmatter ? frontmatter.body : source}
-        components={components}
-        document={{ path: tab.path }}
-      />
+      <Markdown source={body} components={components} document={{ path: tab.path }} />
     </article>
   );
   return (
     <div
       className="@container/note relative flex min-h-0 flex-1 flex-col"
+      data-document-redesign={redesigned || undefined}
       style={readingThemeVars(resolveReadingTheme(theme)) as CSSProperties}
       onKeyDownCapture={(event) => {
         // Cmd/Ctrl+E 在阅读和编辑之间切换，和 Obsidian 一样
@@ -500,6 +509,7 @@ function MarkdownView({ tab }: { tab: DocumentTab }) {
     >
       <ViewHeader
         tab={tab}
+        hidePath={redesigned}
         actions={
           <HeaderButton
             label={t(mode === "read" ? "modes.toEdit" : "modes.toRead")}
@@ -519,6 +529,19 @@ function MarkdownView({ tab }: { tab: DocumentTab }) {
               <DropdownMenuRadioItem value="source">{t("modes.source")}</DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
+            {redesigned && ResearchFolder.isInside(tab.path) && (
+              <DropdownMenuItem
+                disabled={tab.saving || tab.loadingMarkdown}
+                onSelect={() =>
+                  void import("./ResearchRename")
+                    .then(({ promptResearchRename }) => promptResearchRename(tab.path))
+                    .catch((error) => toast.error(documentError(error)))
+                }
+              >
+                <TextCursorInput />
+                {i18next.t("research:rename.title")}
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               disabled={!tab.markdown || tab.saving || tab.loadingMarkdown}
               onSelect={() => void tab.save()}
@@ -546,7 +569,7 @@ function MarkdownView({ tab }: { tab: DocumentTab }) {
       ) : mode === "edit" ? (
         <div ref={previewArea} className="reading-scroll relative min-h-0 flex-1 overflow-auto px-8 pt-6">
           <div className="reading-view">
-            <h1 className="reading-title">{noteTitle(tab.title)}</h1>
+            {showFileTitle && <h1 className="reading-title">{noteTitle(tab.title)}</h1>}
             <MarkdownEditor
               value={editorText(tab.markdown.text)}
               mode={editMode}
@@ -756,6 +779,7 @@ function stored<T extends string>(key: string, values: T[], fallback: T): T {
 }
 
 export default function DocumentView({ tab }: { tab: DocumentTab }) {
+  const redesigned = useAtomValue(documentRedesignAtom, { store });
   const host = useRef<HTMLDivElement>(null);
   const [, update] = useState(0);
   useEffect(() => {
@@ -782,12 +806,12 @@ export default function DocumentView({ tab }: { tab: DocumentTab }) {
       }}
     >
       {tab.kind === "markdown" ? (
-        <MarkdownView tab={tab} />
+        <MarkdownView tab={tab} redesigned={redesigned} />
       ) : tab.kind === "image" ? (
         <ImageView tab={tab} />
       ) : (
         <>
-          <ViewHeader tab={tab} />
+          {!redesigned && <ViewHeader tab={tab} />}
           <PdfView key={tab.id} tab={tab} />
         </>
       )}
@@ -814,15 +838,29 @@ function HeaderButton({ label, onClick, children }: { label: string; onClick: ()
  * 照 Obsidian 的标题栏：一行，中间是「所在文件夹 / 文件名」，右边是切换按钮和「…」。
  * 保存走 ⌘S，「用系统程序打开」收进「…」，标签和文件栏的右键菜单里也有。
  */
-function ViewHeader({ tab, actions, menu }: { tab: DocumentTab; actions?: ReactNode; menu?: ReactNode }) {
+function ViewHeader({
+  tab,
+  actions,
+  menu,
+  hidePath,
+}: {
+  tab: DocumentTab;
+  actions?: ReactNode;
+  menu?: ReactNode;
+  hidePath?: boolean;
+}) {
   const folder = tab.path.split(/[\\/]/).at(-2);
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 px-2">
-      <span className="flex-1" />
-      <div className="min-w-0 truncate text-[13px]" title={tab.path}>
-        {folder && <span className="text-muted-foreground">{folder} / </span>}
-        <span>{noteTitle(tab.title)}</span>
-      </div>
+      {!hidePath && (
+        <>
+          <span className="flex-1" />
+          <div className="min-w-0 truncate text-[13px]" title={tab.path}>
+            {folder && <span className="text-muted-foreground">{folder} / </span>}
+            <span>{noteTitle(tab.title)}</span>
+          </div>
+        </>
+      )}
       <div className="flex flex-1 items-center justify-end gap-0.5">
         {actions}
         <DropdownMenu>

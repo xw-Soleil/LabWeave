@@ -6,6 +6,7 @@ import { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { activeResourceTabAtom, store, tabsAtom } from "@/state";
 import { cn } from "@/utils/cn";
+import { Arrow as PopoverArrow } from "@radix-ui/react-popover";
 import { atom, useAtomValue } from "jotai";
 import { Check, Folder, FolderInput, LoaderCircle, Plus, Search, Waypoints } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -22,60 +23,50 @@ import { projectPathKey } from "./ResearchWorkspace";
 
 const pickerAtom = atom<{ anchor: HTMLElement | null; returnTo: HTMLElement | null } | null>(null);
 export const boardPickerOpenAtom = atom((get) => !!get(pickerAtom));
+export const boardPickerFromRailAtom = atom((get) => get(pickerAtom)?.anchor?.dataset.pgBoardTrigger === "rail");
+export const boardPickerTabIdAtom = atom((get) => get(pickerAtom)?.anchor?.dataset.pgDockedTabId);
 
 function dismiss() {
   store.set(pickerAtom, null);
 }
 
-export function toggleBoardPicker(anchor?: HTMLElement) {
-  if (store.get(pickerAtom)) return dismiss();
-  const tab =
-    anchor?.closest<HTMLElement>('[role="tab"]') ??
-    document.querySelector('[data-pg-board-trigger="tab"]')?.closest<HTMLElement>('[role="tab"]');
-  const button = anchor ?? document.querySelector<HTMLElement>('[data-pg-board-trigger="rail"]');
+export function toggleBoardPicker(trigger?: HTMLElement) {
+  // 只有快捷键没有触发按钮。点击竖栏时菜单应紧挨按钮，不能借用标签或展开的文件栏定位。
+  const button =
+    trigger ??
+    document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"] [data-pg-board-trigger="tab"]') ??
+    document.querySelector<HTMLElement>('[data-pg-board-trigger="rail"]');
+  const tab = button?.dataset.pgBoardTrigger === "tab" ? button.closest<HTMLElement>('[role="tab"]') : null;
+  const anchor = tab ?? button;
+  const previous = store.get(pickerAtom);
+  if (previous && (!trigger || previous.anchor === anchor)) return dismiss();
   store.set(pickerAtom, {
-    anchor: tab ?? button,
-    returnTo: anchor ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null),
+    anchor,
+    returnTo: trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null),
   });
-}
-
-// 点击标签和竖栏共用一份菜单。两侧都固定时优先留出文件树，窗口实在太窄才允许重叠。
-function pickerPosition(anchor: HTMLElement | null) {
-  const panel = (edge: string) =>
-    document.querySelector<HTMLElement>(`[data-pg-side-panel="${edge}"][data-pg-side-shown="true"]`);
-  const besideRail = anchor?.matches('[data-pg-board-trigger="rail"]');
-  const files = panel("left");
-  const width = window.innerWidth;
-  const left = (files?.getBoundingClientRect().right ?? 0) + 8;
-  const right = width - (panel("right")?.getBoundingClientRect().left ?? width) + 8;
-  const keepLeft = width - left >= 224 + 8;
-  return {
-    target: besideRail && keepLeft && files ? files : anchor,
-    side: besideRail ? ("right" as const) : ("bottom" as const),
-    padding: { top: 8, bottom: 8, left: keepLeft ? left : 8, right: width - left - right >= 224 ? right : 8 },
-  };
 }
 
 export function BoardPicker() {
   const { t } = useTranslation("research");
   const picker = useAtomValue(pickerAtom);
+  const besideRail = useAtomValue(boardPickerFromRailAtom);
   useEffect(() => onResearchEvent("focusWorkspace", () => toggleBoardPicker()), []);
   if (!picker) return null;
-  const { target, side, padding } = pickerPosition(picker.anchor);
 
   return (
     <Popover open onOpenChange={(open) => !open && dismiss()}>
-      {target ? (
-        <PopoverAnchor virtualRef={{ current: target }} />
+      {picker.anchor ? (
+        <PopoverAnchor virtualRef={{ current: picker.anchor }} />
       ) : (
         <PopoverAnchor className="pointer-events-none absolute top-10 left-2" />
       )}
       <PopoverContent
         align="start"
-        side={side}
-        sideOffset={8}
+        alignOffset={besideRail ? -6 : 0}
+        side={besideRail ? "right" : "bottom"}
+        sideOffset={4}
         sticky="always"
-        collisionPadding={padding}
+        collisionPadding={8}
         aria-label={t("workspace.title")}
         className="border-border/70 w-56 max-w-[var(--radix-popover-content-available-width)] rounded-xl p-1.5 shadow-lg"
         onOpenAutoFocus={(event) => {
@@ -108,6 +99,14 @@ export function BoardPicker() {
         }}
       >
         <BoardList />
+        {picker.anchor && (
+          <PopoverArrow
+            aria-hidden="true"
+            width={12}
+            height={6}
+            className="fill-popover drop-shadow-[0_1px_var(--border)]"
+          />
+        )}
       </PopoverContent>
     </Popover>
   );

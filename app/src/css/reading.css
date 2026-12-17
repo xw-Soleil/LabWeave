@@ -707,6 +707,58 @@
   vertical-align: -0.1em;
   accent-color: var(--rv-accent);
 }
+
+/* 比较文档排版时只换显示，保留同一个编辑器、选区和撤销历史。 */
+[data-document-redesign] .reading-view {
+  --rv-heading-gap: 0.6rem;
+}
+[data-document-redesign] .reading-title {
+  font-size: calc(var(--reading-h1, 1.6) * 1em);
+}
+[data-document-redesign] .markdown-body > h1:first-child {
+  margin-top: 0;
+}
+[data-document-redesign] .markdown-editor .cm-lp-h1:first-child {
+  padding-top: 0 !important;
+}
+/* 实时编辑器打开时光标默认在第一个字符，点进标题后再展示原始记号。 */
+[data-document-redesign] .cm-editor:not(.cm-focused) .cm-lp-heading-mark,
+[data-document-redesign] .cm-lp-task-row .cm-lp-bullet {
+  display: none;
+}
+[data-document-redesign] .markdown-body .task-list-item {
+  list-style: none;
+}
+[data-document-redesign] :is(.task-list-item, .cm-lp-task-row) {
+  line-height: max(2em, calc(var(--reading-line-height, 1.8) * 1em));
+}
+[data-document-redesign] .reading-view :is(.cm-lp-task, .task-list-item input[type="checkbox"]) {
+  width: 0.95em;
+  height: 0.95em;
+  accent-color: var(--foreground);
+}
+[data-document-redesign] .reading-view [data-board-ref],
+[data-document-redesign] .reading-view [data-board-ref] .cm-md-link {
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+[data-document-redesign] .reading-view [data-board-ref] {
+  font-size: 0.875em;
+  margin-inline-start: 0.4em;
+  white-space: normal;
+}
+[data-document-redesign] [data-board-ref]::before {
+  content: "↗";
+  margin-inline-end: 0.25em;
+}
+[data-document-redesign] [data-board-ref="node"]::before {
+  content: "⌖";
+}
+[data-document-redesign] .reading-view [data-board-ref]:hover {
+  color: var(--foreground);
+  background: var(--rv-faint);
+  text-decoration: underline;
+}
 .markdown-editor .cm-lp-math-block {
   overflow-x: auto;
   text-align: center;

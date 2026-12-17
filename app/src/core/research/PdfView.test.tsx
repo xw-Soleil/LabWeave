@@ -59,6 +59,7 @@ vi.mock("sonner", () => ({ toast: { error: mocks.error } }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mocks.writeText }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: mocks.open }));
 import { activeTabAtom, store, tabsAtom } from "@/state";
+import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import { readingContextAtom } from "./ReadingContext";
 import * as documentFile from "./DocumentFile";
 import { DocumentTab, openDocumentFile } from "./DocumentTab";
@@ -262,6 +263,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  store.set(documentRedesignAtom, false);
   for (const tab of shownTabs) await tab.dispose();
   container.remove();
   vi.restoreAllMocks();
@@ -320,6 +322,48 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 describe("EmbedPDF reading tabs with real plugins", () => {
+  it("changes layout without replacing the viewport or losing the current page, zoom and search", async () => {
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    tab.pdfLocation = { page: 5, scale: 1.8 };
+    await show(tab);
+    const viewport = container.querySelector(".pg-document-pdf")!;
+    await click("nextPage");
+    await click("pdf.search");
+    const input = container.querySelector<HTMLInputElement>('[aria-label="document.pdf.searchQuery"]')!;
+    expect(container.querySelector("aside")).not.toBeNull();
+    for (const redesigned of [true, false]) {
+      await act(async () => {
+        store.set(documentRedesignAtom, redesigned);
+      });
+      expect(container.querySelector(".pg-document-pdf")).toBe(viewport);
+      expect(container.contains(input)).toBe(true);
+      expect(button("pdf.toggleSidebar").getAttribute("aria-expanded")).toBe(String(!redesigned));
+      expect(container.querySelector<HTMLInputElement>('[aria-label="document.page"]')?.value).toBe("6");
+      expect(button("pdf.zoom").textContent).toBe("180%");
+    }
+    expect(TestWorker.instances).toHaveLength(1);
+    expect(TestWorker.instances[0].terminate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the sidebar, annotation tools and system opener accessible from the compact toolbar", async () => {
+    store.set(documentRedesignAtom, true);
+    await show(new DocumentTab("/r/a.pdf", "pdf"));
+    expect(container.querySelector("aside")).toBeNull();
+    await click("pdf.toggleSidebar");
+    expect(container.querySelector("aside")).not.toBeNull();
+    await click("annotation.tools");
+    await click("annotation.highlight");
+    expect(button("annotation.highlight").getAttribute("aria-pressed")).toBe("true");
+    await click("annotation.tools");
+    expect(button("annotation.tools").getAttribute("aria-expanded")).toBe("false");
+    await click("annotation.tools");
+    expect(button("annotation.select").getAttribute("aria-pressed")).toBe("true");
+    const items = await boardMenu(button("modes.more"));
+    const open = items.find((item) => item.textContent === "document.openSystem")!;
+    await act(async () => open.click());
+    expect(mocks.open).toHaveBeenCalledWith("/r/a.pdf");
+  });
+
   it("opens a local module worker, restores page and zoom, and releases each switched session", async () => {
     const first = new DocumentTab("/r/a.pdf", "pdf");
     first.pdfLocation = { page: 5, scale: 1.8 };

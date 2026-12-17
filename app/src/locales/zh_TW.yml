@@ -3272,6 +3272,9 @@ research:
     focusMode: 專注模式
     exitFocus: 退出專注模式
     focusLabel: 專注
+    compareDocuments: 對比文檔佈局
+    originalDocument: 現有佈局
+    redesignedDocument: 文檔改稿
     leaveFocusLabel: 退出專注
     focusHint: 隱藏左側工具欄、兩側面板和底部狀態欄
     leaveFocusHint: 退出專注，恢復之前的佈局
@@ -3942,6 +3945,10 @@ research:
       whatIsMissing: 找出還缺證據的環節
       explainSelected: 解釋一下我選中的這幾張卡片
       summarizeReading: "總結一下我正在讀的「{{title}}」"
+      explainExcerpt: 解釋選中的原文
+      explainPage: 解釋這一頁的主要內容
+      extractTasks: 列出文檔裡未完成的任務
+      relateBoard: 對照白板找出相關的節點
       folderOverview: 研究文件夾裡都有哪些材料？
       readingList: 按研究文件夾裡的材料，幫我排一個閱讀順序
     inputPlaceholder: 問問這塊白板…
@@ -3995,6 +4002,7 @@ research:
       memoryFiles: 記憶文件
     emptyDescriptionLocal: "{{name}} 可以閱讀這塊白板，也能按你的要求編輯。"
     emptyTitleFolder: 從研究資料開始
+    emptyReading: 想先看哪一部分？
     emptyDescriptionFolder: 可以圍繞當前文檔和文件清單提問。
     emptyDescriptionFolderLocal: "{{name}} 可以查閱研究文件夾和當前文檔。"
     emptyHint: 選中卡片或 PDF 原文後，可以直接提問。

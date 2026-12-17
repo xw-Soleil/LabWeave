@@ -1,6 +1,12 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -40,9 +46,27 @@ import {
 import { useZoom, useZoomCapability, ZoomMode, ZoomPluginPackage } from "@embedpdf/plugin-zoom/react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-shell";
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, PanelLeft, Search, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useAtomValue } from "jotai";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Minus,
+  MoreHorizontal,
+  MoveHorizontal,
+  PanelLeft,
+  Pencil,
+  Plus,
+  Search,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import { DocumentTab, documentError, documentText as t, type PdfTarget } from "./DocumentTab";
 import {
   pdfDestination,
@@ -342,8 +366,13 @@ export function PdfReaderContent({
   const { state: zoomState } = useZoom(tab.id);
   const { state: searchState } = useSearch(tab.id);
   const { canCopyContents } = useDocumentPermissions(tab.id);
-  const [sidebar, setSidebar] = useState(true);
-  const [sidebarPage, setSidebarPage] = useState("thumbnails");
+  const redesigned = useAtomValue(documentRedesignAtom, { store });
+  const [requestedSidebar, setSidebar] = useState<boolean>();
+  const [requestedPage, setSidebarPage] = useState<string>();
+  const [bookmarks, setBookmarks] = useState<PdfBookmarkObject[] | null>(null);
+  const [annotationTools, setAnnotationTools] = useState(false);
+  const sidebar = requestedSidebar ?? !redesigned;
+  const sidebarPage = requestedPage ?? (redesigned && bookmarks?.length ? "outline" : "thumbnails");
   const [readerWidth, setReaderWidth] = useState(0);
   const [preferredSidebarWidth, setPreferredSidebarWidth] = useState<number>();
   const dragOffset = useRef(0);
@@ -362,7 +391,6 @@ export function PdfReaderContent({
   const clampWidth = (width: number) => Math.min(maxWidth, Math.max(minWidth, width));
   const defaultWidth = sidebarPage === "annotations" ? 320 : 240;
   const sidebarWidth = clampWidth(preferredSidebarWidth ?? defaultWidth);
-  const [bookmarks, setBookmarks] = useState<PdfBookmarkObject[] | null>(null);
   const [jump, setJump] = useState(String(initialLocation.page));
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -704,10 +732,52 @@ export function PdfReaderContent({
     landed.current = undefined;
   };
 
+  const toolsOpen = annotationTools || annotations.tool !== "select";
+  const toggleSidebar = (
+    <IconButton label={t("pdf.toggleSidebar")} aria-expanded={sidebar} onClick={() => setSidebar(!sidebar)}>
+      <PanelLeft />
+    </IconButton>
+  );
+  const pagination = (
+    <div className={redesigned ? "flex items-center gap-0.5" : "flex items-center gap-1"}>
+      {redesigned && (
+        <>
+          {toggleSidebar}
+          <span className="bg-border mx-1 h-4 w-px" />
+        </>
+      )}
+      <IconButton label={t("previousPage")} disabled={page <= 1} onClick={() => go(page - 1)}>
+        <ChevronLeft />
+      </IconButton>
+      <Input
+        className={cn(
+          "h-8 w-14 text-center tabular-nums",
+          redesigned &&
+            "text-foreground hover:bg-accent h-7 w-10 border-transparent px-1 text-xs shadow-none md:text-xs dark:bg-transparent",
+        )}
+        inputMode="numeric"
+        aria-label={t("page")}
+        value={jump}
+        onChange={(event) => setJump(event.target.value)}
+        onBlur={() => go(jump)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            go(jump);
+            focusPage();
+          }
+        }}
+      />
+      <span className="text-muted-foreground min-w-8 text-xs tabular-nums">/ {pages}</span>
+      <IconButton label={t("nextPage")} disabled={page >= pages} onClick={() => go(page + 1)}>
+        <ChevronRight />
+      </IconButton>
+    </div>
+  );
+
   return (
     <div
       ref={host}
-      className="flex min-h-0 flex-1 flex-col"
+      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", redesigned && "bg-muted/60")}
       onPointerDownCapture={takeOver}
       onClickCapture={takeOver}
       onWheelCapture={takeOver}
@@ -751,88 +821,144 @@ export function PdfReaderContent({
         }
       }}
     >
+      {/* 工具栏单独留一行，避免挡住页脚。只换布局顺序，阅读区和 PDF 会话始终复用。 */}
       <div
-        role="toolbar"
-        aria-label={t("pdf.toolbar")}
-        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-2 py-1.5"
+        className={redesigned ? "order-last flex shrink-0 justify-center px-2 py-2.5" : "contents"}
+        style={redesigned && sidebar ? { marginInlineStart: `clamp(0px, 100% - 30rem, ${sidebarWidth}px)` } : undefined}
       >
-        <div className="flex items-center gap-1">
-          <IconButton label={t("pdf.toggleSidebar")} aria-expanded={sidebar} onClick={() => setSidebar(!sidebar)}>
-            <PanelLeft />
-          </IconButton>
-          <IconButton
-            label={t("zoomOut")}
-            disabled={zoomState.currentZoomLevel <= 0.25}
-            onClick={() => changeZoom(1 / 1.2)}
+        <div
+          role="toolbar"
+          aria-label={t("pdf.toolbar")}
+          className={
+            redesigned
+              ? "pg-board-bar text-muted-foreground flex max-w-full flex-wrap items-center justify-center gap-1 p-1 [&_[data-slot=button]]:size-7 [&_svg]:stroke-[1.75]"
+              : "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-2 py-1.5"
+          }
+        >
+          {redesigned && pagination}
+          <div
+            className={redesigned ? "border-border flex items-center gap-0.5 border-x px-1" : "flex items-center gap-1"}
           >
-            <ZoomOut />
-          </IconButton>
-          <Select
-            value={String(zoomState.zoomLevel)}
-            onValueChange={(value) =>
-              zoom?.requestZoom(value === ZoomMode.FitWidth || value === ZoomMode.FitPage ? value : Number(value))
-            }
-          >
-            <SelectTrigger className="w-28" size="sm" aria-label={t("pdf.zoom")}>
-              <SelectValue>{Math.round(zoomState.currentZoomLevel * 100)}%</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value={ZoomMode.FitPage}>{t("pdf.fitPage")}</SelectItem>
-                <SelectItem value={ZoomMode.FitWidth}>{t("fitWidth")}</SelectItem>
-                <SelectItem value="1">{t("pdf.actualSize")}</SelectItem>
-                {[0.5, 0.75, 1.25, 1.5, 2, 3, 4].map((value) => (
-                  <SelectItem key={value} value={String(value)}>
-                    {value * 100}%
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <IconButton label={t("zoomIn")} disabled={zoomState.currentZoomLevel >= 4} onClick={() => changeZoom(1.2)}>
-            <ZoomIn />
-          </IconButton>
-        </div>
-        <div className="flex items-center gap-1">
-          <IconButton label={t("previousPage")} disabled={page <= 1} onClick={() => go(page - 1)}>
-            <ChevronLeft />
-          </IconButton>
-          <Input
-            className="h-8 w-14 text-center tabular-nums"
-            inputMode="numeric"
-            aria-label={t("page")}
-            value={jump}
-            onChange={(event) => setJump(event.target.value)}
-            onBlur={() => go(jump)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                go(jump);
-                focusPage();
+            {!redesigned && toggleSidebar}
+            <IconButton
+              label={t("zoomOut")}
+              disabled={zoomState.currentZoomLevel <= 0.25}
+              onClick={() => changeZoom(1 / 1.2)}
+            >
+              {redesigned ? <Minus /> : <ZoomOut />}
+            </IconButton>
+            <Select
+              value={String(zoomState.zoomLevel)}
+              onValueChange={(value) =>
+                zoom?.requestZoom(value === ZoomMode.FitWidth || value === ZoomMode.FitPage ? value : Number(value))
               }
-            }}
-          />
-          <span className="text-muted-foreground min-w-8 text-xs tabular-nums">/ {pages}</span>
-          <IconButton label={t("nextPage")} disabled={page >= pages} onClick={() => go(page + 1)}>
-            <ChevronRight />
-          </IconButton>
-        </div>
-        <div className="flex items-center gap-1">
-          <IconButton label={t("pdf.copy")} disabled={!hasSelection || !canCopyContents} onClick={copy}>
-            <Copy />
-          </IconButton>
-          <IconButton
-            label={t("pdf.search")}
-            aria-expanded={searchOpen}
-            onClick={() => {
-              setSearchOpen(true);
-              searchInput.current?.focus();
-            }}
-          >
-            <Search />
-          </IconButton>
+            >
+              <SelectTrigger
+                className={
+                  redesigned
+                    ? "text-foreground hover:bg-accent w-[4.5rem] gap-0 border-0 px-1.5 text-xs tabular-nums shadow-none data-[size=sm]:h-7 dark:bg-transparent"
+                    : "w-28"
+                }
+                size="sm"
+                aria-label={t("pdf.zoom")}
+              >
+                <SelectValue>{Math.round(zoomState.currentZoomLevel * 100)}%</SelectValue>
+              </SelectTrigger>
+              <SelectContent side={redesigned ? "top" : "bottom"}>
+                <SelectGroup>
+                  <SelectItem value={ZoomMode.FitPage}>{t("pdf.fitPage")}</SelectItem>
+                  <SelectItem value={ZoomMode.FitWidth}>{t("fitWidth")}</SelectItem>
+                  <SelectItem value="1">{t("pdf.actualSize")}</SelectItem>
+                  {[0.5, 0.75, 1.25, 1.5, 2, 3, 4].map((value) => (
+                    <SelectItem key={value} value={String(value)}>
+                      {value * 100}%
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+            <IconButton label={t("zoomIn")} disabled={zoomState.currentZoomLevel >= 4} onClick={() => changeZoom(1.2)}>
+              {redesigned ? <Plus /> : <ZoomIn />}
+            </IconButton>
+            {redesigned && (
+              <IconButton
+                label={t("fitWidth")}
+                aria-pressed={zoomState.zoomLevel === ZoomMode.FitWidth}
+                onClick={() => zoom?.requestZoom(ZoomMode.FitWidth)}
+              >
+                <MoveHorizontal />
+              </IconButton>
+            )}
+          </div>
+          {!redesigned && pagination}
+          <div className="flex items-center gap-1">
+            {redesigned ? (
+              <IconButton
+                label={t("annotation.tools")}
+                aria-expanded={toolsOpen}
+                className="aria-expanded:bg-accent aria-expanded:text-foreground relative"
+                onClick={() => {
+                  if (toolsOpen) annotations.setTool("select");
+                  setAnnotationTools(!toolsOpen);
+                }}
+              >
+                <Pencil />
+                {tab.hasUnsavedChanges && (
+                  <span
+                    className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500"
+                    aria-label={t("annotation.unsaved")}
+                  />
+                )}
+              </IconButton>
+            ) : (
+              <IconButton label={t("pdf.copy")} disabled={!hasSelection || !canCopyContents} onClick={copy}>
+                <Copy />
+              </IconButton>
+            )}
+            <IconButton
+              label={t("pdf.search")}
+              aria-expanded={searchOpen}
+              onClick={() => {
+                setSearchOpen(true);
+                searchInput.current?.focus();
+              }}
+            >
+              <Search />
+            </IconButton>
+            {redesigned && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <IconButton label={t("modes.more")}>
+                    <MoreHorizontal />
+                  </IconButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="end">
+                  <DropdownMenuItem disabled={!hasSelection || !canCopyContents} onSelect={copy}>
+                    <Copy />
+                    {t("pdf.copy")}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => void open(tab.path).catch((error) => toast.error(documentError(error)))}
+                  >
+                    <ExternalLink />
+                    {t("openSystem")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </div>
         </div>
       </div>
-      <PdfAnnotationToolbar controller={annotations} />
+      {/* 批注保存异常的提示和工具栏相邻，收起工具时也要保留提示。 */}
+      <div
+        className={cn(
+          "contents",
+          redesigned && !toolsOpen && "[&>[role=toolbar]]:hidden",
+          redesigned && "[&>[role=toolbar]]:bg-background [&>[role=toolbar]_button]:size-7",
+        )}
+      >
+        <PdfAnnotationToolbar controller={annotations} />
+      </div>
       {searchOpen && (
         <div role="search" className="bg-card flex items-center justify-end gap-1 border-b px-3 py-2">
           <Input
@@ -881,7 +1007,10 @@ export function PdfReaderContent({
         {sidebar && (
           <aside
             id={`pdf-sidebar-${tab.id}`}
-            className="bg-card relative flex min-w-0 shrink-0 border-r"
+            className={cn(
+              "bg-card relative flex min-w-0 shrink-0 border-r",
+              redesigned && "pg-board-panel m-1.5 border-0",
+            )}
             style={{ width: sidebarWidth }}
             aria-label={t("pdf.sidebar")}
           >
@@ -982,7 +1111,7 @@ export function PdfReaderContent({
             </div>
           </aside>
         )}
-        <div ref={readingArea} className="bg-muted relative min-h-0 min-w-0 flex-1">
+        <div ref={readingArea} className={cn("relative min-h-0 min-w-0 flex-1", !redesigned && "bg-muted")}>
           <Viewport
             documentId={tab.id}
             tabIndex={0}
@@ -1117,6 +1246,7 @@ function PdfSession({
 }
 
 export default function PdfView({ tab }: { tab: DocumentTab }) {
+  const redesigned = useAtomValue(documentRedesignAtom, { store });
   const [attempt, setAttempt] = useState(0);
   const [session, setSession] = useState<{ engine: PdfReaderEngine; buffer: ArrayBuffer }>();
   const [error, setError] = useState("");
@@ -1165,6 +1295,15 @@ export default function PdfView({ tab }: { tab: DocumentTab }) {
           <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
             {t("retry")}
           </Button>
+          {redesigned && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void open(tab.path).catch((error) => toast.error(documentError(error)))}
+            >
+              {t("openSystem")}
+            </Button>
+          )}
         </AlertDescription>
       </Alert>
     );

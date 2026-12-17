@@ -1,7 +1,9 @@
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Project } from "@/core/Project";
-import { boardPickerOpenAtom, toggleBoardPicker } from "@/core/research/BoardList";
+import { boardPickerFromRailAtom, boardPickerOpenAtom, toggleBoardPicker } from "@/core/research/BoardList";
+import { documentRedesignAtom } from "@/core/research/DocumentLayoutPreview";
+import { DocumentTab } from "@/core/research/DocumentTab";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
 import { findResearchPanelTab, peekFilesPanel } from "@/core/research/ResearchSession";
 import { emitResearchEvent } from "@/core/research/ResearchShell";
@@ -45,12 +47,15 @@ export const DOCKED_TOP = "2.5rem";
 export const RIBBON_WIDTH = "calc(2.5rem * var(--pg-ui-scale, 1))";
 
 // 点击侧栏时 activeTab 指向工具，判断画布应该看主分组正在显示的页面。
-export const floatingBoardAtom = atom((get) => {
+const mainTabAtom = atom((get) => {
   const { main } = separateFixedSideGroups(get(tabGroupRootAtom));
-  if (main?.type !== "group") return false;
-  const tabs = get(tabsAtom);
-  const current = tabs.find((tab) => tab.id === main.activeTabId && tab.layout === "docked");
-  return current instanceof Project;
+  if (main?.type !== "group") return undefined;
+  return get(tabsAtom).find((tab) => tab.id === main.activeTabId && tab.layout === "docked");
+});
+
+export const floatingWorkspaceAtom = atom((get) => {
+  const current = get(mainTabAtom);
+  return current instanceof Project || (get(documentRedesignAtom) && current instanceof DocumentTab);
 });
 
 /** 快捷键的显示文本（macOS 上写成「⌘2」）；没绑或停用时为空。改键后自动更新 */
@@ -85,7 +90,7 @@ function RailButton({
   label: string;
   keyBindId?: string;
   active: boolean;
-  onClick: () => void;
+  onClick: React.MouseEventHandler<HTMLButtonElement>;
   boardPickerOpen?: boolean;
   children: React.ReactNode;
   /** 有值时按钮变灰、点了没反应，提示框改显示这句说明；不用 disabled，否则悬停时不出提示框 */
@@ -157,9 +162,10 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
   // 没打开工作区时阶段小结的按钮变灰；AI 对话照样能开
   const hasWorkspace = tabs.some((tab) => tab instanceof Project && !tab.closing);
   const activeTab = useAtomValue(activeTabAtom);
-  const board = useAtomValue(floatingBoardAtom);
+  const board = useAtomValue(mainTabAtom) instanceof Project;
+  const pickerFromRail = useAtomValue(boardPickerFromRailAtom);
   const pickerOpen = useAtomValue(boardPickerOpenAtom);
-  const docked = !board && !isClassroomMode;
+  const docked = !useAtomValue(floatingWorkspaceAtom) && !isClassroomMode;
   if (focused) return null;
   const filesShown = panelShown("files");
   const tasksShown = panelShown("tasks");
@@ -208,10 +214,10 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         <RailButton
           label={t("workspace.switchBoard")}
           keyBindId="researchFocusWorkspace"
-          active={pickerOpen || (board && !review && !filesShown && !tasksShown)}
-          boardPickerOpen={pickerOpen}
+          active={pickerFromRail || (board && !review && !filesShown && !tasksShown)}
+          boardPickerOpen={pickerFromRail}
           hideTooltip={pickerOpen}
-          onClick={() => toggleBoardPicker()}
+          onClick={(event) => toggleBoardPicker(event.currentTarget)}
         >
           <LayoutDashboard />
         </RailButton>
@@ -230,7 +236,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
           label={t("shell.rail.library")}
           keyBindId="researchOpenLibrary"
           active={activeTab instanceof LibraryTab}
-          onClick={openLibraryTab}
+          onClick={() => openLibraryTab()}
         >
           <Library />
         </RailButton>

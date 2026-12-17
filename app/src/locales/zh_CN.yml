@@ -3272,6 +3272,9 @@ research:
     focusMode: 专注模式
     exitFocus: 退出专注模式
     focusLabel: 专注
+    compareDocuments: 对比文档布局
+    originalDocument: 现有布局
+    redesignedDocument: 文档改稿
     leaveFocusLabel: 退出专注
     focusHint: 隐藏左侧工具栏、两侧面板和底部状态栏
     leaveFocusHint: 退出专注，恢复之前的布局
@@ -3942,6 +3945,10 @@ research:
       whatIsMissing: 找出还缺证据的环节
       explainSelected: 解释一下我选中的这几张卡片
       summarizeReading: "总结一下我正在读的「{{title}}」"
+      explainExcerpt: 解释选中的原文
+      explainPage: 解释这一页的主要内容
+      extractTasks: 列出文档里未完成的任务
+      relateBoard: 对照白板找出相关的节点
       folderOverview: 研究文件夹里都有哪些材料？
       readingList: 按研究文件夹里的材料，帮我排一个阅读顺序
     inputPlaceholder: 问问这块白板…
@@ -3995,6 +4002,7 @@ research:
       memoryFiles: 记忆文件
     emptyDescriptionLocal: "{{name}} 可以阅读这块白板，也能按你的要求编辑。"
     emptyTitleFolder: 从研究资料开始
+    emptyReading: 想先看哪一部分？
     emptyDescriptionFolder: 可以围绕当前文档和文件清单提问。
     emptyDescriptionFolderLocal: "{{name}} 可以查阅研究文件夹和当前文档。"
     emptyHint: 选中卡片或 PDF 原文后，可以直接提问。

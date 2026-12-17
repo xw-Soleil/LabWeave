@@ -1,4 +1,4 @@
-import ActivityRail, { floatingBoardAtom, useShortcutText, withShortcut } from "@/components/activity-rail";
+import ActivityRail, { floatingWorkspaceAtom, useShortcutText, withShortcut } from "@/components/activity-rail";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import MyContextMenuContent from "@/components/context-menu-content";
 import FloatingTabs from "@/components/floating-tabs";
@@ -9,6 +9,7 @@ import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Project, ResearchSaveRefusedError } from "@/core/Project";
 import { startActivityLog, trackActivityBoards } from "@/core/research/ActivityLog";
 import { BoardPicker } from "@/core/research/BoardList";
+import { documentComparisonAtom, documentRedesignAtom } from "@/core/research/DocumentLayoutPreview";
 import { startInspirationBoardSync, trackInspirationBoards } from "@/core/research/InspirationToBoard";
 import { confirmSaveBeforeClose, requestCloseResearchApp } from "@/core/research/AppShutdown";
 import {
@@ -85,7 +86,9 @@ function FloatingCorners() {
   const rightRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation("research");
   const focus = useAtomValue(focusModeAtom);
-  const floating = useAtomValue(floatingBoardAtom);
+  const floating = useAtomValue(floatingWorkspaceAtom);
+  const comparing = useAtomValue(documentComparisonAtom);
+  const [redesigned, setRedesigned] = useAtom(documentRedesignAtom);
   const sideStates = useSidePanelStates();
   const root = useAtomValue(tabGroupRootAtom);
   const chat = findResearchPanelTab("ai", useAtomValue(tabsAtom));
@@ -136,6 +139,29 @@ function FloatingCorners() {
           floating ? "pg-board-bar top-1.5 right-3 h-[34px] p-[3px] [&_svg]:stroke-[1.75]" : "top-1.5 right-2 h-7",
         )}
       >
+        {import.meta.env.DEV && comparing && (
+          <div
+            className="border-border/70 flex gap-0.5 border-r pr-1"
+            role="group"
+            aria-label={t("shell.compareDocuments")}
+          >
+            {[false, true].map((next) => (
+              <Button
+                key={String(next)}
+                variant="ghost"
+                size="sm"
+                aria-pressed={redesigned === next}
+                className={cn(
+                  "h-7 rounded-md px-2 text-xs",
+                  redesigned === next && "bg-foreground/[0.09] text-foreground",
+                )}
+                onClick={() => setRedesigned(next)}
+              >
+                {t(next ? "shell.redesignedDocument" : "shell.originalDocument")}
+              </Button>
+            ))}
+          </div>
+        )}
         <Tooltip>
           <TooltipTrigger>
             <Button

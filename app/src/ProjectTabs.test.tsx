@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("./core/research/ResearchSession", () => ({ findResearchPanelTab: () => mocks.aiPanelTab }));
 vi.mock("./core/research/BoardList", async () => ({
-  boardPickerOpenAtom: (await import("jotai")).atom(false),
+  boardPickerTabIdAtom: (await import("jotai")).atom<string | undefined>(undefined),
   toggleBoardPicker: mocks.togglePicker,
 }));
 vi.mock("./core/research/TemporaryWorkspace", () => ({

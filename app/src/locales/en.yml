@@ -3057,6 +3057,9 @@ research:
     focusMode: Focus mode
     exitFocus: Exit focus mode
     focusLabel: Focus
+    compareDocuments: Compare document layouts
+    originalDocument: Original
+    redesignedDocument: Redesign
     leaveFocusLabel: Exit focus
     focusHint: Hide the activity bar, side panels and status bar
     leaveFocusHint: Exit focus and restore the previous layout
@@ -3727,6 +3730,10 @@ research:
       whatIsMissing: Find claims that still need evidence
       explainSelected: Explain the cards I selected
       summarizeReading: "Summarize “{{title}}”, which I'm reading"
+      explainExcerpt: Explain the selected text
+      explainPage: Explain the main points on this page
+      extractTasks: List unfinished tasks in this document
+      relateBoard: Find related nodes on the board
       folderOverview: What materials are in my research folder?
       readingList: Suggest a reading order for the materials in my research folder
     inputPlaceholder: Ask about this board…
@@ -3780,6 +3787,7 @@ research:
       memoryFiles: Memory files
     emptyDescriptionLocal: "{{name}} can read this board and edit it on request."
     emptyTitleFolder: Ask about your research folder
+    emptyReading: Where would you like to start?
     emptyDescriptionFolder: Ask about the current document and your list of files.
     emptyDescriptionFolderLocal: "{{name}} can read your research folder and the current document."
     emptyHint: Select cards or text in a PDF to ask about them.

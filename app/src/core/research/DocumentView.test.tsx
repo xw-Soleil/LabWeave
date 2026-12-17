@@ -12,7 +12,12 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tauri-apps/plugin-fs", () => ({ readFile: mocks.readFile, stat: mocks.stat, writeFile: mocks.writeFile }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: mocks.open }));
 vi.mock("@/core/research/ResearchFolder", () => ({
-  ResearchFolder: { ensureRootRegistered: vi.fn() },
+  ResearchFolder: {
+    ensureRootRegistered: vi.fn(),
+    getRoot: () => "/r",
+    isInside: (path: string) => path.startsWith("/r/"),
+    toRelative: (path: string) => path.slice(3),
+  },
   notifyResearchFilesChanged: vi.fn(),
 }));
 vi.mock("@/core/service/Settings", () => ({ Settings: { use: () => [mocks.theme] } }));
@@ -27,7 +32,9 @@ vi.mock("@/components/ui/dialog", () => ({ Dialog: { buttons: vi.fn(async () => 
 vi.mock("i18next", () => ({ default: { t: (key: string) => key } }));
 import { activeResourceTabAtom, activeTabAtom, store, tabsAtom } from "@/state";
 import { activeDocumentTab, DocumentTab } from "./DocumentTab";
+import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import DocumentView from "./DocumentView";
+import * as reportLinks from "./ReportLinks";
 import { readingContextAtom } from "./ReadingContext";
 import { editorText } from "./DocumentFile";
 
@@ -66,11 +73,79 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  store.set(documentRedesignAtom, false);
   container.remove();
   vi.unstubAllGlobals();
 });
 
 describe("Markdown document view", () => {
+  it("switches between filename and body heading without rebuilding the live editor", async () => {
+    viewMode("edit");
+    const text = "# 进展记录 · 进行中\n\n## 任务\n\n- [ ] 阅读 [论文](<../a.prg#node%3Dc1>)\n- 普通列表\n";
+    mocks.readFile.mockResolvedValue(new TextEncoder().encode(text));
+    const tab = new DocumentTab("/r/notes/进行中.md", "markdown");
+    await tab.loadMarkdown();
+    await act(async () => root.render(<DocumentView tab={tab} />));
+    const editor = container.querySelector(".cm-content");
+    expect(editor).not.toBeNull();
+    expect(container.querySelector(".reading-title")?.textContent).toBe("进行中");
+    await act(async () => {
+      store.set(documentRedesignAtom, true);
+    });
+    expect(container.querySelector(".reading-title")).toBeNull();
+    expect(container.querySelector(".cm-content")).toBe(editor);
+    expect(container.querySelector(".cm-lp-h1")?.textContent).toContain("进展记录");
+    expect(container.querySelectorAll(".cm-lp-task-row")).toHaveLength(1);
+    expect(container.querySelector(".cm-lp-task-row .cm-lp-task")).not.toBeNull();
+    expect(container.querySelector("[data-board-ref=node]")?.getAttribute("data-lp-href")).toBe("../a.prg#node%3Dc1");
+    await act(async () => {
+      store.set(documentRedesignAtom, false);
+    });
+    expect(container.querySelector(".reading-title")?.textContent).toBe("进行中");
+    expect(container.querySelector(".cm-content")).toBe(editor);
+    expect(tab.markdown?.text).toBe(text);
+    expect(tab.hasUnsavedChanges).toBe(false);
+  });
+
+  it.each([
+    ["---\ntitle: test\n---\n\n# Title", false],
+    ["Title\n===", false],
+    ["## Section", true],
+    ["A note\n\n# Later section", true],
+  ])("only falls back to a filename when the body has no opening title: %s", async (text, fallback) => {
+    store.set(documentRedesignAtom, true);
+    mocks.readFile.mockResolvedValue(new TextEncoder().encode(text));
+    const tab = new DocumentTab("/r/notes/example.md", "markdown");
+    await tab.loadMarkdown();
+    await act(async () => root.render(<DocumentView tab={tab} />));
+    expect(!!container.querySelector(".reading-title")).toBe(fallback);
+    if (!fallback) expect(container.querySelectorAll("h1")).toHaveLength(1);
+    expect(container.querySelector('[title="/r/notes/example.md"]')).toBeNull();
+  });
+
+  it("opens note-relative board links only in the research folder and preserves the node id", async () => {
+    const follow = vi.spyOn(reportLinks, "followReportLink").mockImplementation(async (url) => url.startsWith("rwb:"));
+    try {
+      mocks.readFile.mockResolvedValue(
+        new TextEncoder().encode("[card](<../a.prg#node%3Dc1>) [other](../../other.prg)"),
+      );
+      const tab = new DocumentTab("/r/notes/example.md", "markdown");
+      await tab.loadMarkdown();
+      await act(async () => root.render(<DocumentView tab={tab} />));
+      await act(async () => {
+        container.querySelector<HTMLAnchorElement>("[data-board-ref=node]")!.click();
+        container.querySelector<HTMLAnchorElement>("[data-board-ref=board]")!.click();
+        await vi.dynamicImportSettled();
+      });
+      expect(follow.mock.calls.filter(([href]) => href.startsWith("rwb:"))).toEqual([
+        ["rwb://open?project=r&path=a.prg&target=c1"],
+      ]);
+      expect(mocks.open).not.toHaveBeenCalled();
+    } finally {
+      follow.mockRestore();
+    }
+  });
+
   it("inherits theme variables in both editor and preview without styling the shared Markdown component", async () => {
     mocks.readFile.mockResolvedValue(new TextEncoder().encode("note"));
     const tab = new DocumentTab("/r/a.md", "markdown");
