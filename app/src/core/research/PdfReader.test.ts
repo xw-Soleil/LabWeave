@@ -6,6 +6,7 @@ import {
   pdfDestination,
   PDF_READER_TIMEOUT,
   PdfReaderEngine,
+  pdfReaderError,
   pdfPageNumber,
   pdfPageTransform,
   pdfExternalUrl,
@@ -22,6 +23,11 @@ class TestWorker extends EventTarget {
     this.send({ id: "0", type: "ReadyResponse" });
   }
 }
+
+it("keeps the original file error returned as text by the desktop bridge", () => {
+  expect(pdfReaderError("fileChanged").message).toBe("fileChanged");
+  expect(pdfReaderError("permission denied").message).toBe("permission denied");
+});
 
 describe("PDF reader worker lifetime", () => {
   let worker: TestWorker;

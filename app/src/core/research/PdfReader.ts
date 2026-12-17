@@ -9,6 +9,7 @@ export const PDF_READER_MAX_BYTES = 128 * 1024 * 1024;
 
 export function pdfReaderError(error: unknown): Error {
   if (error instanceof Error) return error;
+  if (typeof error === "string" && error.trim()) return new Error(error);
   const reason = (error as { reason?: PdfErrorReason })?.reason ?? (error as PdfErrorReason);
   if (reason?.code === PdfErrorCode.Password) return new Error("pdfLocked");
   return new Error(reason?.message || "pdfWorkerFailed");

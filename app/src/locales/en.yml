@@ -2888,7 +2888,7 @@ research:
     pdf:
       toolbar: PDF reading toolbar
       readingArea: PDF reading area
-      toggleSidebar: Toggle reading sidebar
+      closeSidebar: Close reading sidebar
       sidebar: Reading sidebar
       resizeSidebar: Drag to resize the sidebar, double-click to reset
       thumbnails: Thumbnails
@@ -3057,9 +3057,6 @@ research:
     focusMode: Focus mode
     exitFocus: Exit focus mode
     focusLabel: Focus
-    compareDocuments: Compare document layouts
-    originalDocument: Original
-    redesignedDocument: Redesign
     leaveFocusLabel: Exit focus
     focusHint: Hide the activity bar, side panels and status bar
     leaveFocusHint: Exit focus and restore the previous layout

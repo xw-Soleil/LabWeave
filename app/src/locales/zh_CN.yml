@@ -3103,7 +3103,7 @@ research:
     pdf:
       toolbar: PDF 阅读工具栏
       readingArea: PDF 阅读区
-      toggleSidebar: 显示或收起阅读侧栏
+      closeSidebar: 关闭阅读侧栏
       sidebar: 阅读侧栏
       resizeSidebar: 拖动调整侧栏宽度，双击恢复默认
       thumbnails: 缩略图
@@ -3272,9 +3272,6 @@ research:
     focusMode: 专注模式
     exitFocus: 退出专注模式
     focusLabel: 专注
-    compareDocuments: 对比文档布局
-    originalDocument: 现有布局
-    redesignedDocument: 文档改稿
     leaveFocusLabel: 退出专注
     focusHint: 隐藏左侧工具栏、两侧面板和底部状态栏
     leaveFocusHint: 退出专注，恢复之前的布局

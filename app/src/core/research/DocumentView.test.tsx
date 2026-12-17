@@ -32,7 +32,6 @@ vi.mock("@/components/ui/dialog", () => ({ Dialog: { buttons: vi.fn(async () => 
 vi.mock("i18next", () => ({ default: { t: (key: string) => key } }));
 import { activeResourceTabAtom, activeTabAtom, store, tabsAtom } from "@/state";
 import { activeDocumentTab, DocumentTab } from "./DocumentTab";
-import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import DocumentView from "./DocumentView";
 import * as reportLinks from "./ReportLinks";
 import { readingContextAtom } from "./ReadingContext";
@@ -73,52 +72,58 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  store.set(documentRedesignAtom, false);
   container.remove();
   vi.unstubAllGlobals();
 });
 
 describe("Markdown document view", () => {
-  it("switches between filename and body heading without rebuilding the live editor", async () => {
+  it("uses the opening heading and shows task and board links in the live editor", async () => {
     viewMode("edit");
     const text = "# 进展记录 · 进行中\n\n## 任务\n\n- [ ] 阅读 [论文](<../a.prg#node%3Dc1>)\n- 普通列表\n";
     mocks.readFile.mockResolvedValue(new TextEncoder().encode(text));
     const tab = new DocumentTab("/r/notes/进行中.md", "markdown");
     await tab.loadMarkdown();
     await act(async () => root.render(<DocumentView tab={tab} />));
-    const editor = container.querySelector(".cm-content");
-    expect(editor).not.toBeNull();
-    expect(container.querySelector(".reading-title")?.textContent).toBe("进行中");
-    await act(async () => {
-      store.set(documentRedesignAtom, true);
-    });
     expect(container.querySelector(".reading-title")).toBeNull();
-    expect(container.querySelector(".cm-content")).toBe(editor);
     expect(container.querySelector(".cm-lp-h1")?.textContent).toContain("进展记录");
     expect(container.querySelectorAll(".cm-lp-task-row")).toHaveLength(1);
     expect(container.querySelector(".cm-lp-task-row .cm-lp-task")).not.toBeNull();
     expect(container.querySelector("[data-board-ref=node]")?.getAttribute("data-lp-href")).toBe("../a.prg#node%3Dc1");
-    await act(async () => {
-      store.set(documentRedesignAtom, false);
-    });
-    expect(container.querySelector(".reading-title")?.textContent).toBe("进行中");
-    expect(container.querySelector(".cm-content")).toBe(editor);
     expect(tab.markdown?.text).toBe(text);
     expect(tab.hasUnsavedChanges).toBe(false);
+  });
+
+  it("keeps the live editor mounted when a note gets an opening heading", async () => {
+    viewMode("edit");
+    mocks.readFile.mockResolvedValue(new TextEncoder().encode("正文"));
+    const tab = new DocumentTab("/r/notes/笔记.md", "markdown");
+    await tab.loadMarkdown();
+    await act(async () => root.render(<DocumentView tab={tab} />));
+    const editor = container.querySelector(".cm-content");
+    expect(editor).not.toBeNull();
+    expect(container.querySelector(".reading-title")?.textContent).toBe("笔记");
+    await act(async () => {
+      tab.markdown!.edit("# 标题\n\n正文");
+      tab.changed();
+    });
+    expect(container.querySelector(".reading-title")).toBeNull();
+    expect(container.querySelector(".cm-content")).toBe(editor);
+    expect(container.querySelector(".cm-lp-h1")?.textContent).toContain("标题");
   });
 
   it.each([
     ["---\ntitle: test\n---\n\n# Title", false],
     ["Title\n===", false],
+    ["", true],
+    ["---\ntitle: test\n---\n\nPlain note", true],
     ["## Section", true],
     ["A note\n\n# Later section", true],
   ])("only falls back to a filename when the body has no opening title: %s", async (text, fallback) => {
-    store.set(documentRedesignAtom, true);
     mocks.readFile.mockResolvedValue(new TextEncoder().encode(text));
     const tab = new DocumentTab("/r/notes/example.md", "markdown");
     await tab.loadMarkdown();
     await act(async () => root.render(<DocumentView tab={tab} />));
-    expect(!!container.querySelector(".reading-title")).toBe(fallback);
+    expect(container.querySelector(".reading-title")?.textContent).toBe(fallback ? "example" : undefined);
     if (!fallback) expect(container.querySelectorAll("h1")).toHaveLength(1);
     expect(container.querySelector('[title="/r/notes/example.md"]')).toBeNull();
   });
@@ -184,6 +189,7 @@ describe("Markdown document view", () => {
     root = createRoot(container);
     await act(async () => root.render(<DocumentView tab={tab} />));
     expect(container.querySelector(".markdown-editor")?.getAttribute("data-mode")).toBe("source");
+    expect(container.querySelector(".reading-title")).toBeNull();
     expect(container.querySelector(".cm-content")?.textContent).toContain("title: 笔记");
     expect(editorText(tab.markdown!.text)).toBe(text);
     expect(tab.hasUnsavedChanges).toBe(false);

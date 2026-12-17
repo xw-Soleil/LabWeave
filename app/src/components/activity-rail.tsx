@@ -2,7 +2,6 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Project } from "@/core/Project";
 import { boardPickerFromRailAtom, boardPickerOpenAtom, toggleBoardPicker } from "@/core/research/BoardList";
-import { documentRedesignAtom } from "@/core/research/DocumentLayoutPreview";
 import { DocumentTab } from "@/core/research/DocumentTab";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
 import { findResearchPanelTab, peekFilesPanel } from "@/core/research/ResearchSession";
@@ -55,7 +54,7 @@ const mainTabAtom = atom((get) => {
 
 export const floatingWorkspaceAtom = atom((get) => {
   const current = get(mainTabAtom);
-  return current instanceof Project || (get(documentRedesignAtom) && current instanceof DocumentTab);
+  return current instanceof Project || current instanceof DocumentTab;
 });
 
 /** 快捷键的显示文本（macOS 上写成「⌘2」）；没绑或停用时为空。改键后自动更新 */

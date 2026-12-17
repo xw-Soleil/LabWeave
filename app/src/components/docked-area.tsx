@@ -1,7 +1,6 @@
 import { ProjectTabs, startTabDrag } from "@/ProjectTabs";
 import TabContextMenu from "./tab-context-menu";
 import { Project, ProjectState } from "@/core/Project";
-import { documentRedesignAtom } from "@/core/research/DocumentLayoutPreview";
 import { isPdfTab, KeptPdfTabs } from "@/core/research/KeptPdfTabs";
 import { KeptLibraryTab, LibraryTab } from "@/core/research/LibraryTab";
 import { findResearchPanelTab, peekLeftSide } from "@/core/research/ResearchSession";
@@ -708,7 +707,6 @@ export default function DockedArea({
   const root = useAtomValue(tabGroupRootAtom);
   const tabs = useAtomValue(tabsAtom);
   const floatingWorkspace = useAtomValue(floatingWorkspaceAtom);
-  const redesigned = useAtomValue(documentRedesignAtom);
   const docked = !floatingWorkspace && !isClassroomMode;
   const focused = useAtomValue(focusModeAtom);
   const sideDrop = useAtomValue(sideDropPreviewAtom);
@@ -758,7 +756,7 @@ export default function DockedArea({
   const dockedRight = rightPinned && viewport >= 530 ? `${sideWidths.right}px` : "0px";
   const splitDocked = docked && main?.type === "split";
   // 后台 PDF 也保持相同的阅读宽度，切换白板时不跟着画布扩展到两侧。
-  const floatingPages = redesigned && main?.type === "group";
+  const floatingPages = main?.type === "group";
   const readingLeft = focused
     ? "12px"
     : `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${leftPinned && viewport >= 530 ? sideWidths.left + 12 : 0}px)`;

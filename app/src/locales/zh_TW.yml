@@ -3103,7 +3103,7 @@ research:
     pdf:
       toolbar: PDF 閱讀工具欄
       readingArea: PDF 閱讀區
-      toggleSidebar: 顯示或收起閱讀側欄
+      closeSidebar: 關閉閱讀側欄
       sidebar: 閱讀側欄
       resizeSidebar: 拖動調整側欄寬度，雙擊恢復默認
       thumbnails: 縮略圖
@@ -3272,9 +3272,6 @@ research:
     focusMode: 專注模式
     exitFocus: 退出專注模式
     focusLabel: 專注
-    compareDocuments: 對比文檔佈局
-    originalDocument: 現有佈局
-    redesignedDocument: 文檔改稿
     leaveFocusLabel: 退出專注
     focusHint: 隱藏左側工具欄、兩側面板和底部狀態欄
     leaveFocusHint: 退出專注，恢復之前的佈局

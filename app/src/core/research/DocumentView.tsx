@@ -30,7 +30,6 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { open } from "@tauri-apps/plugin-shell";
 import i18next from "i18next";
-import { useAtomValue } from "jotai";
 import {
   BookOpen,
   Bot,
@@ -64,7 +63,6 @@ import {
 import { toast } from "sonner";
 import { HighlightedCode } from "./CodeHighlight";
 import { editorText, imageAltAndWidth, remoteImageUrl, resolveDocumentImage } from "./DocumentFile";
-import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import { DocumentTab, documentError, documentText as t, openDocumentFile } from "./DocumentTab";
 import MarkdownEditor, { type MarkdownEditMode } from "./MarkdownEditor";
 import { boardReference, type LivePreviewConfig } from "./MarkdownLivePreview";
@@ -320,7 +318,7 @@ async function openMarkdownLink(note: string, href: string) {
   await openDocumentFile(path);
 }
 
-function MarkdownView({ tab, redesigned }: { tab: DocumentTab; redesigned: boolean }) {
+function MarkdownView({ tab }: { tab: DocumentTab }) {
   const [theme] = Settings.use("readingTheme");
   const source = useDeferredValue(editorText(tab.markdown?.text ?? ""));
   const components = useMemo(
@@ -478,7 +476,7 @@ function MarkdownView({ tab, redesigned }: { tab: DocumentTab; redesigned: boole
   const frontmatter = splitFrontmatter(source);
   const body = frontmatter?.body ?? source;
   // 只认正文开头的一级标题，示例代码和后面章节里的标题不影响文件名。
-  const showFileTitle = !redesigned || !/^(?:[ \t]*\n)* {0,3}(?:#[ \t]+\S|\S[^\n]*\n {0,3}=+[ \t]*(?:\n|$))/.test(body);
+  const showFileTitle = !/^(?:[ \t]*\n)* {0,3}(?:#[ \t]+\S|\S[^\n]*\n {0,3}=+[ \t]*(?:\n|$))/.test(body);
   const stats = useMemo(() => noteStats(source), [source]);
   const editProperties = (yaml: string) => {
     // 以最新原文为准重拼，预览用的是稍慢一拍的文字，不能拿它覆盖刚打的字
@@ -497,7 +495,6 @@ function MarkdownView({ tab, redesigned }: { tab: DocumentTab; redesigned: boole
   return (
     <div
       className="@container/note relative flex min-h-0 flex-1 flex-col"
-      data-document-redesign={redesigned || undefined}
       style={readingThemeVars(resolveReadingTheme(theme)) as CSSProperties}
       onKeyDownCapture={(event) => {
         // Cmd/Ctrl+E 在阅读和编辑之间切换，和 Obsidian 一样
@@ -509,7 +506,6 @@ function MarkdownView({ tab, redesigned }: { tab: DocumentTab; redesigned: boole
     >
       <ViewHeader
         tab={tab}
-        hidePath={redesigned}
         actions={
           <HeaderButton
             label={t(mode === "read" ? "modes.toEdit" : "modes.toRead")}
@@ -529,7 +525,7 @@ function MarkdownView({ tab, redesigned }: { tab: DocumentTab; redesigned: boole
               <DropdownMenuRadioItem value="source">{t("modes.source")}</DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
             <DropdownMenuSeparator />
-            {redesigned && ResearchFolder.isInside(tab.path) && (
+            {ResearchFolder.isInside(tab.path) && (
               <DropdownMenuItem
                 disabled={tab.saving || tab.loadingMarkdown}
                 onSelect={() =>
@@ -779,7 +775,6 @@ function stored<T extends string>(key: string, values: T[], fallback: T): T {
 }
 
 export default function DocumentView({ tab }: { tab: DocumentTab }) {
-  const redesigned = useAtomValue(documentRedesignAtom, { store });
   const host = useRef<HTMLDivElement>(null);
   const [, update] = useState(0);
   useEffect(() => {
@@ -806,14 +801,11 @@ export default function DocumentView({ tab }: { tab: DocumentTab }) {
       }}
     >
       {tab.kind === "markdown" ? (
-        <MarkdownView tab={tab} redesigned={redesigned} />
+        <MarkdownView tab={tab} />
       ) : tab.kind === "image" ? (
         <ImageView tab={tab} />
       ) : (
-        <>
-          {!redesigned && <ViewHeader tab={tab} />}
-          <PdfView key={tab.id} tab={tab} />
-        </>
+        <PdfView key={tab.id} tab={tab} />
       )}
     </div>
   );
@@ -835,29 +827,19 @@ function HeaderButton({ label, onClick, children }: { label: string; onClick: ()
 }
 
 /**
- * 照 Obsidian 的标题栏：一行，中间是「所在文件夹 / 文件名」，右边是切换按钮和「…」。
+ * 图片在中间显示路径，笔记在正文里已有标题。
  * 保存走 ⌘S，「用系统程序打开」收进「…」，标签和文件栏的右键菜单里也有。
  */
-function ViewHeader({
-  tab,
-  actions,
-  menu,
-  hidePath,
-}: {
-  tab: DocumentTab;
-  actions?: ReactNode;
-  menu?: ReactNode;
-  hidePath?: boolean;
-}) {
+function ViewHeader({ tab, actions, menu }: { tab: DocumentTab; actions?: ReactNode; menu?: ReactNode }) {
   const folder = tab.path.split(/[\\/]/).at(-2);
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 px-2">
-      {!hidePath && (
+      {tab.kind === "image" && (
         <>
           <span className="flex-1" />
           <div className="min-w-0 truncate text-[13px]" title={tab.path}>
             {folder && <span className="text-muted-foreground">{folder} / </span>}
-            <span>{noteTitle(tab.title)}</span>
+            <span>{tab.title}</span>
           </div>
         </>
       )}

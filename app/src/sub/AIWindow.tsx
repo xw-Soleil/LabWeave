@@ -56,7 +56,6 @@ import {
 import { buildSelectedContext } from "@/core/service/dataManageService/aiEngine/ResearchContext";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
 import { openDocumentFile } from "@/core/research/DocumentTab";
-import { documentRedesignAtom } from "@/core/research/DocumentLayoutPreview";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
@@ -775,7 +774,6 @@ function AIChatPanel({
   // 正在读的文档和选中的那段字：显示成小标签，点 × 这条消息就不带
   const reading = useAtomValue(readingContextAtom);
   const includedReading = useAtomValue(includedReadingContextAtom);
-  const previewReading = useAtomValue(documentRedesignAtom) ? includedReading : null;
   const setReadingExclusion = useSetAtom(readingExclusionAtom);
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [contextWindowState, setContextWindowState] = useState<ContextWindowState>({ status: "loading" });
@@ -1122,23 +1120,19 @@ function AIChatPanel({
   const needsSetup = configProblems.length > 0;
 
   // 开头的几个常用问题按眼下有什么来给：开着白板、选了卡片、正在读文档
-  const readingPrompt = includedReading
-    ? [{ icon: FileText, text: t("ai.quickPrompts.summarizeReading", { title: includedReading.title, ...RAW }) }]
-    : [];
   const quickPrompts = (
-    previewReading
+    includedReading
       ? [
-          ...(previewReading.selection ? [{ icon: TextQuote, text: t("ai.quickPrompts.explainExcerpt") }] : []),
-          ...readingPrompt,
+          ...(includedReading.selection ? [{ icon: TextQuote, text: t("ai.quickPrompts.explainExcerpt") }] : []),
+          { icon: FileText, text: t("ai.quickPrompts.summarizeReading", { title: includedReading.title, ...RAW }) },
           {
             icon: ListChecks,
-            text: t(previewReading.kind === "pdf" ? "ai.quickPrompts.explainPage" : "ai.quickPrompts.extractTasks"),
+            text: t(includedReading.kind === "pdf" ? "ai.quickPrompts.explainPage" : "ai.quickPrompts.extractTasks"),
           },
           ...(!noBoard ? [{ icon: Workflow, text: t("ai.quickPrompts.relateBoard") }] : []),
         ]
       : noBoard
         ? [
-            ...readingPrompt,
             { icon: FolderOpen, text: t("ai.quickPrompts.folderOverview") },
             { icon: ListOrdered, text: t("ai.quickPrompts.readingList") },
           ]
@@ -1146,7 +1140,6 @@ function AIChatPanel({
             { icon: Workflow, text: t("ai.quickPrompts.lineOfThought") },
             { icon: ListChecks, text: t("ai.quickPrompts.whatIsMissing") },
             ...(includeSelection ? [{ icon: MousePointerClick, text: t("ai.quickPrompts.explainSelected") }] : []),
-            ...readingPrompt,
           ]
   ).slice(0, 4);
   const boardName = project.uri.scheme === "file" ? displayWorkspaceName(project.title) : project.title;
@@ -1180,17 +1173,17 @@ function AIChatPanel({
               <div className="ai-empty">
                 <div className="ai-empty__intro">
                   <h2 className="ai-empty__title">
-                    {t(previewReading ? "ai.emptyReading" : noBoard ? "ai.emptyTitleFolder" : "ai.emptyTitle")}
+                    {t(includedReading ? "ai.emptyReading" : noBoard ? "ai.emptyTitleFolder" : "ai.emptyTitle")}
                   </h2>
                   <p className="ai-empty__lead">
-                    {previewReading
-                      ? previewReading.page
+                    {includedReading
+                      ? includedReading.page
                         ? t("ai.composer.readingPage", {
-                            title: previewReading.title,
-                            page: previewReading.page,
+                            title: includedReading.title,
+                            page: includedReading.page,
                             ...RAW,
                           })
-                        : previewReading.title
+                        : includedReading.title
                       : noBoard
                         ? t(localAgent ? "ai.emptyDescriptionFolderLocal" : "ai.emptyDescriptionFolder", {
                             name: agentName,
@@ -1215,7 +1208,7 @@ function AIChatPanel({
                     </button>
                   ))}
                 </div>
-                {!previewReading && (
+                {!includedReading && (
                   <p className="ai-empty__hint">{t(noBoard ? "ai.emptyHintFolder" : "ai.emptyHint")}</p>
                 )}
               </div>

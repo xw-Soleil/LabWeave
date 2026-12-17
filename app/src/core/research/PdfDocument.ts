@@ -11,8 +11,12 @@ export function loadPdfJs(): Promise<PdfJs> {
   }));
 }
 
+function pdfAssetBase() {
+  return new URL(`${import.meta.env.BASE_URL}pdfjs/`, window.location.href).href;
+}
+
 export function pdfAssetUrls() {
-  const base = new URL(`${import.meta.env.BASE_URL}pdfjs/`, window.location.href).href;
+  const base = pdfAssetBase();
   return {
     cMapUrl: `${base}cmaps/`,
     cMapPacked: true,
@@ -58,7 +62,12 @@ export async function createPdfRangeTransport(
   return range;
 }
 
-export async function openPdfDocument(path: string, onError: (error: unknown) => void, signal?: AbortSignal) {
+export async function openPdfDocument(
+  path: string,
+  onError: (error: unknown, phase: "read" | "cleanup") => void,
+  signal?: AbortSignal,
+) {
+  const reportCleanup = (error: unknown) => onError(error, "cleanup");
   const controller = new AbortController();
   let reader: DocumentRangeReader | undefined;
   let nativeWorker: Worker | undefined;
@@ -72,7 +81,7 @@ export async function openPdfDocument(path: string, onError: (error: unknown) =>
   });
   // Failures also happen after loading, when the viewer asks for another page.
   void failure.catch((error) => {
-    if (!signal?.aborted && !(error instanceof Error && error.message === "fileClosed")) onError(error);
+    if (!signal?.aborted && !(error instanceof Error && error.message === "fileClosed")) onError(error, "read");
   });
   const destroy = (): Promise<void> => {
     if (closing) return closing;
@@ -81,12 +90,12 @@ export async function openPdfDocument(path: string, onError: (error: unknown) =>
     controller.abort();
     rejectFailure(new Error("fileClosed"));
     closing = (async () => {
-      const closeReader = reader ? pdfWithTimeout(reader.close(), 1000).catch(onError) : Promise.resolve();
+      const closeReader = reader ? pdfWithTimeout(reader.close(), 1000).catch(reportCleanup) : Promise.resolve();
       try {
         if (loadingTask) await pdfWithTimeout(loadingTask.destroy(), 1000);
       } catch (error) {
         // Forced termination below also handles WKWebView workers that never acknowledge destruction.
-        if (!(error instanceof Error && error.message === "pdfTimeout")) onError(error);
+        if (!(error instanceof Error && error.message === "pdfTimeout")) reportCleanup(error);
       } finally {
         try {
           worker?.destroy();
@@ -103,7 +112,7 @@ export async function openPdfDocument(path: string, onError: (error: unknown) =>
   const fail = (error: unknown) => {
     if (stopped) return;
     rejectFailure(error);
-    void destroy().catch(onError);
+    void destroy().catch(reportCleanup);
   };
   const abort = () => fail(new Error("fileClosed"));
   const workerFailed = () => fail(new Error("pdfWorkerFailed"));
@@ -128,14 +137,13 @@ export async function openPdfDocument(path: string, onError: (error: unknown) =>
         return opened;
       })
       .catch((error) => {
-        if (stopped && !(error instanceof Error && error.message === "fileClosed")) onError(error);
+        if (stopped && !(error instanceof Error && error.message === "fileClosed")) reportCleanup(error);
         throw error;
       });
     const openedReader = await run(opening);
     const pdfjs = await run(loadPdfJs());
-    const workerUrl = await run(import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url"));
     if (signal?.aborted || stopped) throw new Error("fileClosed");
-    nativeWorker = new Worker(workerUrl.default, { type: "module" });
+    nativeWorker = new Worker(`${pdfAssetBase()}pdf.worker.min.mjs`, { type: "module" });
     nativeWorker.addEventListener("error", workerFailed);
     nativeWorker.addEventListener("messageerror", workerFailed);
     worker = pdfjs.PDFWorker.create({ port: nativeWorker });

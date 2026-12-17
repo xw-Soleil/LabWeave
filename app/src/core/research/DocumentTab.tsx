@@ -165,13 +165,20 @@ export class DocumentTab extends Tab {
     // EmbedPDF 2.15.1 omits PageLabels; reuse the existing range reader only for this metadata.
     this.pageLabels ??= (async () => {
       const { openPdfDocument } = await import("./PdfDocument");
-      const session = await openPdfDocument(this.path, (error) => toast.error(documentError(error)));
+      const session = await openPdfDocument(this.path, (error, phase) => {
+        // 读取失败已由下方的 Promise 处理，清理文件句柄的错误才需要单独提示。
+        if (phase === "cleanup") toast.error(documentError(error));
+      });
       try {
         return await session.run(session.document.getPageLabels());
       } finally {
         await session.destroy();
       }
     })().catch((error) => {
+      // 只有印刷页码依赖第二个解析器。它不可用时本标签沿用实际页序，避免每次批注都重试。
+      if (error instanceof Error && (error.message === "pdfWorkerFailed" || error.message === "pdfTimeout")) {
+        return null;
+      }
       this.pageLabels = undefined;
       throw error;
     });

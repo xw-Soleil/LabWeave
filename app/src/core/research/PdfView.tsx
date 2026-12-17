@@ -47,7 +47,6 @@ import {
 import { useZoom, useZoomCapability, ZoomMode, ZoomPluginPackage } from "@embedpdf/plugin-zoom/react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open } from "@tauri-apps/plugin-shell";
-import { useAtomValue } from "jotai";
 import {
   ChevronDown,
   ChevronLeft,
@@ -57,16 +56,12 @@ import {
   Minus,
   MoreHorizontal,
   MoveHorizontal,
-  PanelLeft,
   Plus,
   Search,
   X,
-  ZoomIn,
-  ZoomOut,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import { DocumentTab, documentError, documentText as t, type PdfTarget } from "./DocumentTab";
 import {
   pdfDestination,
@@ -98,6 +93,7 @@ import { selectionForTranslation, TranslateCard } from "./TranslateCard";
 
 /** 框下来的图按长边约 1600 像素存：放大看图里的小字也清楚，又不至于把白板文件撑太大 */
 const EXCERPT_IMAGE_SIDE = 1600;
+const sidebarPages = ["thumbnails", "outline", "annotations"] as const;
 // 白板那一套（工程、标签页、渲染）用到才加载，阅读器本身保持轻
 const sendPdfExcerpt = (excerpt: PdfExcerpt, board: BoardChoice) =>
   import("./PdfExcerpt").then((module) => module.sendPdfExcerpt(excerpt, board));
@@ -367,13 +363,10 @@ export function PdfReaderContent({
   const { state: zoomState } = useZoom(tab.id);
   const { state: searchState } = useSearch(tab.id);
   const { canCopyContents } = useDocumentPermissions(tab.id);
-  const redesigned = useAtomValue(documentRedesignAtom, { store });
-  const [requestedSidebar, setSidebar] = useState<boolean>();
-  const [requestedPage, setSidebarPage] = useState<string>();
+  const [sidebarPage, setSidebarPage] = useState<string>();
+  const activeSidebarButton = useRef<HTMLButtonElement>(null);
   const [bookmarks, setBookmarks] = useState<PdfBookmarkObject[] | null>(null);
   const [annotationTools, setAnnotationTools] = useState(true);
-  const sidebar = requestedSidebar ?? !redesigned;
-  const sidebarPage = requestedPage ?? (redesigned && bookmarks?.length ? "outline" : "thumbnails");
   const [readerWidth, setReaderWidth] = useState(0);
   const [preferredSidebarWidth, setPreferredSidebarWidth] = useState<number>();
   const dragOffset = useRef(0);
@@ -397,7 +390,6 @@ export function PdfReaderContent({
   const [query, setQuery] = useState("");
   const [hasSelection, setHasSelection] = useState(false);
   const revealAnnotations = useCallback(() => {
-    setSidebar(true);
     setSidebarPage("annotations");
     setAnnotationTools(true);
   }, []);
@@ -483,7 +475,7 @@ export function PdfReaderContent({
   // 白板上的摘录卡片双击过来：等版面和批注都好了，选中那条批注并滚过去；批注删了就只翻到那一页
   const target = tab.pdfTarget ?? resume.current;
   const item = target?.annotationId ? annotations.items.find((value) => value.id === target.annotationId) : undefined;
-  const revealTarget = !!item && (annotations.selected !== item.id || !sidebar || sidebarPage !== "annotations");
+  const revealTarget = !!item && (annotations.selected !== item.id || sidebarPage !== "annotations");
   useEffect(() => {
     if (item && revealTarget && !tab.loadingAnnotations) annotations.select(item.id);
   }, [item, revealTarget, annotations, tab.loadingAnnotations]);
@@ -747,38 +739,21 @@ export function PdfReaderContent({
   };
 
   const toolsOpen = annotationTools || annotations.tool !== "select";
-  const showingAnnotations = sidebar && sidebarPage === "annotations";
-  const toggleSidebar = (
-    <IconButton
-      label={t("pdf.toggleSidebar")}
-      title={[t("pdf.thumbnails"), t("pdf.outline"), t("pdf.annotations")].join(" / ")}
-      aria-expanded={sidebar}
-      className="aria-expanded:bg-accent aria-expanded:text-foreground"
-      onClick={() => {
-        if (!sidebar && sidebarPage === "annotations") revealAnnotations();
-        else setSidebar(!sidebar);
-      }}
-    >
-      <PanelLeft />
-    </IconButton>
-  );
+  const showSidebar = (value: string) => {
+    if (value === "annotations") revealAnnotations();
+    else setSidebarPage(value);
+  };
+  const closeSidebar = () => {
+    activeSidebarButton.current?.focus({ preventScroll: true });
+    setSidebarPage(undefined);
+  };
   const pagination = (
-    <div className={redesigned ? "flex items-center gap-0.5" : "flex items-center gap-1"}>
-      {redesigned && (
-        <>
-          {toggleSidebar}
-          <span className="bg-border mx-1 h-4 w-px" />
-        </>
-      )}
+    <div className="flex items-center gap-0.5">
       <IconButton label={t("previousPage")} disabled={page <= 1} onClick={() => go(page - 1)}>
         <ChevronLeft />
       </IconButton>
       <Input
-        className={cn(
-          "h-8 w-14 text-center tabular-nums",
-          redesigned &&
-            "text-foreground hover:bg-accent h-7 w-10 border-transparent px-1 text-xs shadow-none md:text-xs dark:bg-transparent",
-        )}
+        className="text-foreground hover:bg-accent h-7 w-10 border-transparent px-1 text-center text-xs tabular-nums shadow-none md:text-xs dark:bg-transparent"
         inputMode="numeric"
         aria-label={t("page")}
         value={jump}
@@ -801,7 +776,7 @@ export function PdfReaderContent({
   return (
     <div
       ref={host}
-      className={cn("flex min-h-0 min-w-0 flex-1 flex-col", redesigned && "bg-muted/60")}
+      className="bg-muted/60 flex min-h-0 min-w-0 flex-1 flex-col"
       onPointerDownCapture={takeOver}
       onClickCapture={takeOver}
       onWheelCapture={takeOver}
@@ -845,31 +820,52 @@ export function PdfReaderContent({
         }
       }}
     >
-      {/* 工具栏单独留一行，避免挡住页脚。只换布局顺序，阅读区和 PDF 会话始终复用。 */}
-      <div
-        className={redesigned ? "order-last flex shrink-0 justify-center px-2 py-2.5" : "contents"}
-        style={redesigned && sidebar ? { marginInlineStart: `clamp(0px, 100% - 33rem, ${sidebarWidth}px)` } : undefined}
-      >
+      {/* 工具栏独立于页面居中，展开侧栏后收起按钮仍在原处。 */}
+      <div className="order-last flex shrink-0 justify-center px-2 py-2.5">
         <div
           role="toolbar"
           aria-label={t("pdf.toolbar")}
-          className={
-            redesigned
-              ? "pg-board-bar text-muted-foreground flex max-w-full flex-wrap items-center justify-center gap-0.5 p-1 [&_[data-pdf-icon]]:size-7 [&_svg]:stroke-[1.75]"
-              : "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-2 py-1.5"
-          }
+          className="pg-board-bar text-muted-foreground flex max-w-full flex-wrap items-center justify-center gap-0.5 p-1 [&_[data-pdf-icon]]:size-7 [&_svg]:stroke-[1.75]"
         >
-          {redesigned && pagination}
           <div
-            className={redesigned ? "border-border flex items-center gap-0.5 border-x px-1" : "flex items-center gap-1"}
+            role="group"
+            aria-label={t("pdf.sidebar")}
+            className="border-border mr-0.5 flex flex-wrap items-center justify-center gap-0.5 border-r pr-1"
           >
-            {!redesigned && toggleSidebar}
+            {sidebarPages.map((value) => {
+              const active = sidebarPage === value;
+              const label = t(`pdf.${value}`);
+              return (
+                <Button
+                  key={value}
+                  ref={active ? activeSidebarButton : undefined}
+                  variant="ghost"
+                  size="sm"
+                  className="aria-pressed:bg-accent aria-pressed:text-foreground relative h-7 px-2 text-xs"
+                  aria-label={label}
+                  aria-pressed={active}
+                  aria-controls={active ? `pdf-sidebar-${tab.id}` : undefined}
+                  onClick={active ? closeSidebar : () => showSidebar(value)}
+                >
+                  {label}
+                  {value === "annotations" && tab.hasUnsavedChanges && (
+                    <span
+                      className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500"
+                      aria-label={t("annotation.unsaved")}
+                    />
+                  )}
+                </Button>
+              );
+            })}
+          </div>
+          {pagination}
+          <div className="border-border flex items-center gap-0.5 border-x px-1">
             <IconButton
               label={t("zoomOut")}
               disabled={zoomState.currentZoomLevel <= 0.25}
               onClick={() => changeZoom(1 / 1.2)}
             >
-              {redesigned ? <Minus /> : <ZoomOut />}
+              <Minus />
             </IconButton>
             <Select
               value={String(zoomState.zoomLevel)}
@@ -878,17 +874,13 @@ export function PdfReaderContent({
               }
             >
               <SelectTrigger
-                className={
-                  redesigned
-                    ? "text-foreground hover:bg-accent w-[4.5rem] gap-0 border-0 px-1.5 text-xs tabular-nums shadow-none data-[size=sm]:h-7 dark:bg-transparent"
-                    : "w-28"
-                }
+                className="text-foreground hover:bg-accent w-[4.5rem] gap-0 border-0 px-1.5 text-xs tabular-nums shadow-none data-[size=sm]:h-7 dark:bg-transparent"
                 size="sm"
                 aria-label={t("pdf.zoom")}
               >
                 <SelectValue>{Math.round(zoomState.currentZoomLevel * 100)}%</SelectValue>
               </SelectTrigger>
-              <SelectContent side={redesigned ? "top" : "bottom"}>
+              <SelectContent side="top">
                 <SelectGroup>
                   <SelectItem value={ZoomMode.FitPage}>{t("pdf.fitPage")}</SelectItem>
                   <SelectItem value={ZoomMode.FitWidth}>{t("fitWidth")}</SelectItem>
@@ -902,38 +894,17 @@ export function PdfReaderContent({
               </SelectContent>
             </Select>
             <IconButton label={t("zoomIn")} disabled={zoomState.currentZoomLevel >= 4} onClick={() => changeZoom(1.2)}>
-              {redesigned ? <Plus /> : <ZoomIn />}
+              <Plus />
             </IconButton>
-            {redesigned && (
-              <IconButton
-                label={t("fitWidth")}
-                aria-pressed={zoomState.zoomLevel === ZoomMode.FitWidth}
-                onClick={() => zoom?.requestZoom(ZoomMode.FitWidth)}
-              >
-                <MoveHorizontal />
-              </IconButton>
-            )}
+            <IconButton
+              label={t("fitWidth")}
+              aria-pressed={zoomState.zoomLevel === ZoomMode.FitWidth}
+              onClick={() => zoom?.requestZoom(ZoomMode.FitWidth)}
+            >
+              <MoveHorizontal />
+            </IconButton>
           </div>
-          {!redesigned && pagination}
           <div className="flex items-center gap-1">
-            {redesigned && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="aria-pressed:bg-accent aria-pressed:text-foreground relative h-7 px-2 text-xs"
-                aria-label={t("pdf.annotations")}
-                aria-pressed={showingAnnotations}
-                onClick={() => (showingAnnotations ? setSidebar(false) : revealAnnotations())}
-              >
-                {t("pdf.annotations")}
-                {tab.hasUnsavedChanges && (
-                  <span
-                    className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500"
-                    aria-label={t("annotation.unsaved")}
-                  />
-                )}
-              </Button>
-            )}
             <IconButton label={t("pdf.copy")} disabled={!hasSelection || !canCopyContents} onClick={copy}>
               <Copy />
             </IconButton>
@@ -947,32 +918,30 @@ export function PdfReaderContent({
             >
               <Search />
             </IconButton>
-            {redesigned && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <IconButton label={t("modes.more")}>
-                    <MoreHorizontal />
-                  </IconButton>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="end">
-                  <DropdownMenuCheckboxItem
-                    checked={toolsOpen}
-                    onCheckedChange={(enabled) => {
-                      if (!enabled) annotations.setTool("select");
-                      setAnnotationTools(enabled);
-                    }}
-                  >
-                    {t("annotation.tools")}
-                  </DropdownMenuCheckboxItem>
-                  <DropdownMenuItem
-                    onSelect={() => void open(tab.path).catch((error) => toast.error(documentError(error)))}
-                  >
-                    <ExternalLink />
-                    {t("openSystem")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton label={t("modes.more")}>
+                  <MoreHorizontal />
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="end">
+                <DropdownMenuCheckboxItem
+                  checked={toolsOpen}
+                  onCheckedChange={(enabled) => {
+                    if (!enabled) annotations.setTool("select");
+                    setAnnotationTools(enabled);
+                  }}
+                >
+                  {t("annotation.tools")}
+                </DropdownMenuCheckboxItem>
+                <DropdownMenuItem
+                  onSelect={() => void open(tab.path).catch((error) => toast.error(documentError(error)))}
+                >
+                  <ExternalLink />
+                  {t("openSystem")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
@@ -980,8 +949,8 @@ export function PdfReaderContent({
       <PdfAnnotationToolbar
         controller={annotations}
         className={cn(
-          redesigned && "pg-board-bar m-1.5 shrink-0 gap-0.5 border-0 [&_button]:size-7 [&_svg]:stroke-[1.75]",
-          redesigned && !toolsOpen && "hidden",
+          "pg-board-bar m-1.5 shrink-0 gap-0.5 border-0 [&_button]:size-7 [&_svg]:stroke-[1.75]",
+          !toolsOpen && "hidden",
         )}
       />
       {searchOpen && (
@@ -1029,26 +998,30 @@ export function PdfReaderContent({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        {sidebar && (
+        {sidebarPage && (
           <aside
             id={`pdf-sidebar-${tab.id}`}
-            className={cn(
-              "bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-3 relative z-10 flex min-w-0 shrink-0 border-r motion-safe:duration-200",
-              redesigned && "pg-board-panel m-1.5 border-0",
-            )}
+            className="pg-board-panel bg-card motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-left-3 relative z-10 m-1.5 flex min-w-0 shrink-0 border-0 motion-safe:duration-200"
             style={{ width: sidebarWidth }}
             aria-label={t("pdf.sidebar")}
           >
-            <Tabs
-              value={sidebarPage}
-              onValueChange={(value) => (value === "annotations" ? revealAnnotations() : setSidebarPage(value))}
-              className="min-h-0 min-w-0 flex-1 gap-0"
-            >
-              <TabsList variant="line" className="w-full shrink-0 justify-start overflow-x-auto border-b">
-                <TabsTrigger value="thumbnails">{t("pdf.thumbnails")}</TabsTrigger>
-                <TabsTrigger value="outline">{t("pdf.outline")}</TabsTrigger>
-                <TabsTrigger value="annotations">{t("pdf.annotations")}</TabsTrigger>
-              </TabsList>
+            <Tabs value={sidebarPage} onValueChange={showSidebar} className="min-h-0 min-w-0 flex-1 gap-0">
+              <div className="flex shrink-0 items-center gap-1 border-b pr-1.5">
+                <TabsList variant="line" className="min-w-0 flex-1 justify-start overflow-x-auto">
+                  {sidebarPages.map((value) => (
+                    <TabsTrigger key={value} value={value} className="px-1 text-xs">
+                      {t(`pdf.${value}`)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <IconButton
+                  label={t("pdf.closeSidebar")}
+                  className="text-muted-foreground size-7"
+                  onClick={closeSidebar}
+                >
+                  <X />
+                </IconButton>
+              </div>
               <TabsContent value="thumbnails" className="min-h-0 overflow-hidden">
                 <ThumbnailsPane documentId={tab.id}>
                   {(meta: ThumbMeta) => (
@@ -1142,8 +1115,8 @@ export function PdfReaderContent({
         )}
         <div
           ref={readingArea}
-          data-reader-panel={sidebar ? sidebarPage : "closed"}
-          className={cn("relative min-h-0 min-w-0 flex-1 overflow-y-clip", !redesigned && "bg-muted")}
+          data-reader-panel={sidebarPage ?? "closed"}
+          className="relative min-h-0 min-w-0 flex-1 overflow-y-clip"
           onPointerDownCapture={() => motion.current?.cancel()}
           onWheelCapture={() => motion.current?.cancel()}
           onKeyDownCapture={() => motion.current?.cancel()}
@@ -1282,7 +1255,6 @@ function PdfSession({
 }
 
 export default function PdfView({ tab }: { tab: DocumentTab }) {
-  const redesigned = useAtomValue(documentRedesignAtom, { store });
   const [attempt, setAttempt] = useState(0);
   const [session, setSession] = useState<{ engine: PdfReaderEngine; buffer: ArrayBuffer }>();
   const [error, setError] = useState("");
@@ -1331,15 +1303,13 @@ export default function PdfView({ tab }: { tab: DocumentTab }) {
           <Button variant="outline" size="sm" onClick={() => setAttempt((value) => value + 1)}>
             {t("retry")}
           </Button>
-          {redesigned && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void open(tab.path).catch((error) => toast.error(documentError(error)))}
-            >
-              {t("openSystem")}
-            </Button>
-          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void open(tab.path).catch((error) => toast.error(documentError(error)))}
+          >
+            {t("openSystem")}
+          </Button>
         </AlertDescription>
       </Alert>
     );

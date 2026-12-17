@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   annotationLoad: vi.fn(),
   annotationSave: vi.fn(),
+  labelOpen: vi.fn(),
   closeAnswer: vi.fn(),
   sendExcerpt: vi.fn(),
 }));
@@ -36,11 +37,7 @@ vi.mock("./PdfAnnotationStore", async (original) => {
 vi.mock("./PdfReader", async (original) => ({ ...(await original<object>()), readPdfBuffer: mocks.read }));
 vi.mock("./PdfDocument", async (original) => ({
   ...(await original<object>()),
-  openPdfDocument: async () => ({
-    document: { getPageLabels: async () => ["iv", "v", "1", "2", "3", "4", "5", "6"] },
-    run: (promise: Promise<unknown>) => promise,
-    destroy: async () => {},
-  }),
+  openPdfDocument: mocks.labelOpen,
 }));
 vi.mock("@/core/research/ResearchFolder", () => ({
   ResearchFolder: { ensureRootRegistered: vi.fn(), isInside: () => false },
@@ -59,7 +56,6 @@ vi.mock("sonner", () => ({ toast: { error: mocks.error } }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mocks.writeText }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: mocks.open }));
 import { activeTabAtom, store, tabsAtom } from "@/state";
-import { documentRedesignAtom } from "./DocumentLayoutPreview";
 import { readingContextAtom } from "./ReadingContext";
 import * as documentFile from "./DocumentFile";
 import { DocumentTab, openDocumentFile } from "./DocumentTab";
@@ -207,6 +203,11 @@ beforeEach(() => {
     revision: crypto.randomUUID(),
   }));
   mocks.read.mockImplementation(async () => new ArrayBuffer(16));
+  mocks.labelOpen.mockResolvedValue({
+    document: { getPageLabels: async () => ["iv", "v", "1", "2", "3", "4", "5", "6"] },
+    run: (promise: Promise<unknown>) => promise,
+    destroy: async () => {},
+  });
   mocks.writeText.mockResolvedValue(undefined);
   mocks.open.mockResolvedValue(undefined);
   vi.stubGlobal("Worker", TestWorker);
@@ -263,7 +264,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  store.set(documentRedesignAtom, false);
   for (const tab of shownTabs) await tab.dispose();
   container.remove();
   vi.restoreAllMocks();
@@ -322,7 +322,7 @@ async function type(input: HTMLInputElement, text: string) {
 }
 
 describe("EmbedPDF reading tabs with real plugins", () => {
-  it("changes layout without replacing the viewport or losing the current page, zoom and search", async () => {
+  it("toggles the sidebar without replacing the viewport or losing the current page, zoom and search", async () => {
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     tab.pdfLocation = { page: 5, scale: 1.8 };
     await show(tab);
@@ -330,14 +330,13 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     await click("nextPage");
     await click("pdf.search");
     const input = container.querySelector<HTMLInputElement>('[aria-label="document.pdf.searchQuery"]')!;
-    expect(container.querySelector("aside")).not.toBeNull();
-    for (const redesigned of [true, false]) {
-      await act(async () => {
-        store.set(documentRedesignAtom, redesigned);
-      });
+    expect(container.querySelector("aside")).toBeNull();
+    for (const open of [true, false]) {
+      await click("pdf.thumbnails");
+      expect(!!container.querySelector("aside")).toBe(open);
       expect(container.querySelector(".pg-document-pdf")).toBe(viewport);
       expect(container.contains(input)).toBe(true);
-      expect(button("pdf.toggleSidebar").getAttribute("aria-expanded")).toBe(String(!redesigned));
+      expect(button("pdf.thumbnails").getAttribute("aria-pressed")).toBe(String(open));
       expect(container.querySelector<HTMLInputElement>('[aria-label="document.page"]')?.value).toBe("6");
       expect(button("pdf.zoom").textContent).toBe("180%");
     }
@@ -345,8 +344,32 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(TestWorker.instances[0].terminate).not.toHaveBeenCalled();
   });
 
-  it("shows the original annotation tools and opens filters directly in the redesigned reader", async () => {
-    store.set(documentRedesignAtom, true);
+  it("labels all three sidebar shortcuts and switches directly without closing the panel", async () => {
+    await show(new DocumentTab("/r/a.pdf", "pdf"));
+    const pages = ["thumbnails", "outline", "annotations"];
+    for (const name of pages) {
+      const control = button(`pdf.${name}`);
+      expect(control.textContent).toBe(`document.pdf.${name}`);
+      expect(control.getAttribute("aria-pressed")).toBe("false");
+    }
+    await click("pdf.thumbnails");
+    const panel = container.querySelector("aside")!;
+    for (const name of ["outline", "annotations", "thumbnails"]) {
+      await click(`pdf.${name}`);
+      expect(container.querySelector("aside")).toBe(panel);
+      expect(panel.querySelector('[role="tab"][aria-selected="true"]')!.textContent).toBe(`document.pdf.${name}`);
+      for (const key of pages) {
+        expect(button(`pdf.${key}`).getAttribute("aria-pressed")).toBe(String(key === name));
+      }
+      expect(button(`pdf.${name}`).getAttribute("aria-controls")).toBe(panel.id);
+    }
+    expect(panel.contains(button("pdf.closeSidebar"))).toBe(true);
+    await click("pdf.closeSidebar");
+    expect(container.querySelector("aside")).toBeNull();
+    expect(document.activeElement).toBe(button("pdf.thumbnails"));
+  });
+
+  it("shows the annotation tools and opens filters directly in the reader", async () => {
     await show(new DocumentTab("/r/a.pdf", "pdf"));
     expect(container.querySelector("aside")).toBeNull();
     const toolbar = button("annotation.select").closest('[role="toolbar"]')!;
@@ -380,7 +403,7 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(button("annotation.select").getAttribute("aria-pressed")).toBe("true");
     const filter = () => container.querySelector<HTMLInputElement>('[aria-label="document.annotation.filter"]')!;
     await type(filter(), "example");
-    await click("pdf.toggleSidebar");
+    await click("pdf.annotations");
     expect(container.querySelector("aside")).toBeNull();
     await click("pdf.annotations");
     expect(filter().value).toBe("example");
@@ -510,10 +533,9 @@ describe("EmbedPDF reading tabs with real plugins", () => {
 
   it("shows the outline, jumps to a bookmark, and opens the empty annotation sidebar", async () => {
     await show(new DocumentTab("/r/a.pdf", "pdf"));
+    await click("pdf.outline");
     const tabs = container.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-    await act(async () => {
-      tabs[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-    });
+    expect(tabs[1].getAttribute("aria-selected")).toBe("true");
     const outline = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((element) =>
       element.textContent?.includes("Introduction"),
     );
@@ -523,12 +545,14 @@ describe("EmbedPDF reading tabs with real plugins", () => {
       tabs[2].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     });
     expect(container.textContent).toContain("document.annotation.empty");
-    await click("pdf.toggleSidebar");
+    expect(button("pdf.annotations").getAttribute("aria-pressed")).toBe("true");
+    await click("pdf.closeSidebar");
     expect(container.querySelector("aside")).toBeNull();
   });
 
   it("resizes the sidebar from its divider and keeps the chosen width across sidebar tabs", async () => {
     await show(new DocumentTab("/sample.pdf", "pdf"));
+    await click("pdf.thumbnails");
     const sidebar = container.querySelector("aside")!;
     const divider = sidebar.querySelector<HTMLElement>('[role="separator"]')!;
     const tabs = sidebar.querySelectorAll('[role="tab"]');
@@ -562,7 +586,6 @@ describe("EmbedPDF reading tabs with real plugins", () => {
   });
 
   it.each(["fit-width", "fit-page", 1.8])("moves the same PDF layer across sidebar toggles at %s", async (mode) => {
-    store.set(documentRedesignAtom, true);
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     tab.pdfLocation = { page: 1, scale: mode };
     await show(tab);
@@ -588,7 +611,7 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     };
     const percent = () => Number(button("pdf.zoom").textContent!.replace("%", ""));
     const before = percent();
-    await click("pdf.toggleSidebar");
+    await click("pdf.outline");
     await resizeTo(320);
     expect(animate).toHaveBeenCalledTimes(1);
     expect(animate).toHaveBeenLastCalledWith(
@@ -606,7 +629,7 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(tab.pdfLocation.scale).toBe(mode);
     await resizeTo(318);
     expect(animate).toHaveBeenCalledTimes(1);
-    await click("pdf.toggleSidebar");
+    await click("pdf.closeSidebar");
     expect(cancel).not.toHaveBeenCalled();
     await resizeTo(800);
     expect(cancel).toHaveBeenCalled();
@@ -640,6 +663,7 @@ describe("EmbedPDF reading tabs with real plugins", () => {
   it("navigates by thumbnail, highlights the current page and resets to actual size", async () => {
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     await show(tab);
+    await click("pdf.thumbnails");
     const thumbnail = container.querySelector<HTMLButtonElement>(
       'aside button[aria-label="document.pdf.thumbnailPage"]',
     )!;
@@ -768,7 +792,7 @@ describe("EmbedPDF reading tabs with real plugins", () => {
 
   it("keeps search shortcuts inside the reading area and search bar", async () => {
     await show(new DocumentTab("/r/a.pdf", "pdf"));
-    expect((await key(button("pdf.toggleSidebar"), "f", { ctrlKey: true })).defaultPrevented).toBe(false);
+    expect((await key(button("pdf.thumbnails"), "f", { ctrlKey: true })).defaultPrevented).toBe(false);
     expect(container.querySelector('[role="search"]')).toBeNull();
     expect((await key(container.querySelector(".pg-document-pdf")!, "f", { ctrlKey: true })).defaultPrevented).toBe(
       true,
@@ -875,7 +899,7 @@ describe("EmbedPDF reading tabs with real plugins", () => {
       worker.send({ id: request!.id, type: "ExecuteResponse", data: { type: "result", value: { id: "stale" } } }),
     );
     expect(button("pdf.search")).not.toBeNull();
-    expect(container.textContent).toContain("next.pdf");
+    expect(store.get(readingContextAtom)).toMatchObject({ path: next.path, pageCount: 8 });
     expect(mocks.error).not.toHaveBeenCalled();
   });
 
@@ -956,6 +980,22 @@ describe("PDF annotation tools and persistence", () => {
       { index: 0, size: { width: 600, height: 800 }, rotation: 0, objectNumber: 1 },
       { runs: [] },
     );
+
+  it("saves an annotation without duplicate alerts if the page label worker fails", async () => {
+    mocks.labelOpen.mockImplementationOnce(async (_path, report) => {
+      const error = new Error("pdfWorkerFailed");
+      report(error, "read");
+      throw error;
+    });
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    await show(tab);
+    await draw("note");
+    expect(tab.annotations!.annotations[0]).toMatchObject({ pageLabel: "1", position: { pageIndex: 0 } });
+    await act(async () => tab.save());
+    expect(mocks.annotationSave).toHaveBeenCalledOnce();
+    expect(tab.hasUnsavedChanges).toBe(false);
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
 
   it("finishes an annotation after switching tabs before its geometry arrives", async () => {
     TestWorker.heldMethods.add("getPageGeometry");
@@ -1348,13 +1388,7 @@ describe("PDF annotation tools and persistence", () => {
     TestWorker.externalAnnotations = true;
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     await show(tab);
-    const trigger = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
-      (button) => button.textContent === "document.pdf.annotations",
-    )!;
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-      trigger.click();
-    });
+    await click("pdf.annotations");
     expect(container.textContent).toContain("document.annotation.external");
     expect(container.textContent).toContain("A comment embedded in the original PDF");
     expect(container.querySelector("textarea")).toBeNull();
@@ -1404,13 +1438,7 @@ describe("PDF annotation tools and persistence", () => {
     mocks.annotationLoad.mockResolvedValueOnce({ annotations: [record], revision: "v1" });
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     await show(tab);
-    const trigger = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
-      (button) => button.textContent === "document.pdf.annotations",
-    )!;
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-      trigger.click();
-    });
+    await click("pdf.annotations");
     expect(container.textContent).toContain("other author's note");
     expect(container.querySelector("textarea")?.readOnly).toBe(true);
     expect(button("annotation.delete")).toBeNull();
