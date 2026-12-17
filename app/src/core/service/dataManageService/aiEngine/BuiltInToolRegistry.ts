@@ -1,6 +1,7 @@
 import type { Project } from "@/core/Project";
 // 命令行的外层（MCP 服务）直接在 Node 里跑这个文件，不认 @/ 这种写法，所以用相对路径
 import { ACTIVITY_KINDS, NODE_TYPES } from "../../../research/ProjectRecord";
+import { SKILL_IDS, SKILLS } from "../../../research/Skills";
 import type { AIObjectReferenceErrorCode, AIObjectReferenceRegistry } from "./AIObjectReferenceRegistry";
 import z from "zod/v4";
 
@@ -687,10 +688,13 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   }),
   // 下面五个是做汇报用的，都只读项目文件夹里 .workbench/ 下的记录，程序没开时也能用
   defineTool({
-    name: "read_report_guide",
-    description:
-      "取「怎么写阶段总结」的说明：先取哪些材料、报告分哪几节、出处链接怎么带，做成组会 PPT 时的结构、每页版式、构图、字数和学术配色，以及用哪几个工具生成 PPT 文件。用户要写阶段总结、周报、汇报、做组会 PPT，或者问「这段时间我做了什么」时，先调用它，再照着做。只读。",
-    inputSchema: z.object({}),
+    name: "read_skill",
+    description: `取一套内置 skill 的全文：什么时候用、用到哪些工具、一步一步怎么做（哪一步要停下来等用户确认）、规矩、交付前自查。用户的要求对上下面哪一套，先调用它，再照着做。${SKILLS.map(
+      (skill) => `${skill.id}（${skill.name}）：${skill.description}`,
+    ).join("")}只读。`,
+    inputSchema: z.object({
+      name: z.enum(SKILL_IDS).describe(`哪一套：${SKILLS.map((skill) => `${skill.id} ${skill.name}`).join("、")}`),
+    }),
     capabilities: ["project"],
     projectReferences: { reads: false, allocates: false },
     cancellation: "none",
@@ -761,7 +765,7 @@ const researchDefinitions: BuiltInToolDefinition[] = [
   defineTool({
     name: "prepare_slides",
     description:
-      "做组会 PPT、周报、汇报的第一步：取材料。和「阶段回顾」里点「保存快照并生成汇报」时交给 AI 的是同一份：这段时间这块白板上改过、标记过的卡片，手填的记录，别的白板、论文和笔记在前；这块白板上其余的卡片、链接、分组截图当背景（标签以【白板】开头）；图片一起取好。默认是上一次定格到现在；用户点了别的时间段，先用 list_snapshots 找到对应的定格填 from、to（过去那一段从那次定格的快照里取）；只讲白板上的某一片时填 sections 或 selected。返回 job、实际取的时间段 range、做 PPT 的步骤 steps、版式和稿子格式的规矩 brief、材料（编号 S1、S2…，有 next 时分页接着读）和可用图片（I1、I2…），有 hint 时照它说的做。照 steps 一步一步做，不要自己拼 PPT 文件。只能在程序里开着这块白板时用；不改白板。",
+      "做组会 PPT 的第一步：取材料（完整的做法先用 read_skill 读 meeting-slides）。和「阶段回顾」里点「保存快照并生成汇报」时交给 AI 的是同一份：这段时间这块白板上改过、标记过的卡片，手填的记录，别的白板、论文和笔记在前；这块白板上其余的卡片、链接、分组截图当背景（标签以【白板】开头）；图片一起取好。默认是上一次定格到现在；用户点了别的时间段，先用 list_snapshots 找到对应的定格填 from、to（过去那一段从那次定格的快照里取）。用户只讲白板上的某一部分时填 cards（一张卡片和顺着连线从它连出去的整支）、sections（分组）或 selected（选中的）：这一片里的卡片全都当要讲的取出来，不看是不是这段时间改过的，一张不落。返回 job、实际取的时间段 range、取到的那一片 area（有几张、各叫什么）、做 PPT 的步骤 steps、版式和稿子格式的规矩 brief、材料（编号 S1、S2…，有 next 时分页接着读）和可用图片（I1、I2…），有 hint 时照它说的做。照 steps 一步一步做，不要自己拼 PPT 文件。只能在程序里开着这块白板时用；不改白板。",
     inputSchema: z.object({
       type: z.enum(NODE_TYPES).optional().describe("汇报的类型：meeting 组会（默认）、weekly 周报、review 自己复盘"),
       title: z
@@ -799,6 +803,14 @@ const researchDefinitions: BuiltInToolDefinition[] = [
         .optional()
         .describe(
           "只讲这块白板上的这几个分组：分组的名字，套在里面的分组一起算。这一片以外的卡片不讲也不当背景，别的白板、论文和笔记不取；用户的原话和手记照样取",
+        ),
+      cards: z
+        .array(z.string().trim().min(1))
+        .min(1)
+        .max(20)
+        .optional()
+        .describe(
+          "只讲这几张卡片各自带的整支：卡片的标题（或编号），程序顺着连线把从它连出去的卡片一路取全，碰到分组连同里面的。用户说「XX 那部分」「从 XX 往下的」、白板上又没有叫这个名字的分组时填它；拿不准是卡片还是分组也填这里。范围同 sections",
         ),
       selected: z
         .boolean()

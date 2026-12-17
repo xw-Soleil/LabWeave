@@ -1,10 +1,12 @@
 import { z } from "zod";
 import {
+  SLIDE_COUNTS,
   SLIDE_GUIDE,
   SLIDE_LIMITS,
   SLIDE_MAX_CHAPTERS,
   SLIDE_MAX_PAGES,
   SLIDE_PALETTES,
+  type SlideLimit,
   type SlidePaletteId,
 } from "./ReportGuide";
 import {
@@ -222,6 +224,42 @@ const visualSchema = z.discriminatedUnion("kind", [
       .max(8),
   }),
   z.object({
+    kind: z.literal("tree"),
+    root: words(200),
+    branches: z
+      .array(
+        z.object({
+          title: words(200),
+          items: z.array(z.string().trim().max(400)).max(8).optional().catch(undefined),
+        }),
+      )
+      .min(2)
+      .max(8),
+  }),
+  z.object({
+    kind: z.literal("layers"),
+    layers: z
+      .array(z.object({ title: words(200), detail: optionalWords }))
+      .min(2)
+      .max(8),
+  }),
+  z.object({
+    kind: z.literal("cycle"),
+    steps: z
+      .array(z.object({ title: words(200), detail: optionalWords }))
+      .min(3)
+      .max(8),
+    center: optionalWords,
+  }),
+  z.object({
+    kind: z.literal("table"),
+    columns: z.array(words(200)).min(2).max(8),
+    rows: z
+      .array(z.array(z.string().trim().max(400)).max(8))
+      .min(2)
+      .max(12),
+  }),
+  z.object({
     kind: z.literal("metrics"),
     metrics: z
       .array(z.object({ value: words(100), label: words(200) }))
@@ -274,6 +312,27 @@ function visualOf(visual: z.infer<typeof visualSchema>): SlideVisual {
       };
     case "flow":
       return { kind: "flow", steps: visual.steps.map(({ title, detail }) => ({ title, detail: detail ?? "" })) };
+    case "tree":
+      return {
+        kind: "tree",
+        root: visual.root,
+        branches: visual.branches.map(({ title, items }) => ({ title, items: (items ?? []).filter(Boolean) })),
+      };
+    case "layers":
+      return { kind: "layers", layers: visual.layers.map(({ title, detail }) => ({ title, detail: detail ?? "" })) };
+    case "cycle":
+      return {
+        kind: "cycle",
+        steps: visual.steps.map(({ title, detail }) => ({ title, detail: detail ?? "" })),
+        center: visual.center ?? "",
+      };
+    case "table":
+      // 每一行补齐、截齐到表头的列数
+      return {
+        kind: "table",
+        columns: visual.columns,
+        rows: visual.rows.map((row) => visual.columns.map((_, index) => row[index] ?? "")),
+      };
     case "metrics":
       return { kind: "metrics", metrics: visual.metrics };
     case "points":
@@ -281,10 +340,96 @@ function visualOf(visual: z.infer<typeof visualSchema>): SlideVisual {
   }
 }
 
+type SlideCount = keyof typeof SLIDE_COUNTS;
+
+/**
+ * 把图示区里每一组条目、每一处字走一遍，照 trim、write 给回来的重拼一份：
+ * 查版面时两个都原样给回、只记下超出的；截短时一个去掉多的条数，一个截字。
+ */
+function walkVisual(
+  visual: SlideVisual,
+  trim: <T>(items: T[], key: SlideCount, what: string, unit: string) => T[],
+  write: (text: string, key: SlideLimit, what: string) => string,
+): SlideVisual {
+  const optional = (text: string, key: SlideLimit, what: string) => (text ? write(text, key, what) : text);
+  switch (visual.kind) {
+    case "image": {
+      const imageIds = trim(visual.imageIds, "images", "图", "张");
+      return {
+        kind: "image",
+        imageIds,
+        captions: visual.captions.slice(0, imageIds.length).map((caption) => optional(caption, "caption", "图注")),
+      };
+    }
+    case "flow":
+      return {
+        kind: "flow",
+        steps: trim(visual.steps, "steps", "流程", "步").map((step) => ({
+          title: write(step.title, "stepTitle", "步骤名"),
+          detail: optional(step.detail, "stepDetail", "步骤说明"),
+        })),
+      };
+    case "tree":
+      return {
+        kind: "tree",
+        root: write(visual.root, "branch", "分支图的主题"),
+        branches: trim(visual.branches, "branches", "分支", "支").map((branch) => ({
+          title: write(branch.title, "branch", "分支名"),
+          items: trim(branch.items, "leaves", `「${branch.title}」这一支下面`, "条").map((item) =>
+            write(item, "leaf", "分支下面的条目"),
+          ),
+        })),
+      };
+    case "layers":
+      return {
+        kind: "layers",
+        layers: trim(visual.layers, "layers", "层次", "层").map((layer) => ({
+          title: write(layer.title, "layerTitle", "层的名字"),
+          detail: optional(layer.detail, "layerDetail", "层的说明"),
+        })),
+      };
+    case "cycle":
+      return {
+        kind: "cycle",
+        steps: trim(visual.steps, "cycle", "闭环", "步").map((step) => ({
+          title: write(step.title, "stepTitle", "步骤名"),
+          detail: optional(step.detail, "cycleDetail", "步骤说明"),
+        })),
+        center: optional(visual.center, "center", "闭环中间的名字"),
+      };
+    case "table": {
+      const columns = trim(visual.columns, "columns", "对比表", "列");
+      return {
+        kind: "table",
+        columns: columns.map((title) => write(title, "header", "表头")),
+        rows: trim(visual.rows, "rows", "对比表", "行").map((row) =>
+          row.slice(0, columns.length).map((text) => optional(text, "cell", "表格里的字")),
+        ),
+      };
+    }
+    case "metrics":
+      return {
+        kind: "metrics",
+        metrics: trim(visual.metrics, "metrics", "数字", "个").map((metric) => ({
+          value: write(metric.value, "metricValue", "数值"),
+          label: write(metric.label, "metricLabel", "数值说明"),
+        })),
+      };
+    case "points":
+      return {
+        kind: "points",
+        points: trim(visual.points, "points", "要点", "条").map((point) => ({
+          title: write(point.title, "pointTitle", "要点标题"),
+          detail: optional(point.detail, "pointDetail", "要点说明"),
+        })),
+      };
+  }
+}
+
 /** 一页上的字和条数有没有超出版面：给 AI 看的，说清是哪一页、哪一处 */
 export function layoutProblems(draft: ReportDraft): string[] {
   const problems: string[] = [];
-  const over = (where: string, text: string, key: keyof typeof SLIDE_LIMITS) => {
+  const over = (where: string, text: string, key: SlideLimit) => {
     const width = Math.ceil(slideTextWidth(text));
     if (width > SLIDE_LIMITS[key].max)
       problems.push(`${where}「${text}」有 ${width} 个字，最多 ${SLIDE_LIMITS[key].say} 个字`);
@@ -302,34 +447,17 @@ export function layoutProblems(draft: ReportDraft): string[] {
     const page = `正文第 ${index + 1} 页`;
     many(`${page}的导语`, slide.lead.length, 2, "句");
     for (const line of slide.lead) over(`${page}的导语`, line, "lead");
-    const { visual } = slide;
-    switch (visual.kind) {
-      case "image":
-        many(`${page}的图`, visual.imageIds.length, 2, "张");
-        for (const caption of visual.captions) if (caption) over(`${page}的图注`, caption, "caption");
-        break;
-      case "flow":
-        many(`${page}的流程`, visual.steps.length, 5, "步");
-        for (const step of visual.steps) {
-          over(`${page}的步骤名`, step.title, "stepTitle");
-          if (step.detail) over(`${page}的步骤说明`, step.detail, "stepDetail");
-        }
-        break;
-      case "metrics":
-        many(`${page}的数字`, visual.metrics.length, 3, "个");
-        for (const metric of visual.metrics) {
-          over(`${page}的数值`, metric.value, "metricValue");
-          over(`${page}的数值说明`, metric.label, "metricLabel");
-        }
-        break;
-      case "points":
-        many(`${page}的要点`, visual.points.length, 4, "条");
-        for (const point of visual.points) {
-          over(`${page}的要点标题`, point.title, "pointTitle");
-          if (point.detail) over(`${page}的要点说明`, point.detail, "pointDetail");
-        }
-        break;
-    }
+    walkVisual(
+      slide.visual,
+      (items, key, what, unit) => {
+        many(`${page}的${what}`, items.length, SLIDE_COUNTS[key].max, unit);
+        return items;
+      },
+      (text, key, what) => {
+        over(`${page}的${what}`, text, key);
+        return text;
+      },
+    );
   });
   return problems;
 }
@@ -338,7 +466,7 @@ export function layoutProblems(draft: ReportDraft): string[] {
 export function fitDraft(draft: ReportDraft): { draft: ReportDraft; warnings: string[] } {
   const warnings: string[] = [];
   const clipped = new Set<number>();
-  const clip = (text: string, key: keyof typeof SLIDE_LIMITS, page = 0) => {
+  const clip = (text: string, key: SlideLimit, page = 0) => {
     const result = clipSlideText(text, SLIDE_LIMITS[key].max);
     if (result !== text) clipped.add(page);
     return result;
@@ -356,51 +484,15 @@ export function fitDraft(draft: ReportDraft): { draft: ReportDraft; warnings: st
   const chapterName = new Map(chapters.map((chapter) => [chapter, clip(chapter, "chapter")]));
   const fittedSlides = slides.map((slide, index): ReportSlide => {
     const page = index + 1;
-    const { visual } = slide;
-    let fittedVisual: SlideVisual;
-    switch (visual.kind) {
-      case "image":
-        fittedVisual = {
-          kind: "image",
-          imageIds: visual.imageIds.slice(0, 2),
-          captions: visual.captions.slice(0, 2).map((caption) => clip(caption, "caption", page)),
-        };
-        break;
-      case "flow":
-        fittedVisual = {
-          kind: "flow",
-          steps: visual.steps.slice(0, 5).map((step) => ({
-            title: clip(step.title, "stepTitle", page),
-            detail: clip(step.detail, "stepDetail", page),
-          })),
-        };
-        break;
-      case "metrics":
-        fittedVisual = {
-          kind: "metrics",
-          metrics: visual.metrics.slice(0, 3).map((metric) => ({
-            value: clip(metric.value, "metricValue", page),
-            label: clip(metric.label, "metricLabel", page),
-          })),
-        };
-        break;
-      case "points":
-        fittedVisual = {
-          kind: "points",
-          points: visual.points.slice(0, 4).map((point) => ({
-            title: clip(point.title, "pointTitle", page),
-            detail: clip(point.detail, "pointDetail", page),
-          })),
-        };
-        break;
-    }
-    const cut =
-      slide.lead.length > 2 ||
-      (visual.kind === "image" && visual.imageIds.length > 2) ||
-      (visual.kind === "flow" && visual.steps.length > 5) ||
-      (visual.kind === "metrics" && visual.metrics.length > 3) ||
-      (visual.kind === "points" && visual.points.length > 4);
-    if (cut) clipped.add(page);
+    const fittedVisual = walkVisual(
+      slide.visual,
+      (items, key) => {
+        if (items.length > SLIDE_COUNTS[key].max) clipped.add(page);
+        return items.slice(0, SLIDE_COUNTS[key].max);
+      },
+      (text, key) => clip(text, key, page),
+    );
+    if (slide.lead.length > 2) clipped.add(page);
     return {
       ...slide,
       chapter: chapterName.get(slide.chapter)!,
@@ -708,8 +800,16 @@ const MAX_SKIPPED = 40;
 const DRAFT_SHAPE = [
   `{title:string,summary:string,palette:${PALETTE_IDS.map((id) => `"${id}"`).join("|")},chapters:string[],`,
   "slides:[{chapter:string,lead:string[],visual:VISUAL,notes:string,sourceIds:string[]}],conflicts:[{text:string,sourceIds:string[]}]}",
-  'VISUAL 是这四种之一：{kind:"image",imageIds:string[],captions:string[]}、{kind:"flow",steps:[{title:string,detail:string}]}、' +
-    '{kind:"metrics",metrics:[{value:string,label:string}]}、{kind:"points",points:[{title:string,detail:string}]}',
+  "VISUAL 是这八种之一：",
+  '  图 {kind:"image",imageIds:string[],captions:string[]}',
+  '  流程 {kind:"flow",steps:[{title:string,detail:string}]}',
+  '  分支 {kind:"tree",root:string,branches:[{title:string,items:string[]}]}',
+  '  层次 {kind:"layers",layers:[{title:string,detail:string}]}（从上到下）',
+  '  闭环 {kind:"cycle",steps:[{title:string,detail:string}],center:string}（最后一步连回第一步）',
+  '  对比表 {kind:"table",columns:string[],rows:string[][]}（columns 是表头，每一行的格数和表头一样）',
+  '  数字 {kind:"metrics",metrics:[{value:string,label:string}]}',
+  '  要点 {kind:"points",points:[{title:string,detail:string}]}',
+  "  detail、items、center 可以给空的。",
   "- title：封面上的大标题；summary：一两句话总述这次汇报的结论，不上页面。",
   `- palette：主色，${PALETTE_IDS.map((id) => `${id}=${SLIDE_PALETTES[id].name}`).join("、")}。`,
   "- chapters：目录；slides 里每页的 chapter 必须是目录里的一项，按目录顺序排。",

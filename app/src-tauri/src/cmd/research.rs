@@ -151,7 +151,7 @@ fn resolve_research_root(path: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
-fn strip_windows_verbatim_prefix(path: &Path) -> String {
+pub(crate) fn strip_windows_verbatim_prefix(path: &Path) -> String {
     let path = path.to_string_lossy();
     if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
         return format!(r"\\{rest}");

@@ -495,7 +495,7 @@ describe("Project Graph CLI process contract", { timeout: 300_000 }, () => {
       return JSON.parse(result.stdout);
     };
 
-    expect((await invoke("read_report_guide", {})).guide).toContain("read_activity_log");
+    expect((await invoke("read_skill", { name: "stage-report" })).guide).toContain("read_activity_log");
     expect(await invoke("read_activity_log", { since: "2026-11-01" })).toMatchObject({
       success: true,
       project: projectName,
@@ -555,7 +555,7 @@ describe("Project Graph CLI process contract", { timeout: 300_000 }, () => {
       expect.arrayContaining([
         "read_pdf_text",
         "search_pdf",
-        "read_report_guide",
+        "read_skill",
         "read_activity_log",
         "list_snapshots",
         "compare_snapshots",

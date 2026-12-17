@@ -109,15 +109,11 @@ describe("external AI MCP server", () => {
     const { tools } = await client.listTools();
     expect(tools[0].name).toBe("list_workspaces");
     expect(tools).toHaveLength(46);
-    // 做汇报的五个工具都只读；说明里有一句让 AI 写小结前先取「怎么做汇报」
-    expect(client.getInstructions()).toContain("先调用 read_report_guide");
-    for (const name of [
-      "read_report_guide",
-      "read_activity_log",
-      "list_snapshots",
-      "compare_snapshots",
-      "read_annotations",
-    ]) {
+    // 做汇报的五个工具都只读；说明里列着内置的几套 skill，让 AI 动手前先用 read_skill 取全文
+    expect(client.getInstructions()).toContain("先调用 read_skill");
+    expect(client.getInstructions()).toContain("stage-report");
+    expect(client.getInstructions()).toContain("meeting-slides");
+    for (const name of ["read_skill", "read_activity_log", "list_snapshots", "compare_snapshots", "read_annotations"]) {
       expect(tools.find((tool) => tool.name === name)?.annotations).toEqual({
         readOnlyHint: true,
         destructiveHint: false,
@@ -152,7 +148,9 @@ describe("external AI MCP server", () => {
     expect(text).toContain("view_images");
     const open = await client.getPrompt({ name: "summary" });
     expect((open.messages[0].content as { text: string }).text).toContain("正开在 LabWeave 里的那块白板");
-    expect((open.messages[0].content as { text: string }).text).toContain("read_report_guide");
+    expect((open.messages[0].content as { text: string }).text).toMatch(/read_skill.*stage-report/);
+    const slides = await client.getPrompt({ name: "slides" });
+    expect((slides.messages[0].content as { text: string }).text).toMatch(/read_skill.*meeting-slides.*prepare_slides/);
     await expect(client.getPrompt({ name: "nothing" })).rejects.toThrow("没有这个指令");
   });
 

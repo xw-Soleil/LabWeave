@@ -204,6 +204,39 @@ describe("turning what was ticked into numbered materials", () => {
     expect(evidence.some(({ label }) => label.includes("对照实验"))).toBe(false);
   });
 
+  it("treats every card in the part the user named as something to present, changed or not", async () => {
+    const { io } = fakeIo();
+    // 用户点了 c1 连出去的那一支：c1、junk、img 和分组 s2；这段时间只改过 c1。这一片以外的当成去掉的
+    const { evidence, images } = await collectStageMaterials(
+      input([card("c1", { change: "edited" })], {
+        focus: ["c1", "junk", "img", "s2"],
+        dropped: ["c2", "pdf", "repo", "dot", "s1"],
+      }),
+      io,
+    );
+    expect(evidence.map(({ label }) => label)).toEqual([
+      "这次想讲的",
+      "B 方法的结果",
+      // 这个分组在点名的那一片里：不标【白板】
+      "分组「只有一张要讲」",
+      // 没改过的两张也是要讲的，不标【白板】
+      "结果图",
+      "随手试的废卡",
+      "这一片里的连线",
+    ]);
+    expect(evidence.at(-1)!.text).toBe("B 方法的结果 → 随手试的废卡");
+    const picture = evidence.find(({ label }) => label === "结果图")!;
+    expect(picture.text).toBe("白板上的一张图，内容见图片");
+    expect(images.find(({ sourceId }) => sourceId === picture.id)).toBeDefined();
+
+    // 点名的排在别的背景前面；没点名的照旧是背景
+    const mixed = await collectStageMaterials(input([card("c1")], { focus: ["repo"] }), io);
+    const labels = mixed.evidence.map(({ label }) => label);
+    expect(labels.indexOf("代码仓库")).toBeLessThan(labels.indexOf("【白板】对照实验"));
+    expect(labels).toContain("【白板】别的连线");
+    expect(labels).not.toContain("这一片里的连线");
+  });
+
   it("uses the original picture of image cards, and screenshots the groups with the most ticked cards first", async () => {
     const { io, shots } = fakeIo();
     const { evidence, images } = await collectStageMaterials(input([card("c1"), card("c2"), card("img")]), io);

@@ -3087,6 +3087,17 @@ research:
     retry: 重試
     retryHint: 讀取失敗，可重新讀取或用系統程序打開。
     openSystem: 用系統程序打開
+    slides:
+      page: "{{page}} / {{total}}"
+      slide: 第 {{page}} 頁
+      previous: 上一頁
+      next: 下一頁
+      notes: 講稿（備註）
+      reload: 重新讀取
+      empty: 這份 PPT 裡沒有頁。
+      unsupported: 預覽畫不出這一塊
+      hint: 這裡只是預覽，文字換行可能和 PowerPoint 裡略有出入；要修改請用系統程序打開。
+      partial: 有 {{count}} 處內容畫不出來或只畫了大概，以 PowerPoint 裡的為準。
     image:
       openInTab: 在新標籤頁打開
       clickHint: "{{key}} 點擊"
@@ -3187,6 +3198,7 @@ research:
       annotationDestinationExists: 目標位置已有批註文件，已取消移動，未覆蓋。
       annotationRollbackFailed: 文件移動失敗，批註恢復也失敗。請保留原位置、目標位置及其批註文件，檢查磁盤後再操作。
       annotationReadOnly: 此批註只讀，不能修改。
+      slidesUnreadable: 這個文件讀不出來，可能不是 .pptx，或者已經損壞。
       fileChanged: 文件已被其他程序修改，未覆蓋磁盤內容。請複製需要保留的編輯，再重新讀取文件。
       pdfTimeout: PDF 讀取或渲染超時，已停止處理。可以重試或用系統程序打開。
       pdfWorkerFailed: PDF 解析程序無法啟動或已停止。請重試或用系統程序打開。
@@ -3952,7 +3964,7 @@ research:
     link:
       confirm: 用瀏覽器打開這個鏈接？
     composer:
-      board: 當前白板「{{name}}」，AI 在這張白板上幹活
+      board: AI 現在讀寫的是白板「{{name}}」。切到別的白板，下一條消息就換成那一塊；已經在跑的任務不受影響
       selected: 已選 {{count}} 個
       selectedHint: 這條消息會帶上白板上選中的卡片和連線
       removeSelected: 這條消息不帶選中的內容
@@ -4017,13 +4029,11 @@ research:
       history: 會話歷史
       new: 新建會話
       close: 關閉 AI 面板
-      ownerBoard: "對話保存在白板「{{name}}」中"
-      ownerFolder: "未打開白板時，對話保存在研究文件夾「{{name}}」中"
+      owner: "對話保存在研究文件夾「{{name}}」中，切換白板和文檔時不會換"
       jumpToLatest: 回到底部
       loadFailed: "會話沒加載出來：{{message}}"
       loading: 正在加載會話…
-      historyHint: 每個會話各有自己的聊天記錄，跟著這塊白板保存。
-      historyHintFolder: 沒打開白板時的會話跟著研究文件夾保存；打開白板後換成那塊白板的會話。
+      historyHint: 每個會話各有自己的聊天記錄，都跟著研究文件夾保存，切換白板時不會換。
       titleLabel: 會話標題
       saveTitle: 保存標題
       messageCount: "{{count}} 條消息"
@@ -4088,7 +4098,7 @@ research:
       move_nodes: 移動卡片
       read_pdf_text: 讀取 PDF 原文
       search_pdf: 在 PDF 中搜索
-      read_report_guide: 讀取彙報寫法說明
+      read_skill: 讀取內置規範
       read_activity_log: 讀取研究記錄
       list_snapshots: 查看快照
       compare_snapshots: 比較快照

@@ -19,7 +19,7 @@ import {
   type Prompt,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
-import { REPORT_GUIDE_HINT } from "../core/research/ReportGuide";
+import { SKILL_HINT } from "../core/research/Skills";
 import { getBuiltInToolDefinition } from "../core/service/dataManageService/aiEngine/BuiltInToolRegistry";
 import {
   allowedWhiteboardToolEntries,
@@ -57,8 +57,9 @@ const INSTRUCTIONS = `这是 LabWeave（研究白板程序）的接口。研究�
 - 坐标是白板的世界坐标：x 向右、y 向下。get_all_nodes 会给出每张卡片的位置和尺寸，摆新卡片时避开已有的。
 - 要调整位置用 move_nodes，不要删掉重建：删掉重建会换引用，连线也要重连。
 - 资源里每个工作区的「文字版」是上次保存时写出的，最新内容以 dump_workspace 为准。
-- ${REPORT_GUIDE_HINT}做汇报的几个工具（read_activity_log、list_snapshots、compare_snapshots、read_annotations）读的是整个项目的记录，workspace 填项目里任意一块白板就行。
-- 做 PPT 用 prepare_slides、view_slide_images、export_slides：程序照组会模板生成，你只写稿子，不要自己拼 PPT 文件。workspace 填要汇报的那块白板，它要开在程序里。用户点了时间段时，用 list_snapshots 找到对应的定格填 from、to；只讲某几个分组或选中的，填 sections 或 selected。`;
+- ${SKILL_HINT}
+- 做汇报的几个工具（read_skill、read_activity_log、list_snapshots、compare_snapshots、read_annotations）读的是整个项目的记录，workspace 填项目里任意一块白板就行。
+- PPT 文件只用 prepare_slides、view_slide_images、export_slides 做：程序照固定的组会模板生成，你只写稿子，不要自己写脚本或者用别的工具拼 PPT 文件。workspace 填要汇报的那块白板，它要开在程序里。用户点了白板上的某一部分，填 cards（一张卡片和它连出去的整支）、sections（分组）或 selected（选中的）。`;
 
 const WORKSPACE_PROPERTY = {
   type: "string",
@@ -91,14 +92,14 @@ const PROMPTS: (Prompt & { text: (board: string) => string })[] = [
     title: "写阶段小结",
     description: "根据白板和这段时间的记录写一份阶段小结",
     text: (board) =>
-      `请为${board}写一份阶段小结：先调 read_report_guide，照它说的取材料（活动记录、快照对比、批注、白板内容）、分节、带出处链接，写好后先给我看。`,
+      `请为${board}写一份阶段小结：先调用 read_skill 读取 stage-report（name 填 stage-report），照它说的取材料（活动记录、快照对比、批注、白板内容）、分节、带出处链接，写好后先给我看。`,
   },
   {
     name: "slides",
     title: "做组会 PPT",
     description: "照组会模板把白板做成 PPT（白板要开在 LabWeave 里）",
     text: (board) =>
-      `请为${board}做一份组会 PPT：用 prepare_slides 取材料，view_slide_images 看图，写好稿子后用 export_slides 生成，不要自己拼 PPT 文件。这块白板要开在 LabWeave 里，没开的话先告诉我。`,
+      `请为${board}做一份组会 PPT：先调用 read_skill 读取 meeting-slides（name 填 meeting-slides），再用 prepare_slides 取材料，view_slide_images 看图，写好稿子后用 export_slides 生成，不要自己拼 PPT 文件。这块白板要开在 LabWeave 里，没开的话先告诉我。`,
   },
 ];
 

@@ -2131,71 +2131,7 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 第一次走应用内更新：装着 0.3.2 的打开程序就会收到提示。
 - `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.2` 改成 `0.3.3`。
 
-### 173. Zotero 同步中断后的恢复（2026-12-12）
-
-- Zotero 会把标题里的换行换成空格，读回时还会省略空字段。过去这会让同步停在半路，回退又把同一处差别误报成后续编辑。现在写入和回退都能识别这些格式差别，旧版中断的记录也能处理。本地笔记里的标题保持原样。
-- 遇到实际改动时，回退仍会停止，能查到标题的条目会在编号旁显示标题。窗口新增「保留现状并重新预览」。确认后只结束这次未完成的记录，保留两边的内容、备份和上次保存的同步基准。随后可以核对差别，再决定同步哪些内容。这次中断的同步不能再一键回退。
-
-### 174. 0.3.4 本机安装包（2026-12-12）
-
-- 在 0.3.3 的基础上加入第 173 条 Zotero 同步修复。将 `app/src-tauri/tauri.conf.json` 中的版本号更新为 `0.3.4`，用于本机 Apple 芯片版 Mac 安装包。
-
-### 178. 安装包自带 Codex、Claude Code 的转接器，新增 Antigravity（2026-12-13）
-
-（175～177 在分支 `feat/whiteboard-docked-preview` 上，这条从 `main` 另起分支做，编号接着往后排。）
-
-- 原来：用 Codex、Claude Code 之前，要先在终端里用 npm 各装一个「转接器」。Windows 上这条命令、找程序的办法都没适配，启动时还会弹黑窗口。
-- 现在：两个转接器（`@agentclientprotocol/codex-acp` 2.5.0、`@agentclientprotocol/claude-agent-acp` 0.100.0，只有 JS，不含各平台的本体）和运行它们的 Node 26.15.0 随安装包发布，装在程序资源目录的 `agents/` 下。打包前由 `app/scripts/prepare-agents.js` 生成（`tauri.conf.json` 的 `beforeBuildCommand`）：转接器的版本钉在 `app/scripts/bundled-agents/package-lock.json`，Node 从 nodejs.org 下载并核对 SHA-256。程序优先用自带的转接器，配用户自己装的 `codex`、`claude`；本体仍不打包。
-- 设置页「本机 AI 程序」去掉「在终端中安装」「复制安装命令」。Codex、Claude Code 的「指定位置」改为指本体在哪（仍认用户自己装的转接器）。
-- 新增 Antigravity：直接启动用户装的 `agy`（`agy acp --process-per-session`），不需要转接器。
-- Windows：启动本机 AI 不再弹黑窗口；除了 PATH，再找几个常见的安装位置；Claude Code 是用 npm 装的时，把 `claude.cmd` 换成它背后的 `claude.exe` 或 `cli.js` 再交给转接器；「在终端中登录」会打开命令行窗口。
-- 第三方组件的许可：两个转接器是 Apache-2.0；Node 是 MIT，许可文件随包放在 `agents/NODE-LICENSE.txt`；Claude 转接器依赖的 `@anthropic-ai/claude-agent-sdk`（只带了 JS 部分）按 Anthropic 的条款发布，不是开源许可。这些组件是独立的程序，LabWeave 通过标准输入输出和它们通信。
-
-### 179. 划词翻译加 360、火山、小牛三个国内的服务（2026-12-13）
-
-- 原来：划词翻译只有 Google、Bing 和 AI。在国内，Google 要绕代理，一次 1～3 秒；Bing 每次要先下载一个 600 多 KB 的网页取令牌，第一次 5～15 秒。
-- 现在：`app/src/core/research/Translate.ts` 新增三个服务。360 翻译（`fanyi.so.com`）和火山翻译（`translate.volcengine.com` 的浏览器插件接口）不用配置；小牛翻译（`api.niutrans.com` 的官方接口）要在设置里填密钥（新设置项 `translateNiutransKey`，明文保存，只发给小牛）。没改过设置的人默认用 360；选过 Google、Bing、AI 的不变。
-- 这三个服务一律直连，不经过代理；设置里的「翻译走哪条网络」仍只管 Google、Bing。
-- 选的服务不行时，按 360 → 火山 → Google → Bing 的顺序换。密钥没填、被拒绝（小牛的错误码 13001、13002），或者选了 Google、Bing 而代理地址填错，直接报错，不换服务。
-- 360 只管中英互译：原文里有日文、俄文这类文字时不交给它。
-- 360 和火山碰到数学运算符（∂、∇、∈、≈ 这一类）常会删掉或换成别的字符：译文里丢了原文的运算符，就接着试下一个服务；都不行时用留下的那份（优先火山的）。
-- 查单个英文单词时，360 和火山各自带回音标和按词性分的释义。
-- 发送前把 PDF 里的连字（fi、ff 合成一个字符的那几个）拆回普通字母。
-- 360、火山用的不是官方公开的接口，和原有的 Google、Bing 做法相同，对方改动或限流时会自动换到下一个服务。
-
-### 180. 安装包带上 Node 和外部 AI 用的命令行；外部 AI 能看图片、拿到链接（2026-12-13）
-
-- 原来：终端里的 Claude Code、Codex 这类外部 AI 要靠一个命令行程序连进来，它只在从仓库启动的开发版里有，安装版的设置页写着「安装包版本还不能连接外部 AI」。
-- 现在：`app/scripts/prepare-agents.js` 在打包前把这个命令行（`app/src/cli/`）打成一个 JS 入口放进 `agents/cli/`，连同它依赖的 jsdom 29.1.1 和 sharp 0.35.3（版本钉在 `app/scripts/bundled-cli/package-lock.json`，sharp 只装目标平台的图片处理库），用随包的 Node 26.15.0 运行。安装版的设置页给出可以直接复制的接入命令。
-- 命令行的 `mcp` 新增 `--ownership-helper <文件>`：安装包里归属助手在程序旁边，由程序给出的接入命令指明。
-- 第 178 条里「带不带 Node」定为带。打包脚本下载 Node 时断了会从断点接着下。
-- 新工具 `view_images`：把白板上的图片本身交给 AI（图片卡片、图片和 PDF 文件卡片的缩略图、带图的灵感卡片、矢量图），一次最多 4 张，缩到最长边 1568 像素、压成 JPEG。白板没开在程序里时也能用。
-- `get_all_nodes`、`get_object_details`：链接卡片带网址和标题；每张卡片带备注开头；能看图的标 `hasImage`；音视频卡片带标题和类型；引用块带文件名和小节名。
-- 白板文字版（`dump_workspace` 和保存时写出的 `.ai.json`、`.md`）：备注里的链接把网址留在文字后面。
-- `list_workspaces` 多给每块白板所在文件夹的绝对路径（`folder`），外部 AI 拼上文件卡片的路径就能自己打开 PDF、图片、Markdown。`read_pdf_text`、`search_pdf` 的 `path` 可以直接填文件卡片的相对路径。
-- 修了两处原来就有的问题：白板里有手动调过宽度的文字卡片时，命令行在白板没打开的情况下读不了它（`TextNode` 构造时要用还没加载的量字部件）；安装包用的命令行打包配置打不出来（`ClosedProjectSettings.ts` 少导出 `flushSettings`）。
-- 第三方组件的许可：jsdom 是 MIT；sharp 是 Apache-2.0，它带的 libvips 是 LGPL-3.0-or-later，以独立的动态库随包发布。
-
-### 181. 外部 AI 接入的名字改成 labweave（2026-12-14）
-
-- 原来：外部 AI（Claude Code、Codex、Claude Desktop 等）里登记的接入名是 `research-workbench`，显示名是「科研工作台」，用户在这些软件里看到的就是这两个旧名字。
-- 现在：接入名改成 `labweave`，显示名改成「LabWeave」，给 AI 的说明和报错里的「科研工作台」也改成 LabWeave。设置页给出的接入命令、AI 面板里本机 AI 程序连的白板工具都用新名字；自动放行白板工具时只认 `mcp__labweave__…`、`mcp.labweave.…` 这两种写法。
-- 以前的聊天记录里工具名还是 `research-workbench`，聊天界面照样认出来显示（只管显示，不放行）。
-- 已经用旧名字接过的外部 AI 要重新接一次；旧的那一项可以在那个软件里删掉。
-
-### 182. 设置里一键连接 Claude Code、Codex、Claude Desktop，并教 AI 怎么用（2026-12-14）
-
-- 原来：设置 → AI →「外部 AI」只给出几段命令和配置，要用户自己复制到终端运行，或者手改 Claude Desktop 的配置文件；接没接上、路径过没过期都看不出来，接好以后也不知道该怎么用。
-- 现在：每个软件一行，显示「已连接 / 未连接 / 需要更新 / 未安装 / 出错」，点「连接」「更新」「断开连接」即可（`app/src-tauri/src/external_ai_clients.rs`）。
-  - Claude Code：运行它自己的 `claude mcp add --scope user labweave` / `claude mcp remove`；看状态直接读 `~/.claude.json`（它的 list 命令要逐个连一遍，慢）。同时在 `~/.claude/skills/labweave/` 放一个技能（`app/src-tauri/src/labweave_skill.md`），说明这些工具的用法；断开时删掉。用户自己写的同名技能不碰。
-  - Codex：运行它自己的 `codex mcp add labweave` / `codex mcp remove`，看状态用 `codex mcp get labweave --json`。
-  - Claude Desktop：改它的配置文件里 `mcpServers.labweave` 这一项，别的不动；改前把原文件另存为 `.labweave.bak`，先写临时文件再换上；配置文件格式有误时不改。Linux 上不显示。
-  - 登记的命令由程序自己按安装包里的接入组件拼，连接前先运行一次组件确认能用。LabWeave 挪了位置或升级后，状态显示「需要更新」。
-  - 找 `claude`、`codex` 的办法和「本机 AI 程序」一样，也认那里手动指定的位置。
-- 外部 AI 的 MCP 服务新增三个现成指令（MCP prompts）：读白板、写阶段小结、做组会 PPT。Claude Code 里打 `/` 能看到（`/mcp__labweave__board` 等）。
-- 设置页加「使用方法」：三句示例话（可复制）和这几个指令；原来的命令和配置收进「手动配置」，给其他软件或连接失败时用。
-
-### 183. 灵感库：打开就能记、PDF 里截图记灵感、详情以正文为主（2026-12-14，PR #13 于 12-16 合入本地主线）
+### 173. 灵感库：打开就能记、PDF 里截图记灵感、详情以正文为主（2026-12-14）
 
 - 用户提了三点：记灵感不够方便，打开页面要能直接写想法、加图片、链接或文献位置；要一个截图快捷键，在 PDF 里截一张图，截完直接在截图框下面写想法，保存时把这张图的出处一起记下；点开卡片后的详情里预览占的地方太大，应该正文占大头。
 - 记灵感（`InspirationCapture.tsx`）：
@@ -2219,3 +2155,136 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
   - 详情里出处下面那个输入框（原文）去掉：想法写在上面的正文里，那个框一直空着占地方。记的时候带上的原文（PDF 里选中的那段）照样显示成一小段字，鼠标移上去可以去掉；不能在详情里新加或修改原文了。
 - 文案：`zh_CN.yml`、`en.yml` 加上面这些；`zh_TW.yml` 用 sync-locales 生成。
 - 测试：`InspirationPanel.test.tsx` 加打开就能输入且按钮都在、从网址框加链接（不是网址的不收）、挑开着的 PDF 或文献库里的文献当出处并改页码（原来贴的链接挪进相关链接）、截图后的小卡片（位置不出界、只留加图片和加链接、图和 PDF 页码一起存、贴链接不换出处、Esc 不存、图画不出来时说明并关掉）、详情里出处下面没有空的输入框（已有的原文显示成字、可以去掉，出处名字可以省略）；`PdfView.test.tsx` 加截图流程（快捷键事件进入框选、太小的框不算、不加批注、交给卡片的页码和位置、Esc 取消）和没选项目时的提示；`ResearchMenu.test.ts`、`native-macos-menu.test.ts` 的「视图」菜单清单加上新的一项。
+
+### 174. Windows 上配不好 Codex：照提示装好的转接器找不到（2026-12-11 改，2026-12-16 提交）
+
+- 用户在 Windows 上照「本机 AI 程序」页的安装命令装了 Codex 转接器，回到程序里一直是「缺转接器」。在用户电脑上查到：命令在 PowerShell 里把 `codex-acp.cmd` 装进了 `C:\Users\<用户>\.local\`，程序只去 `.local\bin` 里找。Windows 上 npm 带 `--prefix` 时把程序直接放在那个目录、不建 `bin`；在 cmd 里 `$HOME` 还不会展开，会装进当前目录下一个叫 `$HOME` 的文件夹。手动用转接器连那台电脑上的 Codex（0.142.3）能握手、能建会话，所以只差找不到。
+- 安装命令：Windows 上去掉 `--prefix "$HOME/.local"`，装进 npm 默认的 `%APPDATA%\npm`（本来就归自己，不要管理员权限）。macOS、Linux 不变。
+- 查找位置：Windows 上不再查 `/opt/homebrew/bin` 这些 Mac 目录，改查 `%APPDATA%\npm`、`~\.local`（旧命令装进去的地方，已经装过的不用重装）、`~\.local\bin`、`~\.bun\bin`。
+- 启动：研究文件夹在 Rust 里存的是 `\\?\D:\...` 这种写法，npm 装的入口是 `.cmd`，要经过 cmd.exe，它不认这种当前目录，会报「不支持 UNC 路径」并退回 `C:\Windows` 运行（在用户电脑上试出来的）。现在交给子进程前去掉 `\\?\`。启动本机 AI、结束它用的 `taskkill` 都不再弹黑窗口（原来会一直开着一个，关掉它 AI 就跟着退出）。
+- 手动指定位置：Windows 上只认 `.exe`、`.cmd`（不分大小写）。npm 在同一处还放了一个没有扩展名、给 Git Bash 用的同名脚本，资源管理器默认不显示扩展名，原来选了它也能存下，启动时才报错。
+- 「在终端中安装」「在终端中登录」在 Windows 上能用了：开一个新的命令提示符窗口运行目录里写死的那条命令（程序用找到的绝对路径），原来只弹「请复制命令到终端运行」。路径里有 `%` 时不开窗口，请用户复制命令（cmd 在引号里也会展开 `%变量%`）。Linux 照旧请用户复制。
+- 测试（`local_agent.rs`）：安装命令、查找目录、手动指定按系统分别核对；只在 Windows 上跑的三条：旧命令装在 `~\.local` 的转接器能找到；终端命令经过真的 cmd.exe 解析后，程序路径里有空格、括号、`&`、`^`、`!`、引号时参数原样到达，路径里有 `%` 时拒绝；`.cmd` 入口在 `\\?\` 写法的研究文件夹里启动时当前目录正确、没有 UNC 警告。
+- 验证：在用户的 Windows 上跑了 Rust 测试，`local_agent` 全部通过（含上面三条）；另外 4 条没过的与这次无关：3 条要建符号链接，没开开发者模式时 Windows 不给权限（错误 1314），1 条要先编译 ownership helper。没有改前端，没跑前端检查；没有打包，新窗口里运行安装、登录和不弹黑窗口没有在程序界面里试过。
+- 没改：Claude Code 在 Windows 上用 npm 装的 `claude.cmd` 时，转接器会不经 cmd 直接启动它，新版 Node 不允许（用户电脑上 Node 22.21 试过，报 `spawn EINVAL`），会启动失败；这次没有处理。
+- 说明：这份修复 12 月 11 日改完后一直留在本机没有提交，12 月 16 日单独提交。当时按「第 161 条」写，合进 `main` 时（2026-12-16）排成第 174 条。上面「没有打包」是当时的情况：之后它被打进过两个 Windows 试用包，能编译、能启动；不弹黑窗口、新窗口里安装和登录这几项仍然没有在程序界面里专门核对过。
+
+### 175. 内置 skill；组会 PPT 新模板、能画简图；按卡片取它连出去的整支（2026-12-16）
+
+- 内置 skill（新文件 `app/src/core/research/Skills.ts`）：给 AI 的做事规范整理成一套，每一套照同一个格式写，顺序固定：什么时候用 → 用到的工具 → 步骤（【停】是必须停下来等用户确认的关口）→ 规矩 → 交付前自查 → 交付时跟用户说什么。现在有两套：
+  - `stage-report`（阶段总结、周报）：原来「怎么写阶段总结」那份说明搬过来，加上开头的总述（先说最要紧的进展和卡在哪）、动笔前先把每件事对上材料、数字和名字照材料抄（两处说法不一样时都写出来并标「待核对」）、没做完的标「进行中」、交付前自查。
+  - `meeting-slides`（组会 PPT）：怎么弄清讲哪一段哪一片、取材料、看图、先给提纲确认、交稿，版式的规矩（`SLIDE_GUIDE`，程序自己生成汇报时用的是同一段）和交付前自查。
+  - 工具 `read_report_guide` 换成 `read_skill`（参数 `name`），系统说明里只列每套的名字和什么时候用（`SKILL_HINT`，代替 `REPORT_GUIDE_HINT`），程序自带的 AI、本机 AI 程序、外部 AI（MCP）三处读同一份。`ReportGuide.ts` 只留版式的规矩和各项上限。
+  - 写法借鉴了 GitHub 上公开的 ppt-master、guizang-ppt-skill、weekly-report-writer、sn-research-report：只借了「分步走、关口处停下来确认、交付前逐条自查、没有依据的不写」这些做法，没有用它们的文字和代码。
+- 组会 PPT 的模板重画（新文件 `SlideDraw.ts`，每一页怎么画都在这里；`ResearchReportExport.ts` 只管稿子的类型、拼 pptx 包和写报告）：
+  - 封面、目录的侧栏和新加的结尾页（「谢谢」）是主色的底；封面右下角一组半透明的方块。
+  - 正文页的骨架不变（左上章节标题、主色横线、1–2 句导语、一大块图示、右下页码），页边距统一 0.6 英寸，标题前加主色方块，右上角一排小格标出讲到第几章，导语第一句加粗、第二句常规。
+  - 六种主色换成更沉稳的一组（深红 A51C30、藏青 1B3A6B、墨绿 21603F、青灰 15616A、靛紫 45408E、石墨灰 37465A），各配一个浅底，图示的框用浅底；整份只用一个主色。
+  - 流程的每一步带编号圆点，数字页的数字按长短自己定字号，要点页的卡片照字数定高。
+- 没有图也能画：图示从四种加到八种，新加分支（`tree`，一个主题分出 2–4 支，每支下面最多 3 条）、层次（`layers`，2–4 层）、闭环（`cycle`，3–5 步首尾相接，中间可以写名字）、对比表（`table`，2–4 列、2–5 行）。规矩里写明：没有合适的图时先考虑这几种，要点页不超过三分之一，连续几页不用同一种，画出来的关系必须是材料里有的。稿子的格式、字数和条数的核对、超出时的截短（`ResearchReport.ts` 的 `walkVisual`）、报告里的写法（嵌套列表、表格）都跟上；每种图示的字数上限照 PowerPoint 渲染出来的样子定的，写满也不出框。
+- 取材料（`SlideTools.ts`、`StageReport.ts`）：
+  - `prepare_slides` 新增 `cards`：填卡片的标题或编号，程序顺着连线把从它连出去的卡片一路取全，碰到分组连同里面的，不分方向的连线连着的也算；这张卡片只有指向它的线时反过来跟。标题只写了一部分、只有一张对得上时认它，对得上好几张时列出来。名字写在 `cards` 里先当卡片找、找不到再当分组，写在 `sections` 里反过来；都找不到时列出白板上的分组和带头的卡片。
+  - 点了某一片（`cards`、`sections`、`selected`）时，这一片里的卡片全都当要讲的交给 AI：以前只有这段时间改过的算要讲的，其余标【白板】当背景，排在后面、放不下时合成一句。现在都不标【白板】、不算背景（`StageReportInput.focus`），它们之间的连线单放一条「这一片里的连线」。
+  - 返回里的 `area` 写明这一片取到了几张、各叫什么，让 AI 给用户看一眼有没有少哪一支。
+- 文案：`research.ai.tools.read_report_guide` 换成 `read_skill`。
+- 测试：新增 `Skills.test.ts`（格式、提到的工具和参数都真有、系统说明里只列清单）；`SlideTools.test.ts` 加按卡片取整支（绕圈、分组、反向、名字对不上）；`StageReport.test.ts` 加点名的那一片不当背景；`ResearchReport.test.ts`、`ResearchReportExport.test.ts` 加四种新图示的核对、截短和画法，并照新模板改了原有的断言。
+
+### 176. AI 对话不再跟着白板走：切标签页不打断正在跑的任务，读写的是眼下看的那块（2026-12-16）
+
+- 用户反馈：AI 正在干活时切到别的白板或文档，前面的任务就停了；每切一次标签页，AI 面板也换成另一段对话。
+- 原因：对话是按白板存、按白板建的。面板拿「当前白板」当 React key，一换白板整块面板卸掉重建，正在进行的请求被丢掉，本机 AI 程序也被关掉。
+- 现在的做法（`AIWindow.tsx`）：
+  - 对话归研究文件夹，整个文件夹一份列表，不随标签页换。背后还是那块不显示的空白板承载对话（`FolderChatProject.ts`，原来只在没开白板时用）。
+  - 「AI 读写哪块白板」和「对话归谁」分开：每发一条消息，取那一刻用户正在看的白板（当前标签页是白板就是它；在看文档时是刚才那块）。输入框上面的小标签一直显示现在是哪一块。
+  - 已经在跑的一轮不换白板：这一轮开始时是哪块就一直是哪块，包括等用户批准工具之后接着做的那几步。那块白板中途被关掉，这一轮就停下。
+  - 一块白板都没开时照原来「研究文件夹的对话」来：不给白板工具，只看文件清单和正在读的文档。
+- 内置 AI（`AIEngine.tsx` 的 `createChatFetch`）：多收一个取白板的函数（`AIBoardSource`），每次请求现取；白板文字版、工具、对象引用都用取到的那块，并在系统说明里写明现在是哪块、前面对话里别的白板的 n1/e1 在这块上不能用。不传这个函数时和以前一样。
+- 本机 AI 程序（`LocalAgentTransport.ts`、`LocalAgentMcpHost.ts`）：
+  - 白板工具的地址原来绑死一块白板，改成对着「这一轮用的那块」，调用时现取；没开白板或开的是没保存的草稿，那一次调用照实报错。
+  - 每条消息都带上现在看的白板叫什么；和上一条不是同一块时，说清「用户换了一块白板，前面讲的内容和引用不是这一块的」。
+- 回答上记一笔是在哪块白板上得到的（消息的 `metadata.board`）：切到别的白板再看这条回答，里面的 n1、e1 照普通文字显示，不会点了跳到另一块白板上编号相同的卡片。
+- 旧对话：以前按白板存的对话，在那块白板第一次被看到时并进研究文件夹的列表（`AIChatSessionStore.adoptSessions`，空对话不搬），不会找不到。并过去以后旧版本的程序在那块白板名下看不到它们了。
+- 换白板时先取回那块的对象引用再让发消息；取回之前不保存引用表，免得拿空表把原来的盖掉。
+- 文案：`ai.chat.ownerBoard`、`ownerFolder` 合成 `owner`，`historyHintFolder` 并进 `historyHint`，`ai.composer.board` 改成说明「切到别的白板下一条消息就换」；`zh_TW.yml` 用 sync-locales 生成。
+- 测试：新增 `AIWindowBoards.test.tsx`（切白板、切文档、关白板时面板不重建、程序不关，取到的白板对）；`AIReadingContext.test.ts` 加每条消息现取白板、一轮里不换；`LocalAgentTransport.test.ts` 加换白板时发给程序的说明；`AIChatSessionStore.key.test.ts` 加并旧对话；`LocalAgentMcpHost.test.ts` 改成按对话开地址。
+
+### 177. 0.3.4 内测版（2026-12-17）
+
+- 内容是 0.3.3 加上第 173～176 条：灵感库打开就能记、PDF 里截图记灵感；Windows 上能找到装好的 Codex 转接器、启动本机 AI 不再弹黑窗口；内置 skill、组会 PPT 新模板和简图；AI 对话不再跟着白板走。
+- `app/src-tauri/tauri.conf.json`：`version` 从 `0.3.3` 改成 `0.3.4`。
+
+### 178. 软件里直接看 PPT：`.pptx` 在标签页里预览（2026-12-17）
+
+- 以前 `.pptx` 只能交给系统里的 PowerPoint / WPS 打开，做完组会 PPT 想看一眼也得跳出去。现在在软件里开成一个标签页：左边一列缩略图，中间当前页，下面讲稿（备注），底栏翻页、「重新读取」、「用系统程序打开」。只看不改。
+- 从哪儿进：文件面板里点 `.pptx`（右键也能「在右侧分屏打开」）；汇报任务做完后底栏的「PPT」按钮（`ReportTask.tsx`，原来是交给系统打开）；AI 用 `export_slides` 导出后，除了汇报文档再开一个 PPT 预览（`SlideTools.ts`，给 AI 的说明和 `meeting-slides` skill 里的话一并改了）。`.docx`、`.xlsx` 等照旧交给系统。
+- 读文件（新文件 `SlideDeck.ts`）：`.pptx` 是个压缩包，用已有的 zip.js 解开，自己读里面的 XML，不调外部程序、不加新依赖。读出每页的背景、方框（矩形、圆角、圆）、文字、线和箭头（含直角折线）、图片、表格、分组，以及备注。
+  - 别的软件做的 PPT 靠版式和母版定位置和样式：占位框的位置、字号、加粗、对齐、上下对齐、项目符号、缩进按「本页 → 版式 → 母版」一层层找；颜色认主题色和它的深浅、透明度变化；版式、母版上的装饰和校徽垫在最下面。
+  - 画不了的不悄悄丢掉：图表、SmartArt 等在原位置画一个虚线框写「预览画不出这一块」；认不出的形状按矩形画，渐变按第一种颜色画，都记进这一页的「有几处和原样不同」，在底栏显示。动画、切换效果、艺术字、阴影不画。
+  - 不是 PPT 的文件报 `slidesUnreadable`，界面上给出「用系统程序打开」。
+- 画出来（新文件 `SlidesView.tsx`）：每页按原尺寸用普通网页元素画，再整体缩放到窗口大小；文字能选中复制。行距按 PowerPoint 的单倍行距（字号的 1.2 倍）。软件全局把圆角改成了超椭圆，幻灯片里单独改回正圆。键盘 ← → ↑ ↓、PageUp / PageDown、空格、Home / End 翻页；翻到哪页记在标签页上。回到窗口时文件改过了就自动重新读（AI 重新导出后不用关了再开）。
+- `DocumentTab.tsx`：标签页多一种 `slides`；`documentKindOf` 在原来的文件分类之上只多认 `.pptx`，没有改 `fileKindOf`，白板上的文件卡片和给 AI 的文件清单不受影响。`DocumentView.tsx` 按种类分给 `SlidesView`；`research-file-menu.tsx` 的「在右侧分屏打开」改成凡是能在标签页里开的都有。
+- 文案：`document.slides.*`、`document.errors.slidesUnreadable`（`zh_CN.yml`、`en.yml`，`zh_TW.yml` 用 sync-locales 生成）。
+- 测试：新增 `SlideDeck.test.ts`（本软件导出的 8 种图示共 11 页全部读出、没有一处画不了；手工拼的别处 PPT：占位框继承、主题色、分组缩放、表格和边线、折线、只有空格的项目符号、图表标成不支持、非 PPT 报错）、`SlidesView.test.tsx`（缩略图、键盘和点击翻页、备注、记住页码、文件改了重新读、读不了时的提示）；`DocumentTab.test.tsx`、`SlideTools.test.ts` 照新行为改；`research-file-menu.test.tsx`、`FileManagerWindow.test.tsx` 的替身补上 `documentKindOf`。
+- 对过的：把预览画出的页面和 PowerPoint 导出的图逐页并排比（1280×720）。本软件做的一份真实汇报 10 页基本一致；另外四份别处来源的共 30 页都能读出，抽看了其中 12 页：标题、正文、表格、图片位置一致，差别在原生图表只画成虚线框、斜切的标题条画成了矩形、个别项目符号偏小。预览的整个界面（缩略图栏、讲稿、底栏）用开发服务器单独挂出来看过；没有在打好包的软件里点开看过。
+
+### 179. Zotero 同步中断后的恢复（2026-12-12）
+
+- Zotero 会把标题里的换行换成空格，读回时还会省略空字段。过去这会让同步停在半路，回退又把同一处差别误报成后续编辑。现在写入和回退都能识别这些格式差别，旧版中断的记录也能处理。本地笔记里的标题保持原样。
+- 遇到实际改动时，回退仍会停止，能查到标题的条目会在编号旁显示标题。窗口新增「保留现状并重新预览」。确认后只结束这次未完成的记录，保留两边的内容、备份和上次保存的同步基准。随后可以核对差别，再决定同步哪些内容。这次中断的同步不能再一键回退。
+
+### 180. 0.3.4 本机安装包（2026-12-12）
+
+- 在 0.3.3 的基础上加入第 179 条 Zotero 同步修复。将 `app/src-tauri/tauri.conf.json` 中的版本号更新为 `0.3.4`，用于本机 Apple 芯片版 Mac 安装包。
+
+### 181. 安装包自带 Codex、Claude Code 的转接器，新增 Antigravity（2026-12-13）
+
+- 原来：用 Codex、Claude Code 之前，要先在终端里用 npm 各装一个「转接器」。Windows 上这条命令、找程序的办法都没适配，启动时还会弹黑窗口。
+- 现在：两个转接器（`@agentclientprotocol/codex-acp` 2.5.0、`@agentclientprotocol/claude-agent-acp` 0.100.0，只有 JS，不含各平台的本体）和运行它们的 Node 26.15.0 随安装包发布，装在程序资源目录的 `agents/` 下。打包前由 `app/scripts/prepare-agents.js` 生成（`tauri.conf.json` 的 `beforeBuildCommand`）：转接器的版本钉在 `app/scripts/bundled-agents/package-lock.json`，Node 从 nodejs.org 下载并核对 SHA-256。程序优先用自带的转接器，配用户自己装的 `codex`、`claude`；本体仍不打包。
+- 设置页「本机 AI 程序」去掉「在终端中安装」「复制安装命令」。Codex、Claude Code 的「指定位置」改为指本体在哪（仍认用户自己装的转接器）。
+- 新增 Antigravity：直接启动用户装的 `agy`（`agy acp --process-per-session`），不需要转接器。
+- Windows：启动本机 AI 不再弹黑窗口；除了 PATH，再找几个常见的安装位置；Claude Code 是用 npm 装的时，把 `claude.cmd` 换成它背后的 `claude.exe` 或 `cli.js` 再交给转接器；「在终端中登录」会打开命令行窗口。
+- 第三方组件的许可：两个转接器是 Apache-2.0；Node 是 MIT，许可文件随包放在 `agents/NODE-LICENSE.txt`；Claude 转接器依赖的 `@anthropic-ai/claude-agent-sdk`（只带了 JS 部分）按 Anthropic 的条款发布，不是开源许可。这些组件是独立的程序，LabWeave 通过标准输入输出和它们通信。
+
+### 182. 划词翻译加 360、火山、小牛三个国内的服务（2026-12-13）
+
+- 原来：划词翻译只有 Google、Bing 和 AI。在国内，Google 要绕代理，一次 1～3 秒；Bing 每次要先下载一个 600 多 KB 的网页取令牌，第一次 5～15 秒。
+- 现在：`app/src/core/research/Translate.ts` 新增三个服务。360 翻译（`fanyi.so.com`）和火山翻译（`translate.volcengine.com` 的浏览器插件接口）不用配置；小牛翻译（`api.niutrans.com` 的官方接口）要在设置里填密钥（新设置项 `translateNiutransKey`，明文保存，只发给小牛）。没改过设置的人默认用 360；选过 Google、Bing、AI 的不变。
+- 这三个服务一律直连，不经过代理；设置里的「翻译走哪条网络」仍只管 Google、Bing。
+- 选的服务不行时，按 360 → 火山 → Google → Bing 的顺序换。密钥没填、被拒绝（小牛的错误码 13001、13002），或者选了 Google、Bing 而代理地址填错，直接报错，不换服务。
+- 360 只管中英互译：原文里有日文、俄文这类文字时不交给它。
+- 360 和火山碰到数学运算符（∂、∇、∈、≈ 这一类）常会删掉或换成别的字符：译文里丢了原文的运算符，就接着试下一个服务；都不行时用留下的那份（优先火山的）。
+- 查单个英文单词时，360 和火山各自带回音标和按词性分的释义。
+- 发送前把 PDF 里的连字（fi、ff 合成一个字符的那几个）拆回普通字母。
+- 360、火山用的不是官方公开的接口，和原有的 Google、Bing 做法相同，对方改动或限流时会自动换到下一个服务。
+
+### 183. 安装包带上 Node 和外部 AI 用的命令行；外部 AI 能看图片、拿到链接（2026-12-13）
+
+- 原来：终端里的 Claude Code、Codex 这类外部 AI 要靠一个命令行程序连进来，它只在从仓库启动的开发版里有，安装版的设置页写着「安装包版本还不能连接外部 AI」。
+- 现在：`app/scripts/prepare-agents.js` 在打包前把这个命令行（`app/src/cli/`）打成一个 JS 入口放进 `agents/cli/`，连同它依赖的 jsdom 29.1.1 和 sharp 0.35.3（版本钉在 `app/scripts/bundled-cli/package-lock.json`，sharp 只装目标平台的图片处理库），用随包的 Node 26.15.0 运行。安装版的设置页给出可以直接复制的接入命令。
+- 命令行的 `mcp` 新增 `--ownership-helper <文件>`：安装包里归属助手在程序旁边，由程序给出的接入命令指明。
+- 第 181 条里「带不带 Node」定为带。打包脚本下载 Node 时断了会从断点接着下。
+- 新工具 `view_images`：把白板上的图片本身交给 AI（图片卡片、图片和 PDF 文件卡片的缩略图、带图的灵感卡片、矢量图），一次最多 4 张，缩到最长边 1568 像素、压成 JPEG。白板没开在程序里时也能用。
+- `get_all_nodes`、`get_object_details`：链接卡片带网址和标题；每张卡片带备注开头；能看图的标 `hasImage`；音视频卡片带标题和类型；引用块带文件名和小节名。
+- 白板文字版（`dump_workspace` 和保存时写出的 `.ai.json`、`.md`）：备注里的链接把网址留在文字后面。
+- `list_workspaces` 多给每块白板所在文件夹的绝对路径（`folder`），外部 AI 拼上文件卡片的路径就能自己打开 PDF、图片、Markdown。`read_pdf_text`、`search_pdf` 的 `path` 可以直接填文件卡片的相对路径。
+- 修了两处原来就有的问题：白板里有手动调过宽度的文字卡片时，命令行在白板没打开的情况下读不了它（`TextNode` 构造时要用还没加载的量字部件）；安装包用的命令行打包配置打不出来（`ClosedProjectSettings.ts` 少导出 `flushSettings`）。
+- 第三方组件的许可：jsdom 是 MIT；sharp 是 Apache-2.0，它带的 libvips 是 LGPL-3.0-or-later，以独立的动态库随包发布。
+
+### 184. 外部 AI 接入的名字改成 labweave（2026-12-14）
+
+- 原来：外部 AI（Claude Code、Codex、Claude Desktop 等）里登记的接入名是 `research-workbench`，显示名是「科研工作台」，用户在这些软件里看到的就是这两个旧名字。
+- 现在：接入名改成 `labweave`，显示名改成「LabWeave」，给 AI 的说明和报错里的「科研工作台」也改成 LabWeave。设置页给出的接入命令、AI 面板里本机 AI 程序连的白板工具都用新名字；自动放行白板工具时只认 `mcp__labweave__…`、`mcp.labweave.…` 这两种写法。
+- 以前的聊天记录里工具名还是 `research-workbench`，聊天界面照样认出来显示（只管显示，不放行）。
+- 已经用旧名字接过的外部 AI 要重新接一次；旧的那一项可以在那个软件里删掉。
+
+### 185. 设置里一键连接 Claude Code、Codex、Claude Desktop，并教 AI 怎么用（2026-12-14）
+
+- 原来：设置 → AI →「外部 AI」只给出几段命令和配置，要用户自己复制到终端运行，或者手改 Claude Desktop 的配置文件；接没接上、路径过没过期都看不出来，接好以后也不知道该怎么用。
+- 现在：每个软件一行，显示「已连接 / 未连接 / 需要更新 / 未安装 / 出错」，点「连接」「更新」「断开连接」即可（`app/src-tauri/src/external_ai_clients.rs`）。
+  - Claude Code：运行它自己的 `claude mcp add --scope user labweave` / `claude mcp remove`；看状态直接读 `~/.claude.json`（它的 list 命令要逐个连一遍，慢）。同时在 `~/.claude/skills/labweave/` 放一个技能（`app/src-tauri/src/labweave_skill.md`），说明这些工具的用法；断开时删掉。用户自己写的同名技能不碰。
+  - Codex：运行它自己的 `codex mcp add labweave` / `codex mcp remove`，看状态用 `codex mcp get labweave --json`。
+  - Claude Desktop：改它的配置文件里 `mcpServers.labweave` 这一项，别的不动；改前把原文件另存为 `.labweave.bak`，先写临时文件再换上；配置文件格式有误时不改。Linux 上不显示。
+  - 登记的命令由程序自己按安装包里的接入组件拼，连接前先运行一次组件确认能用。LabWeave 挪了位置或升级后，状态显示「需要更新」。
+  - 找 `claude`、`codex` 的办法和「本机 AI 程序」一样，也认那里手动指定的位置。
+- 外部 AI 的 MCP 服务新增三个现成指令（MCP prompts）：读白板、写阶段小结、做组会 PPT。Claude Code 里打 `/` 能看到（`/mcp__labweave__board` 等）。
+- 设置页加「使用方法」：三句示例话（可复制）和这几个指令；原来的命令和配置收进「手动配置」，给其他软件或连接失败时用。

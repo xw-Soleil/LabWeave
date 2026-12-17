@@ -64,6 +64,11 @@ export interface StageReportInput {
   picked: readonly ReviewItem[];
   /** 整理时去掉不讲的条目编号：白板上的这些也不当背景交给 AI */
   dropped?: readonly string[];
+  /**
+   * 用户点名要讲的那一片（卡片和分组的编号）：里面没勾的也当要讲的交给 AI，不标【白板】、不算背景。
+   * 不给是讲整块白板：没勾的都是背景
+   */
+  focus?: readonly string[];
   /** 用户敲的原话 */
   note: string;
   /** 别的白板和基准比出来的细节 */
@@ -105,7 +110,8 @@ const withoutFrontmatter = (text: string) => text.replace(/^---\r?\n[\s\S]*?\r?\
 /**
  * 把勾选的条目编成材料。顺序就是编号的顺序，也是超过上限时谁先占额度的顺序：
  * 原话 → 手填的记录 → 勾着的卡片（标记过的在前）→ 它们之间的连线 → 它们的图 → 分组截图 →
- * 别的白板 → 论文的批注 → 笔记 → 白板上没勾的卡片和它们的图（标【白板】）→ 白板上别的连线。
+ * 别的白板 → 论文的批注 → 笔记 → 白板上没勾的卡片和它们的图（标【白板】；用户点名要讲的那一片里的不标，排在前面）
+ * → 白板上别的连线。
  * 整理时去掉的不放。取的时候顺带查一样：手记里关联的卡片、文件还在不在，不在的记成「对不上的地方」。
  */
 export async function collectStageMaterials(
@@ -116,6 +122,7 @@ export async function collectStageMaterials(
   const { root, board, sidecar, picked } = input;
   const materials = collectReportMaterials(signal);
   const dropped = new Set(input.dropped ?? []);
+  const focus = new Set(input.focus ?? []);
   const note = input.note.trim();
   if (note) materials.add({ path: `阶段：${input.title}`, label: "这次想讲的", text: note });
 
@@ -229,7 +236,7 @@ export async function collectStageMaterials(
       break;
     }
     signal?.throwIfAborted();
-    const background = ticked.length === 0 && !sources.has(section.id);
+    const background = ticked.length === 0 && !sources.has(section.id) && !focus.has(section.id);
     const label = `${background ? "【白板】" : ""}分组「${section.title || "没有标题"}」`;
     const rest = inside.filter((id) => !sources.has(id));
     // 这个分组自己也勾着，图就配给它那一条；没有就另加一条
@@ -347,10 +354,12 @@ export async function collectStageMaterials(
     });
   }
 
-  // 白板上没勾的也交给 AI 当背景：补上下文、找配图。排在最后，放不下的合成一句
+  // 白板上没勾的也交给 AI 当背景：补上下文、找配图。排在最后，放不下的合成一句。
+  // 用户点名要讲的那一片里的不算背景，排在别的背景前面
   const ticked = new Set(sources.keys());
-  for (const card of sidecar.cards) {
-    if (sources.has(card.id) || dropped.has(card.id)) continue;
+  const unticked = sidecar.cards.filter((card) => !sources.has(card.id) && !dropped.has(card.id));
+  for (const card of [...unticked.filter(({ id }) => focus.has(id)), ...unticked.filter(({ id }) => !focus.has(id))]) {
+    const background = !focus.has(card.id);
     signal?.throwIfAborted();
     const bytes = await io.cardImage(card.id);
     if (!bytes && !card.title && !card.text && !card.notes && !card.url && !card.file) continue;
@@ -359,22 +368,34 @@ export async function collectStageMaterials(
     const id = materials.add(
       {
         path: `${board}#${card.id}`,
-        label: `【白板】${title}`,
+        label: `${background ? "【白板】" : ""}${title}`,
         text: text || title,
         link: recordLink(root, { board, card: card.id }),
       },
-      { background: true },
+      { background },
     );
     if (!id) continue;
     sources.set(card.id, id);
-    if (bytes) await materials.addImage(bytes, id, title, { background: true });
+    if (bytes) await materials.addImage(bytes, id, title, { background });
   }
-  const rest = sidecar.edges
-    .filter((edge) => sources.has(edge.from) && sources.has(edge.to) && !(ticked.has(edge.from) && ticked.has(edge.to)))
-    .map((edge) => `${titleOf(edge.from)} → ${titleOf(edge.to)}${edge.label ? `：${edge.label}` : ""}`);
+  const others = sidecar.edges.filter(
+    (edge) => sources.has(edge.from) && sources.has(edge.to) && !(ticked.has(edge.from) && ticked.has(edge.to)),
+  );
+  const line = (edge: (typeof others)[number]) =>
+    `${titleOf(edge.from)} → ${titleOf(edge.to)}${edge.label ? `：${edge.label}` : ""}`;
+  const named = others.filter((edge) => focus.has(edge.from) && focus.has(edge.to));
+  if (named.length > 0) {
+    materials.add({
+      path: board,
+      label: "这一片里的连线",
+      text: named.map(line).join("\n"),
+      link: recordLink(root, { board }),
+    });
+  }
+  const rest = others.filter((edge) => !named.includes(edge));
   if (rest.length > 0) {
     materials.add(
-      { path: board, label: "【白板】别的连线", text: rest.join("\n"), link: recordLink(root, { board }) },
+      { path: board, label: "【白板】别的连线", text: rest.map(line).join("\n"), link: recordLink(root, { board }) },
       { background: true },
     );
   }
@@ -470,7 +491,7 @@ export function stageReportSources(
   picked: readonly ReviewItem[],
   title: string,
   note: string,
-  more: Pick<StageReportInput, "until" | "recordsStay"> = {},
+  more: Pick<StageReportInput, "until" | "recordsStay" | "focus"> = {},
 ): { input: StageReportInput; io: StageReportIO } {
   const { project, root, board, base } = state;
   const input: StageReportInput = {

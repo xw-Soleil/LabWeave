@@ -69,7 +69,7 @@ const ERROR_HINTS: Record<string, string> = {
   OWNERSHIP_HELPER_UNAVAILABLE: "找不到 project-graph-ownership-helper，开发版要先编译一次 Rust 部分。",
   TEMPORARY_WORKSPACE_FORBIDDEN:
     "这块白板还是没保存的草稿，白板工具用不了。请用户先保存，或只根据对话里的白板文字版回答。",
-  WHITEBOARD_CLOSED: "这段对话对应的白板已经关掉了，请用户重新打开它再试。",
+  WHITEBOARD_CLOSED: "现在没有打开的白板，请用户打开要用的那块再试。",
 };
 
 export function mcpTextResult(value: unknown, isError = false): CallToolResult {

@@ -881,6 +881,9 @@ mod tests {
     fn skill_starts_with_its_name_and_carries_the_mark() {
         assert!(SKILL.starts_with("---\nname: labweave\ndescription: "));
         assert!(SKILL.contains(SKILL_MARK));
+        assert!(SKILL.contains("read_skill"));
+        assert!(SKILL.contains("stage-report"));
+        assert!(SKILL.contains("meeting-slides"));
     }
 
     #[test]

@@ -103,3 +103,36 @@ describe("getAIChatProjectKey", () => {
     },
   );
 });
+
+describe("adoptSessions", () => {
+  const message = (text: string) => ({ id: text, role: "user" as const, parts: [{ type: "text" as const, text }] });
+
+  it("moves a board's old chats into the folder's list, skips empty ones and leaves nothing behind", async () => {
+    const board = `workbench:${crypto.randomUUID()}`;
+    const folder = `workbench:folder-chat:${crypto.randomUUID()}`;
+    const empty = (await AIChatSessionStore.initializeProject(board)).activeSession;
+    const old = (await AIChatSessionStore.createSession(board)).activeSession;
+    await AIChatSessionStore.saveSession(board, old.id, [message("why does the baseline drift")]);
+    const current = (await AIChatSessionStore.initializeProject(folder)).activeSession;
+
+    const adopted = await AIChatSessionStore.adoptSessions(board, folder);
+
+    expect(adopted.map((summary) => summary.id)).toEqual([old.id]);
+    const merged = await AIChatSessionStore.initializeProject(folder);
+    expect(merged.index.activeSessionId).toBe(current.id);
+    expect(merged.index.sessions.map((summary) => summary.id).sort()).toEqual([current.id, old.id].sort());
+    expect((await AIChatSessionStore.loadSession(folder, old.id)).messages).toHaveLength(1);
+    expect([...memory.keys()].filter((key) => key.includes(board))).toEqual([]);
+    expect([...memory.keys()].some((key) => key.includes(empty.id))).toBe(false);
+    // 再来一次没有东西可搬
+    expect(await AIChatSessionStore.adoptSessions(board, folder)).toEqual([]);
+  });
+
+  it("does nothing for the folder's own key or a board that never had chats", async () => {
+    const folder = `workbench:folder-chat:${crypto.randomUUID()}`;
+    const before = await AIChatSessionStore.initializeProject(folder);
+    expect(await AIChatSessionStore.adoptSessions(folder, folder)).toEqual([]);
+    expect(await AIChatSessionStore.adoptSessions("workbench:never-used", folder)).toEqual([]);
+    expect((await AIChatSessionStore.initializeProject(folder)).index).toEqual(before.index);
+  });
+});

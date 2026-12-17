@@ -9,7 +9,7 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { documentError, openDocumentFile } from "@/core/research/DocumentTab";
+import { documentError, documentKindOf, openDocumentFile } from "@/core/research/DocumentTab";
 import { ResearchFolder, type ResearchFileEntry } from "@/core/research/ResearchFolder";
 import { moveResearchFile } from "@/core/research/ResearchRename";
 import { promptTrashResearchFile } from "@/core/research/ResearchTrash";
@@ -116,6 +116,7 @@ export default function ResearchFileMenu({
     });
   const kind = entry.kind;
   const isDocument = kind === "markdown" || kind === "pdf" || kind === "image";
+  const opensInTab = documentKindOf(entry.absPath) !== null;
   const board = kind === "workspace";
   const name = Utils.basename(URI.file(entry.absPath));
   // 在右侧分屏打开：先照常打开，再把它的标签挪到所在标签组的右边（组里只有它一个时就不用分了）
@@ -143,7 +144,7 @@ export default function ResearchFileMenu({
             <File />
             {t("fileMenu.open")}
           </ContextMenuItem>
-          {isDocument && (
+          {opensInTab && (
             <ContextMenuItem onSelect={() => run(openRight)}>
               <Columns2 />
               {t("fileMenu.openRight")}

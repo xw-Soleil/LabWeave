@@ -148,33 +148,120 @@ describe("the report as slides", () => {
   it("follows the meeting template: a cover, the outline, then one point per page", async () => {
     const { names, files } = await unzip(await createReportPptx(document));
     const slides = names.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
-    // 封面、目录、三页正文；对不上的地方、出处、待核对项都不单占一页
-    expect(slides).toHaveLength(5);
+    // 封面、目录、三页正文、结尾；对不上的地方、出处、待核对项都不单占一页
+    expect(slides).toHaveLength(6);
     const cover = files.get("ppt/slides/slide1.xml")!;
+    // 封面和结尾是主色的底
+    expect(cover).toContain('<p:bg><p:bgPr><a:solidFill><a:srgbClr val="1B3A6B"/>');
     expect(cover).toContain(">这周的进展<");
-    expect(cover).toContain(">课题: A/B · 组会<");
+    expect(cover).toContain(">组会 · 课题: A/B<");
     expect(cover).toContain(">2026-11-14 ~ 2026-11-21<");
     const outline = files.get("ppt/slides/slide2.xml")!;
     expect(outline).toContain(">目录<");
+    expect(outline).toContain(">01<");
     expect(outline.indexOf(">本周进展<")).toBeLessThan(outline.indexOf(">下一步计划<"));
 
     const page = files.get("ppt/slides/slide3.xml")!;
     // 标题是所属的章节，下面一条主色的横线，再下面带方块符号的导语，图示，右下角页码
     expect(page).toContain('sz="2800" b="1"');
     expect(page).toContain(">本周进展<");
-    expect(page).toContain('<a:ln w="38100"><a:solidFill><a:srgbClr val="1F3A68"/>');
-    expect(page).toContain('<a:buChar char="p"/>');
+    expect(page).toContain('<a:ln w="28575"><a:solidFill><a:srgbClr val="1B3A6B"/>');
+    expect(page).toContain('<a:buChar char="n"/>');
     expect(page).toContain(">跑通了 B 方法，边界条件还会炸<");
     expect(page).toContain('r:embed="rIdImage1"');
     expect(page).toContain(">B 方法的误差曲线<");
     expect(page).toContain(">3<");
+    // 右上角一章一格，讲到的那一章是主色
+    expect(page).toMatch(
+      /name="Chapter mark 1".*?<a:srgbClr val="1B3A6B"\/>.*?name="Chapter mark 2".*?<a:srgbClr val="D5DBE1"\/>/,
+    );
+    expect(files.get("ppt/slides/slide5.xml")).toMatch(/name="Chapter mark 1".*?<a:srgbClr val="D5DBE1"\/>/);
     expect(files.get("ppt/slides/_rels/slide3.xml.rels")).toContain('Target="../media/I1.png"');
     expect(names).toContain("ppt/media/I1.png");
 
-    // 流程画成框和箭头：三步两个箭头
-    expect(files.get("ppt/slides/slide4.xml")!.match(/prst="rightArrow"/g)).toHaveLength(2);
+    // 流程画成带编号的框和箭头：三步两个箭头
+    const flow = files.get("ppt/slides/slide4.xml")!;
+    expect(flow.match(/name="Step"/g)).toHaveLength(3);
+    expect(flow.match(/<a:tailEnd type="triangle"/g)).toHaveLength(2);
     expect(files.get("ppt/slides/slide5.xml")).toContain(">-12%<");
-    expect(files.get("ppt/theme/theme1.xml")).toContain('<a:accent1><a:srgbClr val="1F3A68"/></a:accent1>');
+    expect(files.get("ppt/slides/slide6.xml")).toContain(">谢谢<");
+    expect(files.get("ppt/theme/theme1.xml")).toContain('<a:accent1><a:srgbClr val="1B3A6B"/></a:accent1>');
+  });
+
+  it("draws a diagram when there is no picture: branches, layers, a loop, a comparison table", async () => {
+    const page = (visual: ReportDocument["draft"]["slides"][number]["visual"]) => ({
+      chapter: "本周进展",
+      lead: ["一句结论"],
+      visual,
+      notes: "",
+      sourceIds: ["S1"],
+    });
+    const drawn: ReportDocument = {
+      ...document,
+      draft: {
+        ...document.draft,
+        slides: [
+          page({
+            kind: "tree",
+            root: "数据集",
+            branches: [
+              { title: "IV-2a", items: ["四分类", "9 人"] },
+              { title: "IV-2b", items: [] },
+              { title: "Cho2017", items: ["52 人"] },
+            ],
+          }),
+          page({
+            kind: "layers",
+            layers: [
+              { title: "应用层", detail: "意图识别" },
+              { title: "算法层", detail: "" },
+            ],
+          }),
+          page({
+            kind: "cycle",
+            steps: [
+              { title: "推理", detail: "" },
+              { title: "取伪标签", detail: "明确来源" },
+              { title: "更新权重", detail: "" },
+            ],
+            center: "自适应",
+          }),
+          page({
+            kind: "table",
+            columns: ["数据集", "算法", "实测"],
+            rows: [
+              ["IV-2a", "82.52%", "79.11%"],
+              ["IV-2b", "91.20%", "90.06%"],
+            ],
+          }),
+        ],
+      },
+    };
+    const { files } = await unzip(await createReportPptx(drawn));
+    const tree = files.get("ppt/slides/slide3.xml")!;
+    expect(tree).toMatch(/name="Root".*?>数据集</);
+    expect(tree.match(/name="Branch"/g)).toHaveLength(3);
+    // 没有条目的那一支不画空框
+    expect(tree.match(/name="Leaves"/g)).toHaveLength(2);
+    expect(tree).toContain(">52 人<");
+    const layers = files.get("ppt/slides/slide4.xml")!;
+    expect(layers.match(/name="Layer"/g)).toHaveLength(2);
+    expect(layers.indexOf(">应用层<")).toBeLessThan(layers.indexOf(">算法层<"));
+    const cycle = files.get("ppt/slides/slide5.xml")!;
+    // 三步三个箭头：最后一步连回第一步
+    expect(cycle.match(/name="Step"/g)).toHaveLength(3);
+    expect(cycle.match(/<a:tailEnd type="triangle"/g)).toHaveLength(3);
+    expect(cycle).toMatch(/name="Center".*?>自适应</);
+    const table = files.get("ppt/slides/slide6.xml")!;
+    expect(table).toContain('name="Table head"');
+    expect(table.match(/name="Cell"/g)).toHaveLength(9);
+    expect(table.indexOf(">82.52%<")).toBeLessThan(table.indexOf(">90.06%<"));
+
+    const report = createReportMarkdown(drawn);
+    expect(report).toContain("- **数据集**\n  - **IV-2a**\n    - 四分类\n    - 9 人\n  - **IV-2b**");
+    expect(report).toContain("4. 回到第 1 步（自适应）");
+    expect(report).toContain("| 数据集 | 算法 | 实测 |\n| --- | --- | --- |\n| IV-2a | 82.52% | 79.11% |");
+    expect(report).toContain("3. **更新权重**");
   });
 
   it("keeps the type big: nothing on a slide is smaller than 16 points", async () => {
@@ -193,7 +280,7 @@ describe("the report as slides", () => {
         conflicts: [{ text: "原话说下周换损失函数，这张卡片上写的是已经换过了", sourceIds: ["S1", "S4"] }],
       }),
     );
-    expect(names.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))).toHaveLength(5);
+    expect(names.filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name))).toHaveLength(6);
     const cover = files.get("ppt/notesSlides/notesSlide1.xml")!;
     expect(cover).toContain(">试了 B 方法，边界条件有问题。<");
     expect(cover).toContain(">- 原话说下周换损失函数，这张卡片上写的是已经换过了（S1、S4）<");

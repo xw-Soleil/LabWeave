@@ -4,7 +4,6 @@ import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { describe, expect, it } from "vitest";
 import type { ResearchSidecar } from "./AiSidecarBuilder";
 import { localTime } from "./ProjectRecord";
-import { REPORT_GUIDE, REPORT_GUIDE_HINT, SLIDE_GUIDE } from "./ReportGuide";
 import {
   compareSnapshots,
   readActivityLog,
@@ -710,28 +709,5 @@ describe("readAnnotations", () => {
     ]) {
       expect(await readAnnotations(project(files), query)).toMatchObject({ success: false });
     }
-  });
-});
-
-describe("怎么做汇报的说明", () => {
-  it("提到的工具和字段都是真有的", () => {
-    for (const name of [
-      "read_activity_log",
-      "list_snapshots",
-      "compare_snapshots",
-      "read_annotations",
-      "dump_workspace",
-      "read_pdf_text",
-      "startedAt",
-      "truncated",
-      "counts",
-      "rwb://open?",
-    ]) {
-      expect(REPORT_GUIDE).toContain(name);
-    }
-    expect(REPORT_GUIDE_HINT).toContain("read_report_guide");
-    // 做 PPT 的版式、构图和配色：程序生成汇报时交给 AI 的是同一段
-    expect(REPORT_GUIDE).toContain(SLIDE_GUIDE);
-    expect(SLIDE_GUIDE).toContain("一页只讲清楚一件事");
   });
 });

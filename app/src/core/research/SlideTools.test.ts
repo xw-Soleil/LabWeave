@@ -16,7 +16,12 @@ const mocks = vi.hoisted(() => ({
   snapshots: [] as unknown[],
   past: { dispose: vi.fn(async () => {}) } as { dispose: () => Promise<void> } | undefined,
   loadPast: vi.fn(),
-  sidecar: { cards: [] as { id: string }[], sections: [] as { id: string; title: string; children: string[] }[] },
+  sidecar: {
+    cards: [] as { id: string; title: string }[],
+    sections: [] as { id: string; title: string; children: string[] }[],
+    edges: [] as { from: string; to: string }[],
+    hyperedges: [] as { members: string[] }[],
+  },
 }));
 
 vi.mock("@/state", () => ({ store: { get: () => mocks.reviewing } }));
@@ -109,12 +114,19 @@ beforeEach(() => {
   mocks.past = { dispose: vi.fn(async () => {}) };
   mocks.loadPast.mockImplementation(async () => mocks.past);
   mocks.sidecar = {
-    cards: [{ id: "c1" }, { id: "c2" }, { id: "c3" }, { id: "c4" }],
+    cards: [
+      { id: "c1", title: "实验记录" },
+      { id: "c2", title: "试过的旧方法" },
+      { id: "c3", title: "对照结果" },
+      { id: "c4", title: "零散的一张" },
+    ],
     sections: [
       { id: "s1", title: "实验二", children: ["c1", "s2"] },
       { id: "s2", title: "对照组", children: ["c3"] },
       { id: "s9", title: "别的想法", children: ["c2"] },
     ],
+    edges: [],
+    hyperedges: [],
   };
   mocks.readStageReview.mockResolvedValue({
     state: { root: "/research/课题", dropped: new Set(["c2"]), records: [item("r1")], others: [item("p1")], note: "" },
@@ -260,23 +272,105 @@ describe("prepare_slides", () => {
     expect([...state.dropped].sort()).toEqual(["c2", "c4", "s9"]);
     // 用户去掉过的 c2 不在这一片里，「不要写进汇报」那一句里不用提它
     expect(result.brief).not.toContain("试过的旧方法");
-    expect(result).toMatchObject({ area: { sections: ["实验二"], selected: 0 } });
+    // 这一片里的卡片全都当要讲的交给取材料那一步，没改过的 c3 也在里面；返回里说清取到了哪几张
+    expect([...mocks.sources.mock.calls[0][4].focus].sort()).toEqual(["c1", "c3", "s1", "s2"]);
+    expect(result).toMatchObject({
+      area: { sections: ["实验二"], count: 2, titles: ["实验记录", "对照结果"], note: expect.stringContaining("2 张") },
+    });
+    expect(result).not.toHaveProperty("hint");
 
     expect(await prepareSlides(project, { sections: ["实验三"] })).toMatchObject({
       success: false,
-      error: "白板上没有叫「实验三」的分组。有的分组：实验二、对照组、别的想法。",
+      error:
+        "白板上没有叫「实验三」的卡片或分组。有的分组：实验二、对照组、别的想法。照白板上的标题填；还找不到就用 dump_workspace 看整块白板。",
     });
 
     selection.now = ["c4", "gone"];
     mocks.sources.mockClear();
     const chosen = await prepared({ selected: true });
     expect(mocks.sources.mock.calls[0][1].map(({ id }: { id: string }) => id)).toEqual(["r1"]);
-    expect(chosen).toMatchObject({ area: { sections: [], selected: 1 } });
+    expect(chosen).toMatchObject({ area: { selected: 1, count: 1, titles: ["零散的一张"] } });
 
     selection.now = [];
     expect(await prepareSlides(project, { selected: true })).toMatchObject({
       success: false,
       error: expect.stringContaining("什么都没选中"),
+    });
+  });
+
+  it("takes a named card with the whole branch drawn out of it, old cards included", async () => {
+    mocks.sidecar = {
+      cards: [
+        { id: "root", title: "运动想象" },
+        { id: "a", title: "数据集" },
+        { id: "a1", title: "BCI IV-2a" },
+        { id: "a2", title: "Cho2017" },
+        { id: "b", title: "硬件实现" },
+        { id: "g1", title: "片上学生网络" },
+        { id: "m1", title: "并排比较的一张" },
+        { id: "x", title: "稳态视觉" },
+        { id: "x1", title: "运动想象以外的数据集" },
+        { id: "up", title: "脑机接口总览" },
+      ],
+      sections: [{ id: "g", title: "电路", children: ["g1"] }],
+      edges: [
+        { from: "up", to: "root" },
+        { from: "root", to: "a" },
+        { from: "root", to: "b" },
+        { from: "a", to: "a1" },
+        { from: "a", to: "a2" },
+        { from: "b", to: "g" },
+        // 连回带头的那张也不会绕圈
+        { from: "a2", to: "root" },
+        { from: "up", to: "x" },
+        { from: "x", to: "x1" },
+      ],
+      hyperedges: [{ members: ["a1", "m1"] }],
+    };
+    // 这段时间只改过 a1；整支照样全取
+    mocks.reviewCards.mockReturnValue([item("a1"), item("x1")]);
+    const result = await prepared({ cards: ["运动想象"] });
+    const [state, picked, , , more] = mocks.sources.mock.calls[0];
+    expect(picked.map(({ id }: { id: string }) => id)).toEqual(["a1", "r1"]);
+    // 顺着箭头一路到底，碰到分组连同里面的，不分方向的连线连着的也算；指向它的上一级和旁边那一支不取
+    expect([...more.focus].sort()).toEqual(["a", "a1", "a2", "b", "g", "g1", "m1", "root"]);
+    expect([...state.dropped].sort()).toEqual(["c2", "up", "x", "x1"]);
+    expect(result).toMatchObject({
+      area: { cards: ["运动想象"], count: 7, note: expect.stringContaining("顺着连线取的整支") },
+    });
+
+    // 标题只写了一部分：只有一张对得上就认它；对得上好几张时列出来让它填全
+    mocks.sources.mockClear();
+    await prepared({ cards: ["硬件"] });
+    expect([...mocks.sources.mock.calls[0][4].focus].sort()).toEqual(["b", "g", "g1"]);
+    expect(await prepareSlides(project, { cards: ["数据集"] })).toMatchObject({ success: true });
+    expect(await prepareSlides(project, { cards: ["数据"] })).toMatchObject({
+      success: false,
+      error: "「数据」对得上好几张卡片：数据集、运动想象以外的数据集。填完整的标题，或者填卡片的编号。",
+    });
+
+    // 箭头都画向主题的白板：这张卡片没有往外的线，就反过来跟指向它的
+    mocks.sidecar.edges = [
+      { from: "a", to: "root" },
+      { from: "a1", to: "a" },
+      { from: "x1", to: "x" },
+    ];
+    mocks.sidecar.hyperedges = [];
+    mocks.sources.mockClear();
+    await prepared({ cards: ["root"] });
+    expect([...mocks.sources.mock.calls[0][4].focus].sort()).toEqual(["a", "a1", "root"]);
+
+    // 分不清是卡片还是分组时两边都认；都对不上时列出分组和带头的卡片
+    mocks.sources.mockClear();
+    await prepared({ cards: ["电路"] });
+    expect([...mocks.sources.mock.calls[0][4].focus].sort()).toEqual(["g", "g1"]);
+    mocks.sources.mockClear();
+    await prepared({ sections: ["运动想象"] });
+    expect([...mocks.sources.mock.calls[0][4].focus].sort()).toEqual(["a", "a1", "root"]);
+    expect(await prepareSlides(project, { cards: ["情绪识别"] })).toMatchObject({
+      success: false,
+      error:
+        "白板上没有叫「情绪识别」的卡片或分组。有的分组：电路。有线连出去的带头卡片：BCI IV-2a、运动想象以外的数据集。照白板上的标题填；还找不到就用 dump_workspace 看整块白板。",
     });
   });
 
@@ -360,7 +454,8 @@ describe("export_slides", () => {
       since: "2026-12-04T10:00:00+08:00",
       until: expect.any(String),
     });
-    expect(mocks.opened).toHaveBeenCalledWith(`${folder}/报告.md`);
+    // 报告先开，PPT 预览后开，停在 PPT 上
+    expect(mocks.opened.mock.calls).toEqual([[`${folder}/报告.md`], [`${folder}/汇报.pptx`]]);
   });
 
   it("says why exporting failed in words the agent can pass on", async () => {

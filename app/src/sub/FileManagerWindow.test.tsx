@@ -28,6 +28,7 @@ vi.mock("@/core/research/DocumentTab", () => ({
     uri = URI.file("/other/a.md");
   },
   openDocumentFile: mocks.openDocument,
+  documentKindOf: (path: string) => (/\.(md|pdf|pptx)$/i.test(path) ? "document" : null),
   documentError: String,
 }));
 vi.mock("@/core/research/ResearchFolder", () => ({

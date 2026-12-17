@@ -2872,6 +2872,17 @@ research:
     retry: Retry
     retryHint: Could not read the file. Reload or open it with a system app.
     openSystem: Open with system app
+    slides:
+      page: "{{page}} / {{total}}"
+      slide: Slide {{page}}
+      previous: Previous slide
+      next: Next slide
+      notes: Speaker notes
+      reload: Reload
+      empty: This deck has no slides.
+      unsupported: Not shown in the preview
+      hint: This is a preview; line breaks may differ slightly from PowerPoint. To edit, open it with a system app.
+      partial: "{{count}} item(s) are missing or only approximated here; PowerPoint shows the real thing."
     image:
       openInTab: Open in new tab
       clickHint: "{{key}}-click"
@@ -2972,6 +2983,7 @@ research:
       annotationDestinationExists: An annotation file already exists at the destination. The move was cancelled without overwriting it.
       annotationRollbackFailed: The file move and annotation rollback failed. Keep both locations and their annotation files, and check the disk.
       annotationReadOnly: This annotation is read only.
+      slidesUnreadable: Can't read this file. It may not be a .pptx, or it may be damaged.
       fileChanged: The file changed in another app and was not overwritten. Copy any edits you want to keep, then reload.
       pdfTimeout: PDF reading or rendering timed out and was stopped. Retry or open it with a system app.
       pdfWorkerFailed: The PDF worker could not start or has stopped. Retry or open it with a system app.
@@ -3737,7 +3749,7 @@ research:
     link:
       confirm: Open this link in your browser?
     composer:
-      board: "Current board \"{{name}}\": the AI works on this board"
+      board: "The AI now reads and edits the board \"{{name}}\". Switch to another board and the next message uses that one; a task already running is not affected"
       selected: "{{count}} selected"
       selectedHint: This message includes the cards and connections selected on the board
       removeSelected: Leave the selection out of this message
@@ -3802,13 +3814,11 @@ research:
       history: Chat history
       new: New chat
       close: Close AI panel
-      ownerBoard: "Chats here are saved with the board “{{name}}”"
-      ownerFolder: "With no board open, chats are saved with the research folder “{{name}}”"
+      owner: "Chats are saved with the research folder “{{name}}” and stay when you switch boards or documents"
       jumpToLatest: Jump to latest
       loadFailed: "Couldn't load the chats: {{message}}"
       loading: Loading chats…
-      historyHint: Each chat keeps its own history and is saved with this board.
-      historyHintFolder: Chats started with no board open are saved with the research folder. Open a board to switch to that board's chats.
+      historyHint: Each chat keeps its own history. Chats are saved with the research folder and stay when you switch boards.
       titleLabel: Chat title
       saveTitle: Save title
       messageCount: "{{count}} messages"
@@ -3873,7 +3883,7 @@ research:
       move_nodes: Move cards
       read_pdf_text: Read PDF text
       search_pdf: Search a PDF
-      read_report_guide: Read the report guide
+      read_skill: Read a built-in skill
       read_activity_log: Read the research log
       list_snapshots: List snapshots
       compare_snapshots: Compare snapshots

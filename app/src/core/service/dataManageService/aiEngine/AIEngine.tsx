@@ -13,7 +13,8 @@ import {
 import { createBuiltInToolAgentTools } from "@/core/service/dataManageService/aiEngine/BuiltInToolAgentAdapter";
 import { AIObjectReferenceRegistry } from "@/core/service/dataManageService/aiEngine/AIObjectReferenceRegistry";
 import { AIProjectReferenceStore } from "@/core/service/dataManageService/aiEngine/AIProjectReferenceStore";
-import { REPORT_GUIDE_HINT } from "@/core/research/ReportGuide";
+import { SKILL_HINT } from "@/core/research/Skills";
+import { displayWorkspaceName } from "@/components/ui/file-name";
 import { LocalAgentTransport } from "@/core/service/dataManageService/aiEngine/LocalAgentTransport";
 import { createChatModel, mergeAIRequestHeaders } from "@/core/service/dataManageService/aiEngine/AIProvider";
 import { resolveHttpRequestBody } from "@/core/service/dataManageService/aiEngine/AIHttpBody";
@@ -47,7 +48,7 @@ export const RESEARCH_ASSISTANT_GUIDE = [
   "3. 提到具体内容时引用卡片标题和文件路径；引用论文原文时，把 read_pdf_text、search_pdf 给的 link 写成 Markdown 链接，例如 [第 5 页](link)，用户点了能跳回原文；",
   "4. 不编造没出现在材料里的内容，材料不够就直接说还缺什么；",
   "5. 用户问别的问题也照常回答。",
-  REPORT_GUIDE_HINT,
+  SKILL_HINT,
 ].join("\n");
 
 export const RESEARCH_SYSTEM_PROMPT = [
@@ -61,7 +62,15 @@ export type AIMessageMetadata = {
   totalTokens?: number;
   lastStepInputTokens?: number;
   lastStepOutputTokens?: number;
+  /** 这条回答是在哪块白板上得到的（那块白板存对话用的键）。里面的 n1、e1 只在那一块上有效 */
+  board?: string;
 };
+
+/**
+ * 一段对话读写哪块白板。对话不跟着某一块白板走：每发一条消息，取用户那一刻正在看的那块；
+ * 一轮里中途要接着做（等用户批准工具之后）时把上次那块传进来，它还开着就接着用它。没有白板开着时返回 undefined。
+ */
+export type AIBoardSource = (previous?: Project) => Project | undefined;
 
 export type AIConversation = {
   references: AIObjectReferenceRegistry;
@@ -74,6 +83,8 @@ export class AIEngine {
   private references: AIObjectReferenceRegistry | undefined;
   private referencesInitialization: Promise<AIObjectReferenceRegistry> | undefined;
   private readonly requestTraceBuffer = new AIRequestTraceBuffer(20);
+  // 每段对话这一轮用的是哪块白板：等用户批准工具后接着做时还用它，不因为用户切了标签页而换
+  private readonly turnBoards = new Map<string, WeakRef<Project>>();
 
   getProjectReferences(project: Project) {
     this.references ??= new AIObjectReferenceRegistry(project);
@@ -97,11 +108,13 @@ export class AIEngine {
     project: Project,
     references = this.getProjectReferences(project),
     getContextWindowTokenLimit: () => number | undefined = () => undefined,
+    board?: AIBoardSource,
   ): AIConversation {
     if (Settings.aiBackend === "localAgent") {
       const localAgent = new LocalAgentTransport({
         project,
         references,
+        board,
         agentId: Settings.aiLocalAgent,
         pathOverride: Settings.aiLocalAgentPaths[Settings.aiLocalAgent],
       });
@@ -110,7 +123,7 @@ export class AIEngine {
 
     const transport = new DefaultChatTransport({
       api: "/api/project-graph-ai-chat",
-      fetch: this.createChatFetch(project, references),
+      fetch: this.createChatFetch(project, references, board),
       body: () => {
         const contextWindowTokenLimit = getContextWindowTokenLimit();
         return contextWindowTokenLimit && contextWindowTokenLimit > 0 ? { contextWindowTokenLimit } : {};
@@ -119,12 +132,26 @@ export class AIEngine {
     return { references, transport };
   }
 
-  createChatFetch(project: Project, references: AIObjectReferenceRegistry): typeof fetch {
+  /**
+   * project 是这段对话归谁（存记录、记请求用它）。不传 board 时读写的就是 project 这块白板；
+   * 传了就每条消息现取一块，对话可以跨着几块白板聊。
+   */
+  createChatFetch(project: Project, references: AIObjectReferenceRegistry, board?: AIBoardSource): typeof fetch {
     return async (_url, options) => {
       const readingContext = formatReadingContext();
       const body = await this.readRequestBody(options?.body);
       const messages = Array.isArray(body.messages) ? (body.messages as UIMessage<AIMessageMetadata>[]) : [];
       const sessionId = typeof body.id === "string" && body.id.length > 0 ? body.id : undefined;
+      // 最后一条是 AI 的：这一轮还没完（用户刚批准了工具），接着用这一轮开始时的那块白板
+      const continuing = messages.at(-1)?.role === "assistant";
+      const previousBoard = continuing && sessionId ? this.turnBoards.get(sessionId)?.deref() : undefined;
+      const target = board ? board(previousBoard) : isFolderChatProject(project) ? undefined : project;
+      if (board && sessionId) {
+        if (target) this.turnBoards.set(sessionId, new WeakRef(target));
+        else this.turnBoards.delete(sessionId);
+      }
+      const targetReferences =
+        !target || target === project ? references : await target.aiEngine.prepareProjectReferences(target);
       const modelId = Settings.aiModel;
       const traceRunId = this.requestTraceBuffer.startRun({
         sessionId,
@@ -199,7 +226,14 @@ export class AIEngine {
         },
       });
       const contextWindowTokenLimit = getContextWindowTokenLimit(body.contextWindowTokenLimit);
-      const researchContext = [await buildResearchContext(project, contextWindowTokenLimit), readingContext]
+      const researchContext = [
+        await buildResearchContext(target ?? project, contextWindowTokenLimit),
+        // 对话能跨着几块白板聊：说清现在是哪一块，免得把前面别的白板的内容和引用套到这一块上
+        board && target
+          ? `用户现在看的白板是「${displayWorkspaceName(target.title)}」，上面的 <whiteboard> 和白板工具都是这一块的。前面的对话可能讲的是别的白板，那里的 n1、e1 这类引用在这一块上不能用。`
+          : "",
+        readingContext,
+      ]
         .filter(Boolean)
         .join("\n\n");
       const chatKey = getAIChatProjectKey(project);
@@ -243,8 +277,8 @@ export class AIEngine {
         workingMessages = compactionPlan.retainedMessages;
       }
 
-      const tools = createBuiltInToolAgentTools(project, references, {
-        board: !isFolderChatProject(project),
+      const tools = createBuiltInToolAgentTools(target ?? project, targetReferences, {
+        board: target !== undefined,
         seesImages: Settings.aiApiFormat === "anthropic",
       });
       const memoryContext = sessionMemory

@@ -69,6 +69,7 @@ import { NoteOutline } from "./NoteOutline";
 import { NoteProperties, noteStats, splitFrontmatter } from "./NoteProperties";
 import { documentWikilinkComponent } from "./ObsidianMarkdown";
 import PdfView from "./PdfView";
+import SlidesView from "./SlidesView";
 import { askAiAboutSelection, clearReadingContext, watchMarkdownReadingSelection } from "./ReadingContext";
 import { followReportLink } from "./ReportLinks";
 import { readingThemeVars, resolveReadingTheme } from "./ReadingTheme";
@@ -785,6 +786,11 @@ export default function DocumentView({ tab }: { tab: DocumentTab }) {
         <MarkdownView tab={tab} />
       ) : tab.kind === "image" ? (
         <ImageView tab={tab} />
+      ) : tab.kind === "slides" ? (
+        <>
+          <ViewHeader tab={tab} />
+          <SlidesView key={tab.id} tab={tab} />
+        </>
       ) : (
         <>
           <ViewHeader tab={tab} />

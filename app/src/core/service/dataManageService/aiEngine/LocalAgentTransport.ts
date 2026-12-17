@@ -1,4 +1,5 @@
 import type { Project } from "@/core/Project";
+import { displayWorkspaceName } from "@/components/ui/file-name";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
 import { formatReadingContext } from "@/core/research/ReadingContext";
 import type { ExternalAiMcpLaunch } from "@/sub/SettingsWindow/externalAiCommands";
@@ -44,8 +45,11 @@ export type {
 } from "./LocalAgent";
 
 export type LocalAgentTransportOptions = {
+  /** 这段对话归谁：聊天记录按它存 */
   project: Project;
   references: AIObjectReferenceRegistry;
+  /** 每条消息现取用户正在看的白板；不传时读写的就是 project 这一块（研究文件夹的对话没有白板） */
+  board?: () => Project | undefined;
   agentId: LocalAgentId;
   pathOverride?: string;
 };
@@ -60,6 +64,8 @@ export type LocalAgentPromptContext = {
   tools?: "board" | "workspace" | "none";
   /** 没开白板，对话归研究文件夹 */
   noBoard?: boolean;
+  /** 现在这块白板的名字。对话能跨着几块白板聊时每条消息都带上 */
+  boardName?: string;
   researchContext?: string;
   readingContext?: string;
   recentHistory?: string;
@@ -71,10 +77,12 @@ function describeWorkspace(context: LocalAgentPromptContext): string {
   if (context.noBoard)
     return "现在没有打开白板，这段对话归研究文件夹，白板工具用不了。用户正在读的文档见 <reading-context>；需要时直接读研究文件夹里的文件。";
   const tools = context.tools ?? (context.workspace ? "workspace" : "none");
-  if (tools === "board") return "labweave 的白板工具直接作用于用户正在看的这块白板，不用填 workspace。";
+  const name = context.boardName ? `用户现在看的白板是「${context.boardName}」。` : "";
+  if (tools === "board")
+    return `${name}labweave 的白板工具直接作用于用户正在看的这块白板，不用填 workspace。`;
   if (tools === "workspace" && context.workspace)
-    return `当前工作区相对研究文件夹的路径：${JSON.stringify(context.workspace)}。调用白板工具时 workspace 填这个路径。`;
-  return "白板工具现在用不了（白板还没保存，或这个程序连不上），只能根据下面的白板文字版回答。";
+    return `${name}当前工作区相对研究文件夹的路径：${JSON.stringify(context.workspace)}。调用白板工具时 workspace 填这个路径。`;
+  return `${name}白板工具现在用不了（白板还没保存，或这个程序连不上），只能根据下面的白板文字版回答。`;
 }
 
 function messageText(message: UIMessage<AIMessageMetadata>): string {
@@ -137,6 +145,8 @@ type ChatSession = LocalAgentSession & {
   mcpServers: McpServer[];
   /** 上一次发给程序时白板的文字版，用来看这之后白板改没改 */
   boardText?: string;
+  /** 上一次发给程序时是哪块白板，用来看用户换没换白板 */
+  board?: WeakRef<Project>;
 };
 /** 看上下文用量的命令和它原样的回复（Markdown），由界面解析成弹窗 */
 export type LocalAgentContextReport = { command: string; text: string };
@@ -163,8 +173,15 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
   private disposal?: Promise<void>;
   private update?: (update: SessionUpdate) => void;
   private whiteboardTools?: LocalAgentWhiteboardTools;
+  // 正在进行的这一轮用的白板：这一轮里程序调白板工具都落在它上面，用户中途切到别的标签页也不换
+  private turnBoard?: Project;
 
   constructor(private readonly options: LocalAgentTransportOptions) {}
+
+  private currentBoard(): Project | undefined {
+    if (this.options.board) return this.options.board();
+    return isFolderChatProject(this.options.project) ? undefined : this.options.project;
+  }
 
   prepareSession(chatId: string): Promise<void> {
     const ready = this.turn.then(async () => {
@@ -276,35 +293,59 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       if (!root) throw new LocalAgentError("no-research-folder");
       const messageIndex = options.messages.findLastIndex((message) => message.role === "user");
       if (messageIndex < 0) throw new LocalAgentError("protocol");
-      await this.options.project.aiEngine.prepareProjectReferences(this.options.project);
+      // 这一轮用哪块白板在这里定下来，之后用户切到别的标签页也不换
+      const board = this.currentBoard();
+      this.turnBoard = board;
+      if (board) await board.aiEngine.prepareProjectReferences(board);
       const session = await this.ensureConnection(root, options.chatId);
       signal.throwIfAborted();
-      const project = this.options.project;
       const message = options.messages[messageIndex];
       // 命令单独发，白板说明和历史留给下一条普通消息
       const command = isLocalAgentCommand(messageText(message));
       const firstPrompt = session.firstPrompt && !command;
-      const noBoard = isFolderChatProject(project);
+      const noBoard = board === undefined;
       const server = session.mcpServers[0];
-      const tools = !server ? "none" : "type" in server && server.type === "http" ? "board" : "workspace";
-      const boardText = command || noBoard ? undefined : buildWhiteboardMarkdown(project);
+      const tools = !server
+        ? "none"
+        : !("type" in server && server.type === "http")
+          ? "workspace"
+          : board?.canonicalProjectPath
+            ? "board"
+            : "none";
+      const boardText = command || !board ? undefined : buildWhiteboardMarkdown(board);
+      const boardName = board ? displayWorkspaceName(board.title) : undefined;
+      // 换了一块白板和同一块白板改过是两回事：换了要说清前面讲的不是这一块
+      const switched = !firstPrompt && boardText !== undefined && session.board?.deref() !== board;
       const boardChanged = !firstPrompt && boardText !== undefined && boardText !== session.boardText;
+      const switchNote = `用户换了一块白板，现在看的是「${boardName}」。前面对话里讲的白板内容和 n1、e1 这类引用不是这一块的。`;
       const blocks = buildLocalAgentPrompt(message, {
         firstPrompt,
         readingContext,
         noBoard,
         tools,
-        workspace: project.uri.scheme === "file" ? ResearchFolder.toRelative(project.uri.fsPath) : undefined,
-        researchContext: firstPrompt ? await buildResearchContext(project) : undefined,
+        boardName: this.options.board ? boardName : undefined,
+        workspace: board?.uri.scheme === "file" ? ResearchFolder.toRelative(board.uri.fsPath) : undefined,
+        researchContext: firstPrompt ? await buildResearchContext(board ?? this.options.project) : undefined,
         recentHistory:
           firstPrompt && !session.loaded ? formatLocalAgentHistory(options.messages.slice(0, messageIndex)) : undefined,
-        boardUpdate: boardChanged
-          ? tools === "none"
-            ? truncateToBudget(boardText || "（白板现在是空的）", DEFAULT_RESEARCH_CONTEXT_CHARS)
-            : "白板在上一条消息之后改过，需要时先用 dump_workspace 看最新内容。"
-          : undefined,
+        boardUpdate:
+          switched || boardChanged
+            ? [
+                switched ? switchNote : "",
+                tools === "none"
+                  ? truncateToBudget(boardText || "（白板现在是空的）", DEFAULT_RESEARCH_CONTEXT_CHARS)
+                  : switched
+                    ? "需要时先用 dump_workspace 看这一块的内容。"
+                    : "白板在上一条消息之后改过，需要时先用 dump_workspace 看最新内容。",
+              ]
+                .filter(Boolean)
+                .join("\n")
+            : undefined,
       });
-      if (boardText !== undefined) session.boardText = boardText;
+      if (!command) {
+        session.boardText = boardText;
+        session.board = board ? new WeakRef(board) : undefined;
+      }
       signal.throwIfAborted();
       this.update = (update) => {
         const mapped = mapSessionUpdate(update, state);
@@ -332,6 +373,7 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
       finishSessionUpdate(state, signal.aborted ? "cancelled" : "end_turn").chunks.forEach(emit);
     } finally {
       this.update = undefined;
+      this.turnBoard = undefined;
     }
   }
 
@@ -420,14 +462,13 @@ export class LocalAgentTransport implements ChatTransport<UIMessage<AIMessageMet
 
   // 程序能连 HTTP 就用 LabWeave 自己开的地址（安装包里也有）；不能时只有开发版能退回 Node 命令行
   private async whiteboardToolServers(connection: LocalAgentConnection): Promise<McpServer[]> {
-    // 没开白板（对话归研究文件夹）时不挂白板工具
-    if (isFolderChatProject(this.options.project)) return [];
+    // 对话固定归研究文件夹、又不会现取白板时，不挂白板工具
+    if (!this.options.board && isFolderChatProject(this.options.project)) return [];
     if (!connection.supportsHttpMcp)
       return buildLocalAgentMcpServers(await invoke<ExternalAiMcpLaunch>("external_ai_mcp_launch"));
-    if (this.whiteboardTools) return this.whiteboardTools.servers;
-    const tools = await openLocalAgentWhiteboardTools(this.options.project);
-    if (tools.servers.length > 0) this.whiteboardTools = tools;
-    return tools.servers;
+    // 工具对着这一轮用的那块白板；不在一轮里（程序自己乱调）时没有白板可用
+    this.whiteboardTools ??= await openLocalAgentWhiteboardTools(() => this.turnBoard);
+    return this.whiteboardTools.servers;
   }
 
   private reportError(error: unknown): LocalAgentError["reason"] {

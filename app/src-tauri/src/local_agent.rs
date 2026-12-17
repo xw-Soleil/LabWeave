@@ -1,6 +1,8 @@
 // 部分改写自 Agentero(MIT,Copyright (c) 2026 poco-ai):crates/agentero-core/src/process/discover.rs
 // 部分改写自 Agentero(MIT,Copyright (c) 2026 poco-ai):src-tauri/src/features/agent/commands/doctor.rs
 
+#[cfg(windows)]
+use crate::cmd::research::strip_windows_verbatim_prefix;
 use crate::cmd::research::ResearchRoot;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
@@ -264,7 +266,7 @@ impl LocalAgentManager {
     /// 运行 claude、codex 的命令行。Windows 上 npm 装的 claude 是 claude.cmd，换成它背后的
     /// claude.exe，或者用 Node 跑 cli.js；都不行时照原样交给系统
     pub(crate) fn host_command(&self, program: &Path) -> Command {
-        let entry = if program_name(program) == "claude" {
+        let entry = if program_matches(program, "claude") {
             claude_entry(program)
         } else {
             None
@@ -393,7 +395,7 @@ impl LocalAgentManager {
         // 也认用户自己装的转接器；其余程序指的就是它自己
         let chosen = path_override
             .map(|path| {
-                let adapter = agent.bundled.is_none() || program_name(path) == agent.command;
+                let adapter = agent.bundled.is_none() || program_matches(path, agent.command);
                 let name = if adapter {
                     agent.command
                 } else {
@@ -765,6 +767,8 @@ fn common_bin_directories(home: &Path) -> Vec<PathBuf> {
         // Claude Code、Antigravity 的官方安装脚本
         home.join(".local").join("bin"),
         roaming.join("npm"),
+        // 旧版安装指令在 Windows 上直接将转接器放到了 ~/.local。
+        home.join(".local"),
         local.join("pnpm"),
         local.join("Microsoft").join("WinGet").join("Links"),
         home.join(".volta").join("bin"),
@@ -821,19 +825,34 @@ fn find_executable(command: &str, search_path: &OsStr) -> Option<PathBuf> {
         .find_map(|path| std::path::absolute(path).ok())
 }
 
-/// 文件名去掉 Windows 上的 .exe、.cmd
-fn program_name(path: &Path) -> &str {
+fn program_matches(path: &Path, command: &str) -> bool {
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
-    name.strip_suffix(".exe")
-        .or_else(|| name.strip_suffix(".cmd"))
-        .unwrap_or(name)
+    executable_name_matches(name, command)
 }
 
 fn validate_path_override(path: &Path, command: &str) -> Result<PathBuf, String> {
-    if program_name(path) != command || !is_executable(path) {
+    let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
+    if !executable_name_matches(name, command) || !is_executable(path) {
         return Err(format!("指定位置必须是名为 {command} 的可执行文件"));
     }
     std::path::absolute(path).map_err(|e| format!("无法解析程序路径: {e}"))
+}
+
+#[cfg(not(windows))]
+fn executable_name_matches(name: &str, command: &str) -> bool {
+    name.strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".cmd"))
+        .unwrap_or(name)
+        == command
+}
+
+// npm 在 .cmd 旁边还放一个给 Git Bash 用的无扩展名脚本，Windows 启动不了它，资源管理器又默认不显示扩展名，容易选错
+#[cfg(windows)]
+fn executable_name_matches(name: &str, command: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [".exe", ".cmd"]
+        .iter()
+        .any(|extension| name.strip_suffix(extension) == Some(command))
 }
 
 fn validate_json_line(line: &str) -> Result<(), String> {
@@ -855,6 +874,8 @@ fn spawn_process(
     environment: &[(OsString, OsString)],
     emit: impl Fn(LocalAgentEvent) -> Result<(), String> + Send + Sync + 'static,
 ) -> Result<Arc<LocalAgentProcess>, String> {
+    #[cfg(windows)]
+    let cwd = strip_windows_verbatim_prefix(cwd);
     let mut builder = Command::new(command);
     builder
         .args(args)
@@ -1141,7 +1162,7 @@ fn terminal_command(agent: &LocalAgentDefinition, search_path: &OsStr) -> Result
     #[cfg(windows)]
     {
         // 文件名里不会有双引号；% 在 cmd 的双引号里仍会被当成变量展开
-        if path.contains('%') {
+        if path.contains(['%', '"']) {
             return Err(format!("程序路径里有 %，没法在终端中打开: {path}"));
         }
         Ok(format!("\"{path}\" {arguments}"))
@@ -1150,6 +1171,12 @@ fn terminal_command(agent: &LocalAgentDefinition, search_path: &OsStr) -> Result
     {
         Ok(format!("'{}' {arguments}", path.replace('\'', "'\\''")))
     }
+}
+
+/// /s 让 cmd 只去掉整条命令最外面那对引号；/v:off 防止注册表里打开了延迟展开时 ! 被当成变量
+#[cfg(windows)]
+fn cmd_terminal_arguments(command: &str) -> String {
+    format!("/d /s /v:off /k \"{command}\"")
 }
 
 fn open_terminal(command: &str) -> Result<(), String> {
@@ -1186,18 +1213,14 @@ fn open_terminal(command: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        // start 后面第一对引号是窗口标题；/K 让窗口在登录结束后留着，看得到结果。
-        // 整条命令外面再包一层引号：cmd 只去掉最外面这一层，里面带空格的路径不会被拆开
-        let status = Command::new("cmd.exe")
-            .raw_arg(format!("/D /C start \"\" cmd.exe /K \"{command}\""))
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| format!("无法打开终端: {e}"))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err("无法打开终端".into())
-        }
+        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+        // 安装版没有控制台，标准句柄为空，Rust 不会把它们交给子进程，新窗口用自己的输入输出
+        Command::new("cmd.exe")
+            .raw_arg(cmd_terminal_arguments(command))
+            .creation_flags(CREATE_NEW_CONSOLE)
+            .spawn()
+            .map(drop)
+            .map_err(|e| format!("无法打开终端: {e}"))
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
@@ -1591,6 +1614,7 @@ mod tests {
         let home = Path::new(r"C:\Users\someone");
         let paths = common_bin_directories(home);
         assert_eq!(paths[0], home.join(".local").join("bin"));
+        assert!(paths.contains(&home.join(".local")));
         assert!(paths.iter().any(|path| path.ends_with("npm")));
         assert!(paths.iter().all(|path| path.is_absolute()));
     }
@@ -1931,7 +1955,11 @@ mod tests {
     #[test]
     fn path_override_accepts_matching_executables() {
         let dir = TestDirectory::new();
-        for name in ["codex-acp", "codex-acp.exe", "codex-acp.cmd"] {
+        #[cfg(not(windows))]
+        let names = ["codex-acp", "codex-acp.exe", "codex-acp.cmd"];
+        #[cfg(windows)]
+        let names = ["codex-acp.exe", "codex-acp.cmd", "Codex-ACP.CMD"];
+        for name in names {
             let file = dir.executable(name, "");
             assert_eq!(validate_path_override(&file, "codex-acp").unwrap(), file);
         }
@@ -1954,6 +1982,8 @@ mod tests {
             dir.executable("codex-acp.bat", ""),
             dir.0.join("missing/codex-acp"),
         ];
+        #[cfg(windows)]
+        paths.push(dir.executable("codex-acp", ""));
         let directory = dir.0.join("folder/codex-acp");
         fs::create_dir_all(&directory).unwrap();
         paths.push(directory);
@@ -2392,6 +2422,84 @@ mod tests {
             assert_eq!(parsed[0], path.join(name).to_str().unwrap());
             assert_eq!(&parsed[1..], args.split_whitespace().collect::<Vec<_>>());
         }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn terminal_command_survives_cmd_parsing() {
+        use std::os::windows::process::CommandExt;
+        let dir = TestDirectory::new();
+        let folder = PathBuf::from(strip_windows_verbatim_prefix(&dir.0))
+            .join("spaces (x86) & ^caret !bang 'quote'");
+        fs::create_dir_all(&folder).unwrap();
+        for executable in ["codex", "claude", "agy", "cursor-agent", "qodercn"] {
+            fs::write(folder.join(format!("{executable}.cmd")), "@echo %*\r\n").unwrap();
+        }
+        for agent in LOCAL_AGENT_CATALOG {
+            let Some(fixed) = agent.login_command else {
+                assert!(terminal_command(agent, folder.as_os_str()).is_err());
+                continue;
+            };
+            let command = terminal_command(agent, folder.as_os_str()).unwrap();
+            let (name, args) = fixed.split_once(' ').unwrap();
+            assert_eq!(
+                command,
+                format!(
+                    "\"{}\" {args}",
+                    folder.join(format!("{name}.cmd")).display()
+                )
+            );
+            // /c 和 /k 解析命令的方式一样，换成 /c 才不会停在提示符上
+            let arguments = cmd_terminal_arguments(&command).replacen(" /k ", " /c ", 1);
+            let output = Command::new("cmd.exe").raw_arg(arguments).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(output.stderr.is_empty(), "{output:?}");
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(stdout.trim_end(), args);
+        }
+        let percent = PathBuf::from(strip_windows_verbatim_prefix(&dir.0)).join("100%PATH%");
+        fs::create_dir_all(&percent).unwrap();
+        fs::write(percent.join("codex.cmd"), "").unwrap();
+        assert!(terminal_command(&LOCAL_AGENT_CATALOG[0], percent.as_os_str()).is_err());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn cmd_entry_runs_in_the_research_folder_without_unc_warnings() {
+        let dir = TestDirectory::new();
+        assert!(dir.0.to_str().unwrap().starts_with(r"\\?\"));
+        let script = PathBuf::from(strip_windows_verbatim_prefix(
+            &dir.executable("codex-acp.cmd", "@echo %CD%\r\n"),
+        ));
+        let (sender, events) = mpsc::channel();
+        let environment = process_environment(
+            std::env::vars_os(),
+            &account_home_dir().unwrap(),
+            &std::env::var_os("PATH").unwrap_or_default(),
+            None,
+        );
+        spawn_process(
+            &script,
+            &[] as &[OsString],
+            &dir.0,
+            &environment,
+            move |event| sender.send(event).map_err(|e| e.to_string()),
+        )
+        .unwrap();
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        loop {
+            match events.recv_timeout(Duration::from_secs(10)).unwrap() {
+                LocalAgentEvent::Stdout { line } => stdout.push(line),
+                LocalAgentEvent::Stderr { line } => stderr.push(line),
+                LocalAgentEvent::Exited { code } => {
+                    assert_eq!(code, Some(0));
+                    break;
+                }
+            }
+        }
+        assert!(stderr.is_empty(), "{stderr:?}");
+        assert_eq!(stdout, [strip_windows_verbatim_prefix(&dir.0)]);
     }
 
     #[test]

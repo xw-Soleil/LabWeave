@@ -165,21 +165,23 @@ function takePendingInitialInput(): string | null {
 export default function AIWindow({ tabId }: { tabId: string }) {
   const [tab] = useAtom(activeResourceTabAtom);
   const [tabs] = useAtom(tabsAtom);
-  const lastProject = useRef<Project | undefined>(undefined);
-  const project =
+  // 用户正在看的白板：当前标签页是白板就是它；在看文档时是刚才那块；都没有就是最上面的一块
+  const lastBoard = useRef<Project | undefined>(undefined);
+  const board =
     tab instanceof Project
       ? tab
-      : lastProject.current && tabs.includes(lastProject.current) && !lastProject.current.closing
-        ? lastProject.current
+      : lastBoard.current && tabs.includes(lastBoard.current) && !lastBoard.current.closing
+        ? lastBoard.current
         : tabs
             .filter((candidate): candidate is Project => candidate instanceof Project && !candidate.closing)
             .sort((a, b) => b.zIndex - a.zIndex)[0];
-  lastProject.current = project;
+  lastBoard.current = board;
   const { t } = useTranslation("research");
   const [root] = Settings.use("researchFolderPath");
-  // 没开白板时对话归研究文件夹：背后放一块不显示的空白板承载对话
+  // 对话归研究文件夹，不跟着哪一块白板：切标签页时面板不换，正在跑的任务也不停。
+  // 背后放一块不显示的空白板承载对话，AI 读写的白板每条消息现取
   const [folderChat, setFolderChat] = useState<{ root: string; project?: Project; error?: string }>();
-  const needsFolderChat = !project && root !== "";
+  const needsFolderChat = board !== undefined || root !== "";
   useEffect(() => {
     if (!needsFolderChat) return;
     let cancelled = false;
@@ -192,21 +194,25 @@ export default function AIWindow({ tabId }: { tabId: string }) {
     };
   }, [needsFolderChat, root]);
 
-  const shown = project ?? (folderChat?.root === root ? folderChat.project : undefined);
-  if (!shown) {
-    const failed = !project && folderChat?.root === root ? folderChat.error : undefined;
+  const host = folderChat?.root === root ? folderChat.project : undefined;
+  if (!host) {
+    const failed = folderChat?.root === root ? folderChat.error : undefined;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
         <FolderOpen className="text-muted-foreground size-10" />
-        <div className="font-medium">{t(root ? "ai.folderChatLoading" : "ai.noWorkspace")}</div>
+        <div className="font-medium">{t(needsFolderChat ? "ai.folderChatLoading" : "ai.noWorkspace")}</div>
         <div className="text-muted-foreground max-w-64 text-sm">
-          {failed ? t("ai.folderChatFailed", { message: failed }) : root ? "" : t("ai.noWorkspaceHint")}
+          {failed ? t("ai.folderChatFailed", { message: failed }) : needsFolderChat ? "" : t("ai.noWorkspaceHint")}
         </div>
       </div>
     );
   }
 
-  return <AIChatWorkspace key={getAIChatViewKey(shown)} project={shown} tabId={tabId} />;
+  return <AIChatWorkspace key={getAIChatViewKey(host)} host={host} board={board} tabId={tabId} />;
+}
+
+function isBoardOpen(board: Project) {
+  return store.get(tabsAtom).some((tab) => tab === board && !tab.closing);
 }
 
 // 判断两个工作区是否撞了 id 时，只和还开着的工程比
@@ -329,10 +335,14 @@ function formatSessionUpdatedAt(timestamp: number): string {
   }).format(timestamp);
 }
 
-function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }) {
-  const projectUri = getAIChatProjectKey(project);
-  // 存储键换了但记录跟着搬过去时（草稿第一次存盘）viewKey 不变，不必重新载入
-  const viewKey = getAIChatViewKey(project);
+/**
+ * host 承载这段对话（存记录、开本机程序），整个研究文件夹一份，不随标签页换。
+ * board 是用户正在看的白板，跟着标签页走：界面上的「当前白板」、选中的卡片、下一条消息读写哪一块都看它。
+ */
+function AIChatWorkspace({ host, board, tabId }: { host: Project; board: Project | undefined; tabId: string }) {
+  const project = board ?? host;
+  const projectUri = getAIChatProjectKey(host);
+  const viewKey = getAIChatViewKey(host);
   const [model] = Settings.use("aiModel");
   const [researchRoot] = Settings.use("researchFolderPath");
   const [sessionState, setSessionState] = useState<AIChatSessionProjectState | null>(null);
@@ -358,13 +368,21 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
 
   // 本机 AI 程序的进程跟着对话对象走：切换会话时沿用，换来源、换程序或关面板时结束。
   // 在 effect 里建而不是 useMemo，严格模式下重跑 effect 也不会拿到已经结束的那个
+  const boardRef = useRef(board);
+  boardRef.current = board;
   useEffect(() => {
-    const value = project.aiEngine.createConversation(project, references, () => contextWindowTokenLimitRef.current);
+    const value = host.aiEngine.createConversation(
+      host,
+      host.aiEngine.getProjectReferences(host),
+      () => contextWindowTokenLimitRef.current,
+      // 一轮里接着做时还用原来那块（它还开着的话），新的一条消息用现在看的这块
+      (previous) => (previous && isBoardOpen(previous) ? previous : boardRef.current),
+    );
     setConversation({ id: ++conversationCount.current, value });
     return () => {
       void value.localAgent?.dispose();
     };
-  }, [project, references, backend, agentId, agentPath]);
+  }, [host, backend, agentId, agentPath]);
 
   useEffect(
     () =>
@@ -380,11 +398,8 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
     let cancelled = false;
     setSessionState(null);
     setLoadError(null);
-    Promise.all([
-      project.aiEngine.prepareProjectReferences(project),
-      AIChatSessionStore.initializeProject(getAIChatProjectKey(project)),
-    ])
-      .then(([, initialSessionState]) => {
+    AIChatSessionStore.initializeProject(getAIChatProjectKey(host))
+      .then((initialSessionState) => {
         if (cancelled) return;
         setSessionState(initialSessionState);
       })
@@ -395,7 +410,49 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
     return () => {
       cancelled = true;
     };
-  }, [project, viewKey]);
+  }, [host, viewKey]);
+
+  // 换到另一块白板：取回它的对象引用（n1、e1 对着哪张卡片）。取回之前不让发消息，免得新发的引用和旧的重号
+  const [referencesReadyFor, setReferencesReadyFor] = useState<Project | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    project.aiEngine.prepareProjectReferences(project).then(
+      () => !cancelled && setReferencesReadyFor(project),
+      (error) => !cancelled && setLoadError(error instanceof Error ? error.message : String(error)),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [project]);
+
+  // 以前对话按白板存。这块白板名下还有旧对话的话，并到研究文件夹的列表里，免得找不到
+  const sessionsLoaded = sessionState !== null;
+  useEffect(() => {
+    if (!board || !sessionsLoaded) return;
+    let cancelled = false;
+    AIChatSessionStore.adoptSessions(getAIChatProjectKey(board), projectUri).then(
+      (adopted) => {
+        if (cancelled || adopted.length === 0) return;
+        setSessionState(
+          (state) =>
+            state && {
+              ...state,
+              index: {
+                ...state.index,
+                sessions: [
+                  ...state.index.sessions,
+                  ...adopted.filter((summary) => !state.index.sessions.some((existing) => existing.id === summary.id)),
+                ].sort((left, right) => right.updatedAt - left.updatedAt),
+              },
+            },
+        );
+      },
+      (error) => !cancelled && toast.error(t("ai.chat.operationFailed", { message: errorText(error), ...RAW })),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [board, projectUri, sessionsLoaded]);
 
   async function saveCurrentSession() {
     await activeChatController.current?.save();
@@ -489,24 +546,20 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
 
   const actionsDisabled = requesting || operationInProgress || !sessionState;
 
-  // 标题栏说清这段对话存在哪：开着白板时存在白板里，没开白板时存在研究文件夹里
-  const folderChat = isFolderChatProject(project);
-  const ownerName = folderChat
-    ? (researchRoot.split(/[\\/]/).filter(Boolean).pop() ?? researchRoot)
-    : project.uri.scheme === "file"
-      ? displayWorkspaceName(project.title)
-      : project.title;
+  // 标题栏说清这段对话存在哪：研究文件夹里。读写哪块白板看输入框上面的小标签
+  const ownerName = researchRoot.split(/[\\/]/).filter(Boolean).pop() ?? researchRoot;
 
   return (
     <div className="ai-panel">
       <div data-pg-drag-region className="ai-head">
-        <div
-          className="ai-head__where"
-          title={t(folderChat ? "ai.chat.ownerFolder" : "ai.chat.ownerBoard", { name: ownerName, ...RAW })}
-        >
-          {folderChat ? <FolderOpen /> : <LayoutDashboard />}
-          <span className="ai-head__owner">{ownerName}</span>
-          <span className="ai-head__sep">/</span>
+        <div className="ai-head__where" title={t("ai.chat.owner", { name: ownerName, ...RAW })}>
+          <FolderOpen />
+          {ownerName && (
+            <>
+              <span className="ai-head__owner">{ownerName}</span>
+              <span className="ai-head__sep">/</span>
+            </>
+          )}
           <span className="ai-head__title">{sessionState?.activeSession.title ?? "LabWeave AI"}</span>
         </div>
         <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
@@ -565,7 +618,9 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
       ) : (
         <AIChatPanel
           key={`${sessionState.activeSession.id}:${conversation.id}`}
+          host={host}
           project={project}
+          referencesReady={referencesReadyFor === project}
           session={sessionState.activeSession}
           references={references}
           conversation={conversation.value}
@@ -583,9 +638,7 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
         <SheetContent side="left" className="w-72 sm:max-w-72">
           <SheetHeader>
             <SheetTitle>{t("ai.chat.history")}</SheetTitle>
-            <SheetDescription>
-              {t(isFolderChatProject(project) ? "ai.chat.historyHintFolder" : "ai.chat.historyHint")}
-            </SheetDescription>
+            <SheetDescription>{t("ai.chat.historyHint")}</SheetDescription>
           </SheetHeader>
           <ScrollArea className="min-h-0 flex-1 px-3 pb-4">
             <div className="flex flex-col gap-1">
@@ -693,7 +746,9 @@ function AIChatWorkspace({ project, tabId }: { project: Project; tabId: string }
 }
 
 function AIChatPanel({
+  host,
   project,
+  referencesReady,
   session,
   references,
   conversation,
@@ -703,7 +758,12 @@ function AIChatPanel({
   onRequestingChange,
   onSessionSaved,
 }: {
+  /** 对话归谁：聊天记录按它存，不随标签页换 */
+  host: Project;
+  /** 用户正在看的白板；没开白板时就是 host */
   project: Project;
+  /** project 的对象引用取回来了没有 */
+  referencesReady: boolean;
   session: StoredAIChatSession;
   references: AIObjectReferenceRegistry;
   conversation: AIConversation;
@@ -724,7 +784,16 @@ function AIChatPanel({
   const [apiFormat] = Settings.use("aiApiFormat");
   const { t } = useTranslation("research");
   const localAgent = conversation.localAgent;
-  const agentStatus = useLocalAgentStatus(localAgent, session.id);
+  const reportedAgentStatus = useLocalAgentStatus(localAgent, session.id);
+  // 白板工具是按对话挂的，草稿白板没有文件照样用不了：现在看的是草稿时按「没有白板工具」提示
+  const draftBoard = !isFolderChatProject(project) && !project.canonicalProjectPath;
+  const agentStatus = useMemo(
+    () =>
+      reportedAgentStatus?.kind === "ready" && draftBoard
+        ? { ...reportedAgentStatus, whiteboardTools: false }
+        : reportedAgentStatus,
+    [draftBoard, reportedAgentStatus],
+  );
   const permission = useLocalAgentPermission(localAgent);
   const agentControls = useLocalAgentControls(localAgent, agentStatus?.kind === "ready");
   const [agentId] = Settings.use("aiLocalAgent");
@@ -750,18 +819,21 @@ function AIChatPanel({
   const setReadingExclusion = useSetAtom(readingExclusionAtom);
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [contextWindowState, setContextWindowState] = useState<ContextWindowState>({ status: "loading" });
-  const projectUri = getAIChatProjectKey(project);
+  const projectUri = getAIChatProjectKey(host);
+  const boardKey = noBoard ? undefined : getAIChatProjectKey(project);
+  const tabs = useAtomValue(tabsAtom);
   const messagesRef = useRef<UIMessage<AIMessageMetadata>[]>(session.messages);
   const lastSavedMessagesRef = useRef<UIMessage<AIMessageMetadata>[]>(session.messages);
 
   const persistMessages = useCallback(
     async (nextMessages: UIMessage<AIMessageMetadata>[]) => {
-      await AIProjectReferenceStore.save(project, references.exportSnapshot());
+      // 引用还没取回来时手里的是空表，存了会把原来的盖掉
+      if (referencesReady) await AIProjectReferenceStore.save(project, references.exportSnapshot());
       const nextState = await AIChatSessionStore.saveSession(projectUri, session.id, nextMessages);
       lastSavedMessagesRef.current = nextMessages;
       onSessionSaved(nextState);
     },
-    [onSessionSaved, project, projectUri, references, session.id],
+    [onSessionSaved, project, projectUri, references, referencesReady, session.id],
   );
 
   // 出错时在对话末尾显示一张说明卡片（出了什么事、为什么、怎么办），不再弹一闪而过的提示
@@ -877,8 +949,45 @@ function AIChatPanel({
   }, [apiBaseUrl, apiFormat, apiKey, contextWindowTokenLimitRef, localAgent, manualContextWindow, model]);
 
   useEffect(() => {
-    // 引用快照找不回来时，新发的 n/e 引用不能和这段旧对话里出现过的重号
-    references.reserveRefsMentionedIn(JSON.stringify(session.messages));
+    // 引用快照找不回来时，新发的 n/e 引用不能和这段旧对话里出现过的重号；换了白板要对新的那块再留一次
+    if (referencesReady) references.reserveRefsMentionedIn(JSON.stringify(messagesRef.current));
+  }, [references, referencesReady, session.id]);
+
+  // 这一轮用的是哪块白板：回答上记一笔，别的白板上的回答里 n1、e1 就不当成这块白板的卡片；白板中途被关掉就停下
+  const runBoardRef = useRef<Project | undefined>(undefined);
+  const wasRequesting = useRef(false);
+  useEffect(() => {
+    if (requesting === wasRequesting.current) return;
+    wasRequesting.current = requesting;
+    if (requesting) {
+      // 等用户批准工具后接着做的那一轮，还是原来那块白板
+      const last = messages.at(-1);
+      const continued =
+        last?.role === "assistant" && last.metadata?.board
+          ? tabs.find(
+              (tab): tab is Project =>
+                tab instanceof Project && !tab.closing && getAIChatProjectKey(tab) === last.metadata?.board,
+            )
+          : undefined;
+      runBoardRef.current = continued ?? (noBoard ? undefined : project);
+      return;
+    }
+    const ran = runBoardRef.current;
+    runBoardRef.current = undefined;
+    if (!ran) return;
+    const key = getAIChatProjectKey(ran);
+    setMessages((current) => {
+      const last = current.at(-1);
+      if (!last || last.role !== "assistant" || last.metadata?.board === key) return current;
+      return [...current.slice(0, -1), { ...last, metadata: { ...last.metadata, board: key } }];
+    });
+  }, [requesting]);
+  useEffect(() => {
+    const ran = runBoardRef.current;
+    if (requesting && ran && !tabs.some((tab) => tab === ran && !tab.closing)) void stop();
+  }, [requesting, stop, tabs]);
+
+  useEffect(() => {
     setMessages(session.messages);
     messagesRef.current = session.messages;
     lastSavedMessagesRef.current = session.messages;
@@ -983,7 +1092,7 @@ function AIChatPanel({
       setContextPanelOpen(true);
       return true;
     }
-    if (!text || requesting || !sessionLoaded || configProblems.length > 0) return false;
+    if (!text || requesting || !sessionLoaded || !referencesReady || configProblems.length > 0) return false;
     // 斜杠命令必须在提示词最前面程序才认，不加选中内容的前缀
     const isCommand = localAgent !== undefined && isLocalAgentCommand(text);
     const selectedObjects =
@@ -995,7 +1104,7 @@ function AIChatPanel({
     const cards = buildSelectedContext(project, selectedObjects, (uuid) => refs.get(uuid));
     const prefix = refs.size > 0 ? `[selected: ${[...refs.values()].join(" ")}]\n${cards ? `${cards}\n` : ""}` : "";
     const messageText = prefix + text;
-    project.aiEngine.getRequestTraceBuffer().capturePendingInput(session.id, messageText);
+    host.aiEngine.getRequestTraceBuffer().capturePendingInput(session.id, messageText);
     clearError();
     followRef.current = true;
     sendMessage({ text: messageText });
@@ -1088,6 +1197,11 @@ function AIChatPanel({
     () => ({ inlineCode: ObjectRefCode, img: SafeMarkdownImage, a: ReportLinkAnchor }),
     [ObjectRefCode],
   );
+  // 在别的白板上得到的回答：里面的 n1、e1 不是这块白板的，照普通文字显示，不能点
+  const otherBoardComponents = useMemo<Record<string, React.ComponentType<any>>>(
+    () => ({ img: SafeMarkdownImage, a: ReportLinkAnchor }),
+    [],
+  );
 
   if (configProblems.length > 0) {
     return <AIConfigNotice problems={configProblems} />;
@@ -1176,7 +1290,11 @@ function AIChatPanel({
                   <MessageBubble
                     key={message.id}
                     message={message as any}
-                    components={markdownComponents}
+                    components={
+                      message.metadata?.board && message.metadata.board !== boardKey
+                        ? otherBoardComponents
+                        : markdownComponents
+                    }
                     project={project}
                     question={index > 0 ? userMessageText(messages[index - 1]) : ""}
                     isLast={index === messages.length - 1}
@@ -1407,7 +1525,7 @@ function AIChatPanel({
           </div>
         </div>
         {showDebug && (
-          <AIRequestTraceView buffer={project.aiEngine.getRequestTraceBuffer()} activeSessionId={session.id} />
+          <AIRequestTraceView buffer={host.aiEngine.getRequestTraceBuffer()} activeSessionId={session.id} />
         )}
       </div>
     </div>

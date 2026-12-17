@@ -1176,9 +1176,11 @@ async function openReportSource(project: Project) {
   };
 }
 
-addExecutor("read_report_guide", () => async () => {
-  const { REPORT_GUIDE } = await import("@/core/research/ReportGuide");
-  return { guide: REPORT_GUIDE };
+addExecutor("read_skill", () => async (_project, input: { name: string }) => {
+  const { skillText, SKILL_IDS } = await import("@/core/research/Skills");
+  const guide = skillText(input.name);
+  if (!guide) return { success: false, error: `没有叫「${input.name}」的 skill。有的是：${SKILL_IDS.join("、")}。` };
+  return { skill: input.name, guide };
 });
 addExecutor("read_activity_log", () => async (project, input) => {
   const source = await openReportSource(project);

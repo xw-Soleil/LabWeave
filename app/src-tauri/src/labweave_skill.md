@@ -30,5 +30,5 @@ LabWeave 是用户做研究用的白板程序。labweave 这组工具能读、�
 
 ## 做汇报
 
-- 写阶段小结、周报之前先调 `read_report_guide`，照它说的取材料、分节、带出处链接。
-- 做组会 PPT 用 `prepare_slides` → `view_slide_images` → `export_slides`，不要自己拼 PPT 文件。这几个工具要求那块白板开在 LabWeave 里。
+- 写阶段小结或周报前先调用 `read_skill`，将 `name` 设为 `stage-report`，按指引取材料、分节并附出处链接。
+- 做组会 PPT 前先调用 `read_skill`，将 `name` 设为 `meeting-slides`。依次使用 `prepare_slides`、`view_slide_images`、`export_slides`，不要自己拼 PPT 文件。这几个工具要求那块白板开在 LabWeave 里。

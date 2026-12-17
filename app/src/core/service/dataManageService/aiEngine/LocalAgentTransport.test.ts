@@ -15,6 +15,7 @@ import { LazyStore } from "@tauri-apps/plugin-store";
 import type { Project } from "@/core/Project";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
 import { formatReadingContext } from "@/core/research/ReadingContext";
+import { SKILL_HINT } from "@/core/research/Skills";
 import { Settings } from "@/core/service/Settings";
 import { AIChatSessionStore, getAIChatProjectKey } from "./AIChatSessionStore";
 import { buildResearchContext } from "./ResearchContext";
@@ -162,6 +163,8 @@ afterEach(async () => {
 async function setup(configure?: (app: AgentApp) => void, draft = false) {
   const references = {} as AIObjectReferenceRegistry;
   const project = {
+    title: "board.prg",
+    canonicalProjectPath: draft ? undefined : "/research/notes/board.prg",
     uri: {
       scheme: draft ? "draft" : "file",
       fsPath: "/research/notes/board.prg",
@@ -562,6 +565,62 @@ describe("LocalAgentTransport with an in-memory SDK agent", () => {
       { agentId: "codex", sessionId: "acp-new" },
       expect.any(AbortSignal),
     );
+  });
+
+  it("对话不跟着白板：每条消息现取用户正在看的那块，换了就说清，都关了照没开白板说；记录还存在对话自己名下", async () => {
+    const f = await setup();
+    const board = (name: string) =>
+      ({
+        title: `${name}.prg`,
+        canonicalProjectPath: `/research/${name}.prg`,
+        uri: { scheme: "file", fsPath: `/research/${name}.prg`, toString: () => `file:///research/${name}.prg` },
+        metadata: { workbench: { id: crypto.randomUUID() } },
+        aiEngine: { prepareProjectReferences: vi.fn(async () => f.references) },
+      }) as unknown as Project;
+    const first = board("first");
+    const second = board("second");
+    let looking: Project | undefined = first;
+    const transport = new LocalAgentTransport({
+      project: f.project,
+      references: f.references,
+      agentId: "codex",
+      pathOverride: "/custom/codex-acp",
+      board: () => looking,
+    });
+    cleanups.push(() => transport.dispose());
+    const send = (text: string) =>
+      transport.sendMessages({
+        trigger: "submit-message",
+        chatId: f.chatId,
+        messageId: undefined,
+        messages: [user(text)],
+        abortSignal: undefined,
+      });
+    await collect(await send("one"));
+    await collect(await send("same board"));
+    looking = second;
+    await collect(await send("two"));
+    looking = undefined;
+    await collect(await send("three"));
+    looking = second;
+    await collect(await send("back"));
+
+    const [one, same, two, three, back] = f.prompts.map(promptText);
+    expect(one).toContain("用户现在看的白板是「first」");
+    expect(one).not.toContain("换了一块白板");
+    expect(same).toContain("用户现在看的白板是「first」");
+    expect(same).not.toContain("<board-changed>");
+    expect(two).toContain("用户换了一块白板，现在看的是「second」");
+    expect(two).toContain("用 dump_workspace 看这一块的内容");
+    expect(three).toContain("现在没有打开白板");
+    expect(three).not.toContain("<board-changed>");
+    expect(back).toContain("用户换了一块白板，现在看的是「second」");
+    expect(first.aiEngine.prepareProjectReferences).toHaveBeenCalledTimes(2);
+    expect(second.aiEngine.prepareProjectReferences).toHaveBeenCalledTimes(2);
+    expect(f.project.aiEngine.prepareProjectReferences).not.toHaveBeenCalled();
+    expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "local_agent_start")).toHaveLength(1);
+    const stored = await actualStore.AIChatSessionStore.loadSession(f.key, f.chatId);
+    expect(stored.localAgents?.codex?.sessionId).toBe("acp-new");
   });
 
   it("第一条是斜杠命令时只发命令，白板说明留到下一条普通消息", async () => {
@@ -1294,7 +1353,8 @@ describe("AIEngine backend selection and settings", () => {
         "3. 提到具体内容时引用卡片标题和文件路径；引用论文原文时，把 read_pdf_text、search_pdf 给的 link 写成 Markdown 链接，例如 [第 5 页](link)，用户点了能跳回原文；",
         "4. 不编造没出现在材料里的内容，材料不够就直接说还缺什么；",
         "5. 用户问别的问题也照常回答。",
-        "用户要写阶段总结、周报、汇报、做组会 PPT，或者问「这段时间我做了什么」时，先调用 read_report_guide，照里面的步骤取材料再写。",
+        // 内置 skill 的清单另有测试（Skills.test.ts）
+        SKILL_HINT,
         "需要更细的信息时可以调用只读工具查看白板对象；提到 n1、e1 这样的对象引用时用反引号包裹，方便用户点击定位。你不能修改白板。",
       ].join("\n"),
     );
@@ -1357,7 +1417,7 @@ describe("AIEngine backend selection and settings", () => {
         JSON.parse((fetch.mock.calls.at(-1) as unknown as [unknown, { body: string }])[1].body).contextWindowTokenLimit,
       ).toBe(limit);
     }
-    expect(createFetch).toHaveBeenCalledWith(f.project, f.references);
+    expect(createFetch).toHaveBeenCalledWith(f.project, f.references, undefined);
     Settings.aiBackend = "localAgent";
     Settings.aiLocalAgent = "claude";
     Settings.aiLocalAgentPaths = { claude: "/custom/claude-agent-acp" };

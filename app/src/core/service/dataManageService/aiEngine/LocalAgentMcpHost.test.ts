@@ -100,9 +100,9 @@ describe("LocalAgentMcpHost", () => {
     });
   });
 
-  it("gives each saved board its own address with the token, and nothing for drafts", async () => {
+  it("gives each conversation its own address with the token, whichever board it works on", async () => {
     mocks.invoke.mockResolvedValue({ urlPrefix: "http://127.0.0.1:4321/mcp/", token: "secret" });
-    const tools = await openLocalAgentWhiteboardTools(savedBoard);
+    const tools = await openLocalAgentWhiteboardTools(() => savedBoard);
     expect(tools.servers).toEqual([
       {
         type: "http",
@@ -112,6 +112,10 @@ describe("LocalAgentMcpHost", () => {
       },
     ]);
     tools.dispose();
-    expect((await openLocalAgentWhiteboardTools(draft)).servers).toEqual([]);
+    // 草稿、没开白板也开地址：对话开着时用户会换白板，哪一次调用用不了就在那一次报错
+    const other = await openLocalAgentWhiteboardTools(() => undefined);
+    expect(other.servers).toHaveLength(1);
+    expect(other.servers[0]).not.toEqual(tools.servers[0]);
+    other.dispose();
   });
 });

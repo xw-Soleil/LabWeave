@@ -367,6 +367,41 @@ export namespace AIChatSessionStore {
     });
   }
 
+  /**
+   * 把 fromKey 名下的对话并到 toKey 的列表里，返回并过去的那几条。以前对话按白板存，现在都归研究文件夹；
+   * 空对话不搬，搬完 fromKey 下不再留。toKey 要先初始化过。
+   */
+  export async function adoptSessions(fromKey: string, toKey: string): Promise<AIChatSessionSummary[]> {
+    if (fromKey === toKey) return [];
+    return enqueueWrite(async (initializedStore) => {
+      const from = await readIndex(initializedStore, fromKey);
+      const to = await readIndex(initializedStore, toKey);
+      if (!from || !to) return [];
+      const adopted: AIChatSessionSummary[] = [];
+      for (const summary of from.sessions) {
+        const session = await initializedStore.get<unknown>(getSessionKey(fromKey, summary.id));
+        if (
+          isStoredSession(session) &&
+          session.messages.length > 0 &&
+          !to.sessions.some((existing) => existing.id === session.id)
+        ) {
+          await initializedStore.set(getSessionKey(toKey, session.id), session);
+          adopted.push(toSummary(session));
+        }
+      }
+      if (adopted.length > 0) {
+        await initializedStore.set(getIndexKey(toKey), {
+          ...to,
+          sessions: [...to.sessions, ...adopted].sort((left, right) => right.updatedAt - left.updatedAt),
+        } satisfies AIChatSessionIndex);
+      }
+      for (const summary of from.sessions) await initializedStore.delete(getSessionKey(fromKey, summary.id));
+      await initializedStore.delete(getIndexKey(fromKey));
+      await initializedStore.save();
+      return adopted;
+    });
+  }
+
   export async function loadSession(projectUri: string, sessionId: string): Promise<StoredAIChatSession> {
     // 排在写入队列里读：换键搬记录时要等搬完
     return enqueueWrite((initializedStore) => readRequiredSession(initializedStore, projectUri, sessionId));

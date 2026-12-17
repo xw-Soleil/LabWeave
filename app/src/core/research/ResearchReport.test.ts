@@ -289,6 +289,68 @@ describe("keeping each page within the template", () => {
     expect(layoutProblems(parseReportDraft(draft([{ sourceIds: ["S1"] }]), evidence, images))).toEqual([]);
   });
 
+  const drawn = (visual: unknown) =>
+    parseReportDraft(
+      JSON.stringify({
+        ...JSON.parse(draft([{ sourceIds: ["S1"] }])),
+        slides: [{ chapter: "本周进展", lead: ["一句结论"], visual, sourceIds: ["S1"] }],
+      }),
+      evidence,
+      images,
+    );
+
+  it("checks the drawn diagrams too: how many boxes, and how long each name is", () => {
+    const tree = drawn({
+      kind: "tree",
+      root: "运动想象的几个公开数据集",
+      branches: [
+        { title: "BCI IV-2a", items: ["四分类", "9 人", "22 通道", "两天采集"] },
+        { title: "只有一支也要有条目的名字写得太长了" },
+      ],
+    });
+    expect(tree.slides[0].visual).toMatchObject({ kind: "tree", branches: [{}, { items: [] }] });
+    expect(layoutProblems(tree)).toEqual([
+      "正文第 1 页的分支图的主题「运动想象的几个公开数据集」有 12 个字，最多 8 个字",
+      "正文第 1 页的「BCI IV-2a」这一支下面有 4 条，最多 3 条",
+      "正文第 1 页的分支名「只有一支也要有条目的名字写得太长了」有 17 个字，最多 8 个字",
+    ]);
+    const table = drawn({
+      kind: "table",
+      columns: ["数据集", "算法准确率", "处理器实测"],
+      // 每一行的格数照表头补齐、截掉
+      rows: [
+        ["IV-2a", "82.52%"],
+        ["IV-2b", "91.20%", "90.06%", "多出来的"],
+        ["Cho2017", "这一格写得实在是太长了一些", ""],
+      ],
+    });
+    expect(table.slides[0].visual).toMatchObject({
+      rows: [
+        ["IV-2a", "82.52%", ""],
+        ["IV-2b", "91.20%", "90.06%"],
+        ["Cho2017", "这一格写得实在是太长了一些", ""],
+      ],
+    });
+    expect(layoutProblems(table)).toEqual([
+      "正文第 1 页的表格里的字「这一格写得实在是太长了一些」有 13 个字，最多 10 个字",
+    ]);
+    // 两步成不了环：这种稿子直接不认
+    expect(() => drawn({ kind: "cycle", steps: [{ title: "推理" }, { title: "更新" }] })).toThrow(
+      "researchReport.invalidResponse",
+    );
+    const cycle = drawn({ kind: "cycle", steps: [{ title: "推理" }, { title: "取伪标签" }, { title: "更新" }] });
+    expect(cycle.slides[0].visual).toMatchObject({ center: "", steps: [{ detail: "" }, {}, {}] });
+    expect(layoutProblems(cycle)).toEqual([]);
+    expect(
+      layoutProblems(drawn({ kind: "layers", layers: [{ title: "应用层", detail: "意图识别" }, { title: "电路层" }] })),
+    ).toEqual([]);
+
+    // 截短以后都放得下
+    for (const crowdedDraft of [tree, table]) {
+      expect(layoutProblems(fitDraft(crowdedDraft).draft)).toEqual([]);
+    }
+  });
+
   it("trims what is still too much, and says on which slides", () => {
     const { draft: fitted, warnings } = fitDraft(crowded());
     expect(layoutProblems(fitted)).toEqual([]);
@@ -319,9 +381,13 @@ describe("what the AI is told", () => {
     const prompt = reportPrompt(await someMaterials(), { meta });
     expect(prompt).toContain("一页只讲清楚一件事");
     expect(prompt).toContain("每句不超过 30 个字");
-    expect(prompt).toContain("深红 #C00000");
+    expect(prompt).toContain("深红 #A51C30");
     expect(prompt).toContain('palette:"crimson"|"navy"');
     expect(prompt).toContain('{kind:"flow",steps:[{title:string,detail:string}]}');
+    // 没有图也能画：分支、层次、闭环、对比表，稿子的格式和什么时候用都交代了
+    for (const kind of ["tree", "layers", "cycle", "table"]) expect(prompt).toContain(`{kind:"${kind}",`);
+    expect(prompt).toContain("没有合适的图，不等于只能写要点");
+    expect(prompt).toContain("画出来的关系必须是材料里有的");
     // 白板上没勾的是背景
     expect(prompt).toContain("标签以【白板】开头的是这块白板上没勾选的内容");
   });
