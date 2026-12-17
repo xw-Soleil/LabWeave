@@ -192,10 +192,10 @@
   align-items: center;
   gap: var(--ai-s1);
   min-width: 0;
-  max-width: 40%;
-  height: 22px;
-  margin-left: auto;
-  padding: 0 var(--ai-s1);
+  max-width: min(44%, 13rem);
+  height: 28px;
+  margin-inline: var(--ai-s1);
+  padding: 0 var(--ai-s2);
   border: 0;
   border-radius: var(--ai-r1);
   background: transparent;
@@ -819,9 +819,6 @@
   color: var(--ai-muted);
   font-size: var(--ai-fs-1);
 }
-.ai-chip:first-child {
-  max-width: calc(60% - var(--ai-s1));
-}
 .ai-chip svg {
   width: 12px;
   height: 12px;
@@ -942,6 +939,14 @@
   }
 }
 @container (max-width: 280px) {
+  .ai-head {
+    padding-inline: var(--ai-s2) var(--ai-s1);
+  }
+  .ai-source {
+    max-width: 40%;
+    margin-inline: 0;
+    padding-inline: var(--ai-s1);
+  }
   .ai-feed__inner {
     padding-inline: var(--ai-s3);
   }

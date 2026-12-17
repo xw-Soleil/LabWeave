@@ -155,7 +155,11 @@ vi.mock("@/sub/SettingsWindow", () => ({ default: { open: () => {} } }));
 vi.mock("@/sub/SettingsWindow/settings", () => ({ setSettingsInitialPage: () => {} }));
 vi.mock("@/sub/SettingsWindow/LocalAgentsPage", () => ({ useLocalAgentCatalog: () => [[], () => {}] }));
 vi.mock("@/sub/AIWindowLocalAgent", () => ({
-  AISourceMenu: () => null,
+  AISourceMenu: ({ disabled }: { disabled: boolean }) => (
+    <button className="ai-source" disabled={disabled}>
+      Codex
+    </button>
+  ),
   composerMenuTriggerClass: "",
   isLocalAgentReady: () => true,
   LocalAgentContextPanel: () => null,
@@ -235,6 +239,10 @@ it("keeps one conversation while the user switches boards and documents, and han
   expect(AIChatSessionStore.initializeProject).toHaveBeenCalledWith("workbench:folder-chat:/research");
   const source = createConversation.mock.calls[0][3] as AIBoardSource;
   expect(source()).toBe(first);
+  const sourceMenu = container.querySelector<HTMLButtonElement>(".ai-head .ai-source")!;
+  expect(sourceMenu.disabled).toBe(false);
+  expect(sourceMenu.closest("[data-pg-drag-region]")).toBeNull();
+  expect(container.querySelector(".ai-composer .ai-source")).toBeNull();
   expect(container.querySelector(".ai-chips")?.textContent).toContain("first");
   expect(AIChatSessionStore.adoptSessions).toHaveBeenCalledWith("workbench:first", "workbench:folder-chat:/research");
 
@@ -248,6 +256,8 @@ it("keeps one conversation while the user switches boards and documents, and han
   expect(source(first)).toBe(first);
   expect(source()).toBe(second);
   expect(container.querySelector(".ai-chips")?.textContent).toContain("second");
+  expect(container.querySelector(".ai-head .ai-source")).toBe(sourceMenu);
+  expect(sourceMenu.disabled).toBe(true);
   expect(second.aiEngine.prepareProjectReferences).toHaveBeenCalledWith(second);
   expect(AIChatSessionStore.adoptSessions).toHaveBeenCalledWith("workbench:second", "workbench:folder-chat:/research");
 
@@ -260,6 +270,7 @@ it("keeps one conversation while the user switches boards and documents, and han
   mocks.chat.status = "ready";
   await look([second, paper], paper);
   expect(source(first)).toBe(second);
+  expect(sourceMenu.disabled).toBe(false);
   await look([paper], paper);
   expect(source()).toBeUndefined();
   expect(createConversation).toHaveBeenCalledTimes(1);

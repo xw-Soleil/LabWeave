@@ -102,7 +102,7 @@ export function useLocalAgentControls(
   return ready ? controls : emptyControls;
 }
 
-/** 面板标题下面的小下拉：用设置里的接口，还是本机已经装好的某个程序 */
+/** 标题栏里的 AI 来源选择器 */
 export function AISourceMenu({
   catalog,
   onOpen,
@@ -143,7 +143,7 @@ export function AISourceMenu({
         <span className="ai-source__label">{label}</span>
         <ChevronDown />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-60">
+      <DropdownMenuContent align="center" className="w-60">
         <DropdownMenuRadioGroup
           value={backend === "api" ? "api" : agentId}
           onValueChange={(value) => {

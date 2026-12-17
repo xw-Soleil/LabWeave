@@ -567,6 +567,7 @@ function AIChatWorkspace({ host, board, tabId }: { host: Project; board: Project
   const heading = (
     <div
       className="ai-head__where"
+      data-pg-drag-region
       data-pg-docked-tab-id={side ? tabId : undefined}
       title={sessionTitle + "\n" + t("ai.chat.owner", { name: ownerName, ...RAW })}
       onMouseDown={(event) => {
@@ -579,8 +580,9 @@ function AIChatWorkspace({ host, board, tabId }: { host: Project; board: Project
   const closeLabel = t(side ? "shell.closeSidePanel" : "ai.chat.close");
   return (
     <div className="ai-panel">
-      <div data-pg-drag-region className="ai-head">
+      <div className="ai-head">
         {side && tab ? <TabContextMenu tab={tab}>{heading}</TabContextMenu> : heading}
+        <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -644,9 +646,6 @@ function AIChatWorkspace({ host, board, tabId }: { host: Project; board: Project
           conversation={conversation.value}
           contextWindowTokenLimitRef={contextWindowTokenLimitRef}
           catalog={catalog}
-          sourceMenu={
-            <AISourceMenu catalog={catalog} onOpen={refreshCatalog} model={model} disabled={actionsDisabled} />
-          }
           onControllerChange={(controller) => {
             activeChatController.current = controller;
           }}
@@ -775,7 +774,6 @@ function AIChatPanel({
   conversation,
   contextWindowTokenLimitRef,
   catalog,
-  sourceMenu,
   onControllerChange,
   onRequestingChange,
   onSessionSaved,
@@ -791,7 +789,6 @@ function AIChatPanel({
   conversation: AIConversation;
   contextWindowTokenLimitRef: React.RefObject<number | undefined>;
   catalog: LocalAgentInfo[] | null;
-  sourceMenu: React.ReactNode;
   onControllerChange: (controller: ActiveChatController | null) => void;
   onRequestingChange: (requesting: boolean) => void;
   onSessionSaved: (state: AIChatSessionProjectState) => void;
@@ -1468,7 +1465,6 @@ function AIChatPanel({
                 <span className="ai-chip__label">{t("ai.composer.addReading", { title: reading.title, ...RAW })}</span>
               </button>
             )}
-            {sourceMenu}
           </div>
           <Textarea
             ref={textareaRef}
