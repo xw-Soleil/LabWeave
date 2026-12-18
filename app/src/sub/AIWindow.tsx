@@ -22,6 +22,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Project } from "@/core/Project";
+import { chatSourceAtom } from "@/core/research/ReportModel";
 import { isTabVisibleInWorkspace, markResearchPanelTab } from "@/core/research/ResearchSession";
 import {
   AIChatSessionStore,
@@ -393,7 +394,12 @@ function AIChatWorkspace({ host, board, tabId }: { host: Project; board: Project
       (previous) => (previous && isBoardOpen(previous) ? previous : boardRef.current),
     );
     setConversation({ id: ++conversationCount.current, value });
+    const unsubscribe = value.localAgent?.onControls?.((controls) => {
+      if (controls.currentModel || controls.thoughtLevel)
+        store.set(chatSourceAtom, { backend: "localAgent", agentId, controls });
+    });
     return () => {
+      unsubscribe?.();
       void value.localAgent?.dispose();
     };
   }, [host, backend, agentId, agentPath]);
@@ -1062,7 +1068,7 @@ function AIChatPanel({
 
   function switchAgentControl(action: "setMode" | "setModel" | "setThoughtLevel", id: string) {
     if (!localAgent) return;
-    localAgent[action](id).catch((error) =>
+    return localAgent[action](id).catch((error) =>
       toast.error(
         t("ai.composer.switchFailed", {
           detail: error instanceof Error ? error.message : String(error),

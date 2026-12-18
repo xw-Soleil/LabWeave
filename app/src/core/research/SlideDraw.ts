@@ -220,7 +220,7 @@ function counter() {
 }
 
 const pageNumber = (id: number, number: number) =>
-  shapeXml(id, "Page number", PAGE_BOX, {
+  shapeXml(id, "LabWeave Page number", PAGE_BOX, {
     inset: 0,
     text: [{ align: "r", runs: [{ text: String(number), size: 16, color: SLIDE_MUTED }] }],
   });

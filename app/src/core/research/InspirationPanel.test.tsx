@@ -190,6 +190,11 @@ describe("InspirationPage", () => {
       disconnect() {}
     } as unknown as typeof ResizeObserver;
     vi.clearAllMocks();
+    const preferences = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => preferences.get(key) ?? null,
+      setItem: (key: string, value: string) => preferences.set(key, value),
+    });
     mocks.disk.clear();
     mocks.root = "/research/课题";
     mocks.libraryTags = [];
@@ -203,6 +208,7 @@ describe("InspirationPage", () => {
   });
   afterEach(async () => {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
     host.remove();
   });
 
@@ -421,6 +427,72 @@ describe("InspirationPage", () => {
     expect(host.textContent).toContain("inspiration.emptyFiltered");
     await act(async () => byLabel<HTMLButtonElement>("inspiration.clearSearch").click());
     expect(cardTitles()).toHaveLength(2);
+  });
+
+  it("keeps favorites per project on this device without editing shared cards", async () => {
+    const raw = serializeInspirations([
+      card({ id: "a", text: "想法甲" }),
+      card({ id: "b", text: "归档乙", archivedAt: "2026-12-06T10:00:00.000Z" }),
+    ]);
+    mocks.disk.set(file, raw);
+    await render();
+    await act(async () => button("inspiration.status.all")!.click());
+    expect(cardTitles()).toEqual(["想法甲", "归档乙"]);
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.star", cards()[1]).click());
+    expect(byLabel("inspiration.detail")).toBeNull();
+    await act(async () => root.render(null));
+    mocks.root = "/research/新项目";
+    mocks.disk.set(file.replace("课题", "新项目"), raw);
+    await render();
+    await act(async () => button("inspiration.status.starred")!.click());
+    expect(cards()).toHaveLength(0);
+    await act(async () => root.render(null));
+    mocks.root = "/research/课题";
+    await render();
+    await act(async () => button("inspiration.status.starred")!.click());
+    expect(cardTitles()).toEqual(["归档乙"]);
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.unstar").click());
+    expect(cards()).toHaveLength(0);
+    expect(mocks.disk.get(file)).toBe(raw);
+  });
+
+  it("changes layout and order without replacing manual order", async () => {
+    mocks.disk.set(
+      file,
+      serializeInspirations([
+        card({ id: "a", text: "先前记录" }),
+        card({ id: "b", text: "最新记录", createdAt: "2026-12-06T10:00:00.000Z" }),
+      ]),
+    );
+    await render();
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.listView").click());
+    expect(cards()[0].className).not.toContain("h-[248px]");
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.orderRecent").click());
+    expect(cardTitles()).toEqual(["最新记录", "先前记录"]);
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.gridView").click());
+    expect(cards()[0].className).toContain("h-[248px]");
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.orderRecent").click());
+    expect(cardTitles()).toEqual(["先前记录", "最新记录"]);
+    expect(stored().map((item) => item.id)).toEqual(["a", "b"]);
+  });
+
+  it("isolates quick notes and reveals a new capture even when searching favorites", async () => {
+    mocks.disk.set(
+      file,
+      serializeInspirations([
+        card({ id: "a", text: "快速记录" }),
+        card({ id: "b", text: "有图", images: [{ path: "a.png", width: 60, height: 40, alt: "" }] }),
+      ]),
+    );
+    await render();
+    await act(async () => button("inspiration.sourceGroups.quick")!.click());
+    expect(cardTitles()).toEqual(["快速记录"]);
+    await act(async () => button("inspiration.status.starred")!.click());
+    await act(async () => type(byLabel<HTMLInputElement>("inspiration.search"), "找不到"));
+    await act(async () => type(composer(), "新记录"));
+    await act(async () => void press(composer(), "Enter"));
+    await settle();
+    expect(cardTitles()[0]).toBe("新记录");
   });
 
   it("hands the card's text, quote, tags and source to the AI", async () => {

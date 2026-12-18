@@ -73,7 +73,10 @@ describe("local agent model menu", () => {
               controls={{
                 modes: [],
                 currentMode: null,
-                models: [{ id: "neon", name: "Gemini 4 Neon" }],
+                models: [
+                  { id: "neon", name: "Gemini 4 Neon" },
+                  { id: "carbon", name: "Gemini 4 Carbon" },
+                ],
                 currentModel: "neon",
                 commands: [],
                 thoughtLevel: adjustable
@@ -96,12 +99,16 @@ describe("local agent model menu", () => {
       );
     await renderMenu(true);
     const trigger = container.querySelector("button")!;
-    expect(trigger.getAttribute("aria-label")).toContain("思考强度 高");
+    expect(trigger.getAttribute("aria-label")).toContain("Thinking effort High");
     await act(async () => {
       trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    const levels = document.querySelector('[aria-label="思考强度"]');
-    expect(levels?.querySelector('[aria-checked="true"]')?.textContent).toBe("高");
+    const models = document.querySelector('[aria-label="Model"]');
+    await act(async () => models!.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1].click());
+    expect(selectModel).toHaveBeenCalledWith("carbon");
+    selectModel.mockClear();
+    const levels = document.querySelector('[aria-label="Thinking effort"]');
+    expect(levels?.querySelector('[aria-checked="true"]')?.textContent).toBe("High");
     await act(async () => levels!.querySelector<HTMLElement>('[role="menuitemradio"]')!.click());
     expect(selectLevel).toHaveBeenCalledWith("low");
     expect(selectModel).not.toHaveBeenCalled();

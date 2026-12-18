@@ -3,13 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeResourceTabAtom, store, tabsAtom } from "@/state";
-import {
-  BoardPicker,
-  boardPickerFromRailAtom,
-  boardPickerOpenAtom,
-  boardPickerTabIdAtom,
-  toggleBoardPicker,
-} from "./BoardList";
+import { BoardPicker, boardPickerFromRailAtom, boardPickerOpenAtom, toggleBoardPicker } from "./BoardList";
 import { emitResearchEvent, onResearchEvent } from "./ResearchShell";
 
 const mocks = vi.hoisted(() => ({
@@ -84,34 +78,24 @@ describe("board list", () => {
     tab.setAttribute("role", "tab");
     tab.setAttribute("aria-selected", "true");
     tab.dataset.pgDockedTabId = "ai4pde";
-    const arrow = document.createElement("button");
-    arrow.dataset.pgBoardTrigger = "tab";
-    tab.append(arrow);
     host.append(rail, panel, tab);
     const readPanel = vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 40, 240, 600));
     const readRail = vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(new DOMRect(5, 44, 30, 30));
     const readTab = vi.spyOn(tab, "getBoundingClientRect").mockReturnValue(new DOMRect(80, 8, 220, 28));
     await act(async () => toggleBoardPicker(rail));
     expect(store.get(boardPickerFromRailAtom)).toBe(true);
-    expect(store.get(boardPickerTabIdAtom)).toBeUndefined();
     expect(readRail).toHaveBeenCalled();
     expect(readPanel).not.toHaveBeenCalled();
     expect(readTab).not.toHaveBeenCalled();
 
-    await act(async () => toggleBoardPicker(arrow));
-    expect(store.get(boardPickerFromRailAtom)).toBe(false);
-    expect(store.get(boardPickerTabIdAtom)).toBe("ai4pde");
-    expect(readTab).toHaveBeenCalled();
-    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-    await act(async () => toggleBoardPicker(arrow));
+    await act(async () => toggleBoardPicker(rail));
     expect(menu()).toBeNull();
 
     await act(async () => emitResearchEvent("focusWorkspace"));
-    expect(store.get(boardPickerTabIdAtom)).toBe("ai4pde");
-    await act(async () => emitResearchEvent("focusWorkspace"));
-    tab.setAttribute("aria-selected", "false");
-    await act(async () => emitResearchEvent("focusWorkspace"));
     expect(store.get(boardPickerFromRailAtom)).toBe(true);
+    expect(readTab).not.toHaveBeenCalled();
+    expect(menu().textContent).toContain("workspace.new");
+    expect(menu().textContent).toContain("workspace.changeFolder");
   });
 
   it("shows each board name once, marks the current board and disambiguates nested boards by folder", async () => {

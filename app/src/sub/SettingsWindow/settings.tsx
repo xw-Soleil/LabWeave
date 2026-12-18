@@ -542,7 +542,7 @@ function SettingsNavItem({
       onClick={onClick}
       className={cn(
         "focus-visible:ring-ring/50 flex h-7 w-full shrink-0 items-center gap-2 rounded-[6px] px-2 text-left text-[13px] outline-none focus-visible:ring-2",
-        active ? "bg-primary/10 text-primary font-medium" : "text-foreground hover:bg-accent",
+        active ? "bg-foreground/[0.075] text-foreground font-medium" : "text-foreground hover:bg-accent",
       )}
     >
       <Icon className={cn("size-4 shrink-0", !active && "text-muted-foreground")} />

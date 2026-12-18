@@ -140,7 +140,7 @@ export const SNAPSHOT_DIR = ".workbench/快照";
 export const SNAPSHOT_IMAGE_DIR = "图片";
 export const SNAPSHOT_MANIFEST = "清单.json";
 
-/** manual：以前状态条上的相机按钮拍的，现在没有了，旧的照样读；auto：超过 7 天自动拍的；node：定格一个节点时拍的；summary：加节点信息之前做阶段小结时拍的 */
+/** manual：手动快照或回顾草稿；auto：定期快照；node：阶段结束；summary：历史小结。 */
 export type SnapshotReason = "manual" | "auto" | "summary" | "node";
 
 /** 节点的类型：组会、周报、自己复盘 */
@@ -149,6 +149,10 @@ export type NodeType = (typeof NODE_TYPES)[number];
 
 /** 节点：一次阶段小结定格下来的那一刻。之后的对比都和它比，直到下一个节点 */
 export interface SnapshotNode {
+  /** 选择素材时所在的白板。恢复草稿时不能把另一块白板的选择套过来。 */
+  board?: string;
+  /** 用户明确结束的阶段不与同日同类的下一次汇报合并。 */
+  finished?: boolean;
   type: NodeType;
   /** 显示用的名字，例如「2026-11-21 组会」 */
   title: string;
@@ -178,6 +182,8 @@ export interface SnapshotManifest {
   project: string;
   /** 只有定格出来的快照有 */
   node?: SnapshotNode;
+  /** 保存工作进度和生成汇报只增加草稿，不推进基准或封存任务。 */
+  review?: SnapshotNode;
   boards: SnapshotBoard[];
 }
 
@@ -245,11 +251,13 @@ const nodeKey = ({ manifest }: Snapshot) => `${manifest.at.slice(0, 10)} ${manif
  * snapshots 最新的在前，下面几个函数都一样。
  */
 export function baselineOf(snapshots: readonly Snapshot[]): Snapshot | undefined {
-  return snapshots.find(isNode) ?? snapshots.at(-1);
+  const oldest = snapshots.at(-1);
+  return snapshots.find(isNode) ?? (oldest?.manifest.review ? undefined : oldest);
 }
 
 /** 一个节点当初是和哪份快照比的。清单里没记的（加节点信息之前拍的）按它前面的快照现算 */
 export function sinceOf(snapshots: readonly Snapshot[], node: Snapshot): string | undefined {
+  if (node.manifest.review) return node.manifest.review.since;
   if (node.manifest.node) return node.manifest.node.since;
   const older = snapshots.slice(snapshots.findIndex((snapshot) => snapshot.name === node.name) + 1);
   return baselineOf(older)?.name;
@@ -267,7 +275,11 @@ export function nodeSince(snapshots: readonly Snapshot[], type: NodeType, at: st
 /** at 那一天已经定格过的同一种类型的节点（有几份时是最后一份）；没有给 undefined */
 export function nodeOnDay(snapshots: readonly Snapshot[], type: NodeType, at: string): Snapshot | undefined {
   const key = `${at.slice(0, 10)} ${type}`;
-  return snapshots.find((snapshot) => isNode(snapshot) && nodeKey(snapshot) === key);
+  for (const snapshot of snapshots) {
+    if (snapshot.manifest.node?.finished) return undefined;
+    if (isNode(snapshot) && nodeKey(snapshot) === key) return snapshot;
+  }
+  return undefined;
 }
 
 /** 被同一天同类型的后一次定格顶替掉的节点：它的名字 → 顶替它的那份的名字 */
@@ -276,6 +288,10 @@ export function replacedNodes(snapshots: readonly Snapshot[]): Map<string, strin
   const replaced = new Map<string, string>();
   for (const snapshot of snapshots) {
     if (!isNode(snapshot)) continue;
+    if (snapshot.manifest.node?.finished) {
+      latest.clear();
+      continue;
+    }
     const newer = latest.get(nodeKey(snapshot));
     if (newer) replaced.set(snapshot.name, newer);
     else latest.set(nodeKey(snapshot), snapshot.name);

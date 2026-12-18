@@ -16,6 +16,7 @@ import { notifyResearchFilesChanged, ResearchFolder } from "./ResearchFolder";
 import { documentKindOf, type DocumentKind } from "./ResearchShell";
 import { loadAnnotationStore, type PdfAnnotationStore } from "./PdfAnnotationStore";
 import { lastPdfPosition, rememberPdfPosition, type PdfLocation } from "./PdfLastPosition";
+import type { SlideEditor } from "./SlideEditor";
 
 const DocumentView = lazy(() => import("./DocumentView"));
 export const documentText = (key: string, options?: Record<string, unknown>) =>
@@ -78,6 +79,7 @@ export class DocumentTab extends Tab {
   pdfTarget?: PdfTarget;
   /** 看 PPT 时翻到第几页（从 0 数），切走标签页再回来还在这一页 */
   slidesPage = 0;
+  slideEditor?: SlideEditor;
   private loading?: Promise<void>;
   private readonly component = () => (
     <Suspense fallback={<div className="text-muted-foreground p-6">{documentText("loading")}</div>}>
@@ -104,7 +106,7 @@ export class DocumentTab extends Tab {
         [
           { id: "cancel", label: documentText("cancel"), variant: "ghost" },
           { id: "discard", label: documentText("discard"), variant: "destructive" },
-          { id: "save", label: documentText("save") },
+          { id: "save", label: documentText(this.kind === "slides" ? "slides.save" : "save") },
         ],
       );
       if (answer === "save") return (await this.save()) && !this.hasUnsavedChanges;
@@ -117,13 +119,19 @@ export class DocumentTab extends Tab {
   }
 
   override get title() {
+    if (this.kind === "slides") {
+      const report = /(?:^|[\\/])汇报[\\/]([^\\/]+)[\\/]汇报(?:-(\d+))?\.pptx$/i.exec(this.path);
+      if (report) return `${report[1]} · V${report[2] ?? 1}`;
+    }
     return this.path.split("/").at(-1) ?? this.path;
   }
   override get icon() {
     return { markdown: NotebookPen, image: Image, slides: Presentation, pdf: FileText }[this.kind];
   }
   override get hasUnsavedChanges() {
-    return this.pendingAnnotations || (this.markdown?.dirty ?? this.annotations?.dirty ?? false);
+    return (
+      this.pendingAnnotations || (this.markdown?.dirty ?? this.annotations?.dirty ?? this.slideEditor?.dirty ?? false)
+    );
   }
   getComponent() {
     return this.component;
@@ -258,6 +266,33 @@ export class DocumentTab extends Tab {
   }
 
   async save(): Promise<boolean> {
+    if (this.kind === "slides") {
+      const editor = this.slideEditor;
+      if (!editor || this.saving || this.closing) return false;
+      if (!editor.dirty) return true;
+      this.saving = true;
+      this.changed();
+      try {
+        const saved = editor.slides;
+        const [{ encodeSlideChanges }, { saveSlideVersion }] = await Promise.all([
+          import("./SlideEditor"),
+          import("./SlideVersions"),
+        ]);
+        const path = await saveSlideVersion(this.path, await encodeSlideChanges(editor, saved), true);
+        editor.markSaved(saved);
+        // 新文件属于独立版本。切换路径后重读落盘内容，下一次对比以新版为准。
+        if (!editor.dirty) this.slideEditor = undefined;
+        this.rebindPath(path);
+        toast.success(documentText("slides.saved", { name: path.split(/[\\/]/).at(-1) }));
+        return true;
+      } catch (error) {
+        toast.error(documentError(error));
+        return false;
+      } finally {
+        this.saving = false;
+        this.changed();
+      }
+    }
     if (!(await this.finishAnnotationActions())) return false;
     const document = this.kind === "pdf" ? this.annotations : this.markdown;
     if (!document || this.loadingMarkdown || this.loadingAnnotations || this.closing) return false;

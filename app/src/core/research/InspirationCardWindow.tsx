@@ -12,7 +12,6 @@ import { INSPIRATION_KINDS, type InspirationKind } from "./Inspiration";
 import {
   InspirationDetail,
   KIND_ICONS,
-  KIND_TEXT,
   TagChip,
   useInspirations,
   useInspirationText,
@@ -58,7 +57,7 @@ function CardCopyView({ card, problem }: { card: CardCopy; problem: string }) {
         {problem || t("board.missing")}
       </p>
       <span className="flex items-center gap-1.5 text-[12px]">
-        <Icon className={`size-3.5 ${KIND_TEXT[kind]}`} />
+        <Icon className="text-muted-foreground size-3.5" />
         {t(`kinds.${kind}`)}
       </span>
       <p className="leading-[1.55] break-words whitespace-pre-wrap">{card.text || t("board.untitled")}</p>

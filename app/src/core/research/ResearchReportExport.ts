@@ -191,17 +191,18 @@ const backgroundXml = (color: string | undefined) =>
 export async function createReportPptx(document: ReportDocument): Promise<Uint8Array> {
   const pages = slidePages(document);
   const palette = slidePalette(document);
-  const writer = new ZipWriter(new Uint8ArrayWriter());
+  // 部分 Office 阅读器要求未压缩条目的大小和校验值直接写在 ZIP 本地头里。
+  const writer = new ZipWriter(new Uint8ArrayWriter(), { dataDescriptor: false });
   const add = (path: string, value: string | Uint8Array) =>
     writer.add(path, new Uint8ArrayReader(typeof value === "string" ? new TextEncoder().encode(value) : value), {
       level: 0,
     });
   const usedImages = [...new Map(pages.flatMap((page) => page.images).map((image) => [image.id, image])).values()];
-  const noted = pages.map((page) => page.notes.trim().length > 0);
+  // 封面、目录等空白备注也预留可编辑的正文占位框。
   const slideType = "application/vnd.openxmlformats-officedocument.presentationml";
   await add(
     "[Content_Types].xml",
-    `${declaration}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/ppt/presentation.xml" ContentType="${slideType}.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${slideType}.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${slideType}.slideLayout+xml"/><Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="${slideType}.notesMaster+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>${pages.map((_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="${slideType}.slide+xml"/>`).join("")}${pages.map((_, i) => (noted[i] ? `<Override PartName="/ppt/notesSlides/notesSlide${i + 1}.xml" ContentType="${slideType}.notesSlide+xml"/>` : "")).join("")}</Types>`,
+    `${declaration}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/ppt/presentation.xml" ContentType="${slideType}.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${slideType}.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${slideType}.slideLayout+xml"/><Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="${slideType}.notesMaster+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/ppt/theme/theme2.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>${pages.map((_, i) => `<Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="${slideType}.slide+xml"/>`).join("")}${pages.map((_, i) => `<Override PartName="/ppt/notesSlides/notesSlide${i + 1}.xml" ContentType="${slideType}.notesSlide+xml"/>`).join("")}</Types>`,
   );
   await add("_rels/.rels", relations([{ id: "rId1", type: "officeDocument", target: "ppt/presentation.xml" }]));
   await add(
@@ -259,12 +260,9 @@ export async function createReportPptx(document: ReportDocument): Promise<Uint8A
           type: "image",
           target: `../media/${image.filename}`,
         })),
-        ...(noted[index]
-          ? [{ id: "rIdNotes", type: "notesSlide", target: `../notesSlides/notesSlide${number}.xml` }]
-          : []),
+        { id: "rIdNotes", type: "notesSlide", target: `../notesSlides/notesSlide${number}.xml` },
       ]),
     );
-    if (!noted[index]) continue;
     await add(`ppt/notesSlides/notesSlide${number}.xml`, notesSlideXml(page.notes.trim()));
     await add(
       `ppt/notesSlides/_rels/notesSlide${number}.xml.rels`,

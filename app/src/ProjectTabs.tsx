@@ -1,14 +1,13 @@
 import { Vector } from "@graphif/data-structures";
 import { cn } from "@udecode/cn";
 import { useAtomValue } from "jotai";
-import { ChevronDown, FolderOutput, Waypoints, X } from "lucide-react";
+import { FolderOutput, Waypoints, X } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import TabContextMenu from "./components/tab-context-menu";
 import { displayWorkspaceName, FileName } from "./components/ui/file-name";
 import { Project, ProjectState } from "./core/Project";
-import { boardPickerTabIdAtom, toggleBoardPicker } from "./core/research/BoardList";
 import { findResearchPanelTab } from "./core/research/ResearchSession";
 import { finishSideDrop, previewSideDrop, sideDropPreviewAtom } from "./core/research/SidePanelDrag";
 import { isTemporaryWorkspace } from "./core/research/TemporaryWorkspace";
@@ -71,7 +70,6 @@ export const ProjectTabs = memo(function ProjectTabs({
   // 换了研究文件夹，哪些白板算「文件夹外」也跟着变
   const [, setResearchRoot] = useState(Settings.researchFolderPath);
   const activeResourceTab = useAtomValue(activeResourceTabAtom);
-  const pickerTabId = useAtomValue(boardPickerTabIdAtom);
   const { t } = useTranslation("research");
   const overflow = useOverflowEdges(tabsContainerRef, tabs.map((tab) => tab.id).join("\n"));
 
@@ -263,23 +261,6 @@ export const ProjectTabs = memo(function ProjectTabs({
                     <span className="shrink-0">·</span>
                     <FileName name={shown(label.context)} title={shown(label.title)} />
                   </span>
-                )}
-                {project && active && !side && !strip && (
-                  <button
-                    type="button"
-                    data-pg-board-trigger="tab"
-                    aria-label={t("workspace.switchBoard")}
-                    aria-haspopup="dialog"
-                    aria-expanded={pickerTabId === tab.id}
-                    title={t("workspace.switchBoard")}
-                    className="text-muted-foreground hover:bg-foreground/10 -mx-1 flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-[5px]"
-                    onMouseDown={(event) => {
-                      if (event.button === 0) event.stopPropagation();
-                    }}
-                    onClick={(event) => toggleBoardPicker(event.currentTarget)}
-                  >
-                    <ChevronDown className="size-3.5" />
-                  </button>
                 )}
                 {tab.closable && (
                   <button

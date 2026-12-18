@@ -1386,16 +1386,16 @@ settings:
   aiLocalAgent:
     title: 本機 AI 程序
     description: |
-      來源選「本機 AI 程序」時用哪一個。標「未實測」的還沒試過，可能連不上
+      選擇聊天時使用的本機 AI 程序
     options:
       codex: Codex
       claude: Claude Code
       antigravity: Antigravity
-      gemini: Gemini CLI（未實測）
-      kimi: Kimi Code（未實測）
-      cursor: Cursor（未實測）
-      opencode: OpenCode（未實測）
-      qodercn: Qoder CN（未實測）
+      gemini: Gemini CLI
+      kimi: Kimi Code
+      cursor: Cursor
+      opencode: OpenCode
+      qodercn: Qoder CN
   aiApiFormat:
     title: AI 接口格式
     description: |
@@ -3091,6 +3091,43 @@ research:
     openSystem: 用系統程序打開
     slides:
       page: "{{page}} / {{total}}"
+      sources:
+        title: 素材
+        loading: 正在讀取素材…
+        missing: 未找到與這版 PPT 對應的有效來源清單。外部改稿需要重新核對引用。
+        inherited: "素材來自《{{name}}》。本頁引用按當前講稿中的編號匹配，請核對修改後的內容。"
+        copyFailed: 已保存 PPT，未能複製來源清單。可在上一版查看素材。
+        refresh: 重新讀取
+        model: 生成模型
+        strategy: 生成方式
+        unknown: 未記錄
+        current: 本頁講稿引用（{{count}}）
+        empty: 本頁講稿沒有標註來源編號。
+        unmatched: 講稿中有 {{count}} 個編號未在來源清單中找到。
+        used: 本次彙報的其他引用（{{count}}）
+        unused: 未引用的素材（{{count}}）
+        unavailable: 無法在當前項目或文獻庫中定位這條素材。
+      formula:
+        title: 插入公式文本
+        input: 用簡易 LaTeX 輸入公式
+        preview: 插入預覽
+        example: 插入示例
+        hint: 在 PowerPoint 中可繼續編輯普通文字。堆疊分式等複雜排版需用 PowerPoint 的公式工具。
+        unsupported: 請檢查括號、命令和上下標。部分符號沒有對應的 Unicode 上下標。
+        insert: 添加到當前文本框
+      versions:
+        title: 版本記錄
+        current: 當前
+        refresh: 刷新版本
+        import: 導入外部改稿
+        importing: 正在導入…
+        help: 將 PowerPoint 或外部 AI 修改的 .pptx 原樣存為新版本，保留已有文件。
+        outside: 請在當前研究文件夾內打開彙報，保存時不能經過符號鏈接。
+        missing: 原文件已移動或刪除，請重新打開。
+        noName: 沒有可用的版本號，請檢查所在文件夾。
+        invalid: 請選擇可讀取的 .pptx 文件。
+        readFailed: 無法讀取版本記錄。{{error}}
+        importFailed: 導入失敗。{{error}}
       slide: 第 {{page}} 頁
       previous: 上一頁
       next: 下一頁
@@ -3098,8 +3135,42 @@ research:
       reload: 重新讀取
       empty: 這份 PPT 裡沒有頁。
       unsupported: 預覽畫不出這一塊
-      hint: 這裡只是預覽，文字換行可能和 PowerPoint 裡略有出入；要修改請用系統程序打開。
-      partial: 有 {{count}} 處內容畫不出來或只畫了大概，以 PowerPoint 裡的為準。
+      hint: 另存新版會保留原文件
+      partial: "預覽差異 · {{count}} 處"
+      detail: 部分圖表、組合圖形或特殊效果無法完整預覽。原文件仍保留這些內容，請用 PowerPoint 檢查放映效果。
+      save: 另存新版
+      export: 導出 PPTX 副本
+      exists: 已有同名文件，請選一個新的文件名
+      preview: 預覽
+      saved: 已另存為 {{name}}
+      external: 原文件在外部有更新。已保留當前編輯，另存新版後可從版本記錄打開外部修改的文件。
+      pages: 幻燈片
+      up: 上移一頁
+      down: 下移一頁
+      format: 格式
+      assistant: AI 助手
+      history: 版本
+      tools: 顯示或隱藏編輯工具
+      undo: 撤銷
+      redo: 重做
+      original: 原稿
+      compare: 對比原稿
+      back: 返回編輯
+      content: 文字內容
+      picture: 圖片
+      select: 點擊頁面中的文字或圖片進行編輯。可拖動對象，或拖動右下角調整大小。組合、公式對象和母版需在 PowerPoint 中修改。
+      bold: 加粗
+      left: 左對齊
+      center: 居中
+      right: 右對齊
+      geometry: 位置與尺寸（像素）
+      w: 寬
+      h: 高
+      nudge: 拖動時自動吸附，按住 Alt 可停用。方向鍵微調，按住 Shift 每次移動 10 像素。圖片等比縮放。
+      restore: 恢復對象原始佈局
+      alignPage: 對齊到頁面
+      addNotes: 添加這一頁的演講備註…
+      noNotes: 此頁缺少可編輯的備註框，請在 PowerPoint 中添加後重新導入。
     image:
       openInTab: 在新標籤頁打開
       clickHint: "{{key}} 點擊"
@@ -3268,8 +3339,8 @@ research:
       ai: 聊天
       files: 文件
       library: 文獻庫
-      summary: 階段總結
-      summaryNeedsWorkspace: 階段總結（打開白板後可用）
+      summary: 階段回顧
+      summaryNeedsWorkspace: 階段回顧（打開白板後可用）
       tasks: 任務
       inspiration: 靈感庫
       settings: 設置
@@ -3323,6 +3394,8 @@ research:
     fitTitle: 適應視野
   menu:
     title: 菜單
+    showInFolder: 打開所在文件夾
+    recentLimit: 只顯示最近 {{count}} 個文件
     keyBindsGroup:
       title: 科研工作臺
       description: 白板、聊天和文件面板的快捷鍵。在側邊面板或輸入框裡也能用。
@@ -3996,6 +4069,30 @@ research:
     inputPlaceholderFolder: 問問研究文件夾裡的材料…
     link:
       confirm: 用瀏覽器打開這個鏈接？
+    slideAssistant:
+      title: AI 助手
+      context: 僅發送本頁可提取的文字、講稿和你的要求，不含圖片。
+      suggestions: 修改建議
+      logic: 梳理邏輯
+      sources: 檢查引用
+      scope: 僅檢查本頁引用與講稿是否一致。請另行核對文獻原文。
+      text: 改寫選中內容
+      notes: 起草講稿
+      select: 選中可編輯的文本框即可改寫。
+      prompt: 補充要求（可選）
+      cancel: 取消生成
+      again: 重新生成
+      preview: 生成預覽
+      ask: 獲取建議
+      original: 原文
+      replacement: 建議稿（可編輯）
+      applyText: 替換選中文字
+      applyNotes: 應用到講稿
+      noNotes: 此頁沒有可編輯的備註，生成後可複製到 PowerPoint。
+      copyNotes: 複製講稿
+      copied: 已複製講稿
+      stale: 頁面內容已變更，請重新生成。
+      tooLong: 本頁文字和講稿過長，請精簡後再試。
     composer:
       board: AI 現在讀寫的是白板「{{name}}」。切到別的白板，下一條消息就換成那一塊；已經在跑的任務不受影響
       selected: 已選 {{count}} 個
@@ -4003,15 +4100,19 @@ research:
       removeSelected: 這條消息不帶選中的內容
       source: 使用的 AI
       sourceNotReady: 設置未完成
-      model: 模型
-      thoughtLevel: 思考強度
+      model: Model
+      followChat: Follow chat
+      loadModels: Choose model
+      loadingModels: Loading models…
+      defaultModel: Default
+      thoughtLevel: Thinking effort
       thoughtLevels:
-        none: 關閉
-        low: 低
-        medium: 中
-        high: 高
-        xhigh: 超高
-        max: 最高
+        none: None
+        low: Low
+        medium: Medium
+        high: High
+        xhigh: Extra High
+        max: Max
       mode: 權限模式
       send: 發送
       stop: 停止
@@ -4203,7 +4304,6 @@ research:
     localAgent:
       api: AI 接口
       localGroup: 本機 AI 程序
-      untested: 未實測
       missing: 沒找到
       noneFound: 還沒找到裝好的程序
       searching: 正在查找…
@@ -4245,7 +4345,7 @@ research:
     counts: "新 {{added}} · 改 {{edited}} · 刪 {{removed}}"
     sinceNodeHint: "與「{{title}}」的快照對比：新增的卡片有描邊，修改過的右上角有圓點，已刪除的保留淡影"
     sinceFirstHint: "尚未總結，暫與最早的快照（{{time}}）對比：新增的卡片有描邊，修改過的右上角有圓點，已刪除的保留淡影"
-    none: 暫無快照。在左側欄的「階段總結」中保存一次快照後，才能查看「本階段變更」
+    none: 暫無對比起點。在「階段回顧」中結束階段後，即可從這裡查看新變更
     failed: "快照沒拍成：{{error}}"
     errors:
       noProject: 還沒有選項目文件夾，拍不了快照
@@ -4260,7 +4360,7 @@ research:
   lookback:
     open: 歷史階段
     openHint: 查看上一階段保存快照時這塊白板的樣子，並標出它相對再上一階段新增、修改、刪除的內容；可以逐個階段往前查看
-    noNodeHint: 完成一次階段總結後才能查看歷史階段
+    noNodeHint: 結束一個階段後即可查看歷史階段
     tabName: "歷史階段 · {{node}} · {{board}}"
     previous: 上一階段
     next: 下一階段
@@ -4279,12 +4379,20 @@ research:
       noBoard: 這個階段保存快照時還沒有這塊白板（或者它當時用的是別的名字）
   inspiration:
     title: 靈感庫
+    star: 收藏到本機
+    unstar: 取消收藏
+    gridView: 卡片視圖
+    listView: 列表視圖
+    orderManual: 手動排序
+    orderRecent: 最新創建
     noProject: 先選一個項目，再用靈感庫
     kinds:
       idea: 想法
       question: 疑問
       todo: 待辦
     status:
+      all: 全部靈感
+      starred: 本機收藏
       open: 待整理
       placed: 已上白板
       archived: 歸檔
@@ -4292,6 +4400,7 @@ research:
       ai: 聊天
       other: 其他
     sourceGroups:
+      quick: 快速記錄
       doc: 論文和筆記
       board: 白板
       web: 網頁和論壇
@@ -4520,7 +4629,7 @@ research:
     imageCount: "{{count}} 張圖"
     panel:
       title: 進展記錄
-      subtitle: 上次階段總結之後記的在「進行中」，階段總結時封存成一份，未完成的任務帶到下一階段
+      subtitle: 結束階段時封存當前記錄，未完成的任務帶到下一階段。生成彙報時仍可繼續修改記錄
       choose: 選擇階段
       current: 進行中
       sealed: 封存的，只能看
@@ -4582,7 +4691,32 @@ research:
       tooManyImages: 一次最多選 12 張圖片
       clipboardImageFailed: 剪貼板裡的圖片讀不出來
   stageReview:
-    title: 階段總結 · 整理
+    title: 階段回顧
+    reviewGroups:
+      title: 白板分組
+      highlights: 階段重點
+      changed: 變更
+      all: 全選分組
+      clear: 取消全選
+      ungrouped: 未分組
+      locate: "定位到{{title}}"
+      include: "納入{{title}}"
+      details: "查看{{title}}的素材"
+      count: "已選 {{picked}} / {{total}} 項"
+    compare: 選擇對比起點
+    defaultBase: 使用默認起點
+    snapshot: 快照
+    strategy: 生成方式
+    strategies:
+      auto: 自動選擇生成方式
+      guided: 分步引導
+      creative: 自由設計
+      template: 固定模板
+    finish: 結束階段…
+    cancel: 取消
+    finishHint: 結束後將封存當前記錄，未完成的任務帶到下一階段。之後的變更從這裡起算。
+    confirmFinish: 確認結束階段
+    savedDraft: 已保存快照，對比起點保持不變
     sinceNode: "與「{{title}}」的快照對比"
     sinceFirst: "尚未總結，與最早的快照（{{time}}）對比"
     sinceNothing: 還沒有快照，白板上的卡片都算新加的
@@ -4603,9 +4737,9 @@ research:
     notePlaceholder: 這次想講什麼？敲幾句大白話就行，可以不填
     type: 這次是
     picked: "講 {{picked}} / {{total}}"
-    freeze: 僅保存快照
-    freezeHint: 保存本階段的快照，不生成彙報。之後的變更從這裡起算
-    summarize: 保存快照並生成彙報
+    freeze: 保存快照
+    freezeHint: 保存當前選擇和備註，可繼續修改本階段的彙報
+    summarize: 生成彙報
     summarizeHint: 保存快照後在後臺生成報告和 PPT，存入項目的「彙報」文件夾
     frozen: "已保存「{{title}}」的快照，之後的變更從這裡起算"
     leave: 退出整理
@@ -4637,6 +4771,12 @@ research:
       busy: 上一份彙報還在生成，等它完成或取消後再試。這次可以先「僅保存快照」
       nothingPicked: 一條都沒勾，也沒寫想講什麼，沒有可以寫的。勾幾條或者敲兩句再試
       aiNotConfigured: 還沒配好 AI 接口。先在設置的「AI」裡填好接口和模型；這次可以先「僅保存快照」
+      modelLoading: 正在切換模型，請稍後重試
+      modelUnavailable: 選定的模型或思考強度已不可用，請重新選擇
+      agentFolder: 請先打開研究文件夾，再使用本機 AI
+      agentLogin: 請先登錄所選的本機 AI 程序
+      agentUnavailable: 無法連接所選的本機 AI，請檢查安裝路徑和登錄狀態
+      agentPermissions: 請先將本機 AI 切換到需要確認文件修改的權限模式
       rateLimited: AI 接口說請求太頻繁，過一會兒再試
       network: 連不上 AI 接口，檢查網絡和接口設置
       rejected: AI 接口拒絕了這次請求，檢查模型名和接口設置
@@ -4688,8 +4828,57 @@ research:
     tabs:
       settings: 設置
       keybinds: 快捷鍵
-      menus: 餅狀菜單
+      menus: 快捷操作菜單
       about: 關於
+    shortcuts:
+      search: 常用與搜索
+      common: 常用快捷鍵
+      placeholder: 搜索命令或快捷鍵
+      results: 搜索結果（{{count}} 項）
+      empty: 沒找到匹配的快捷鍵
+      advanced: 高級搜索
+      syntax: |-
+        直接輸入可模糊搜索。空格表示同時匹配，| 表示任選其一。
+        = 精確匹配，' 包含，! 排除。
+        ^ 匹配開頭，$ 匹配結尾，!^ 和 !$ 反向匹配。
+      enabled: 啟用
+      toggle: 啟用「{{name}}」快捷鍵
+      overlap: 與 {{count}} 個快捷鍵重疊
+      overlapTitle: 與 {{key}} 重疊的快捷鍵
+      overlapHelp: 按鍵完全相同時會同時執行這些命令。一個快捷鍵是另一個的開頭時，會執行較短的那個。
+      resetAll: 重置全部快捷鍵
+      resetAllConfirm: 將所有按鍵和啟用狀態恢復為默認值？
+      resetKeys: 僅重置按鍵
+      resetKeysConfirm: 恢復默認按鍵並保留當前啟用狀態？
+      resetEnabled: 僅重置啟用狀態
+      resetEnabledConfirm: 恢復默認啟用狀態並保留當前按鍵？
+      restart: 重啟軟件後 {{key}} 才會生效
+      close: 關閉
+    quickMenu:
+      title: 白板快捷操作
+      help: 選好常用操作並設置觸發鍵。在白板上按住這個鍵，將鼠標移向要執行的操作，然後鬆開按鍵。
+      new: 新建菜單
+      defaultName: 快捷操作 {{number}}
+      name: 菜單名稱
+      enabled: 啟用
+      disabledHint: 關閉後，按下觸發鍵不會打開菜單。
+      trigger: 觸發按鍵
+      unassigned: 未設置觸發鍵
+      missingKey: 請錄入觸發按鍵。
+      invalidKey: 最後一個按鍵需要能鬆開，請換用鍵盤鍵或鼠標按鍵。
+      duplicateKey: 另一個快捷操作菜單已使用這個按鍵。
+      shortcutConflict: 此按鍵已綁定其他快捷鍵。
+      delete: 刪除菜單
+      confirmDelete: 刪除快捷操作菜單？
+      deleteHelp: 將永久刪除「{{name}}」及其配置。
+      preview: 菜單預覽
+      previewHelp: 拖動操作調整位置，懸停後點 × 移除。
+      addHint: 從列表中選擇要添加的操作
+      add: 添加操作
+      search: 搜索操作
+      empty: 沒有匹配的操作
+      remove: 移除「{{name}}」
+      unavailable: "{{name}}（不可用）"
     close: 關閉 (Esc)
     searchPlaceholder: 搜索設置
     clearSearch: 清空搜索
@@ -4850,7 +5039,6 @@ research:
     localAgents:
       intro: 用你自己在這臺電腦上裝好、登錄好的 AI 程序。Claude Code 的用量按 Anthropic 的規則算在你的訂閱裡。
       adapterNote: Codex 和 Claude Code 要經過「轉接器」才能接進來，轉接器已隨 LabWeave 自帶，不用另外安裝。在這臺電腦上裝好本體並登錄後，回到這裡就會顯示「已找到」。
-      untested: 未實測
       state:
         found: 已找到
         custom: 手動指定

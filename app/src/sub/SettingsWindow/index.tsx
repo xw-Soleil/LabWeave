@@ -6,7 +6,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { store } from "@/state";
 import { cn } from "@/utils/cn";
 import { atom, useAtomValue } from "jotai";
-import { Info, Keyboard, type LucideIcon, Menu, Settings, X } from "lucide-react";
+import { Info, Keyboard, type LucideIcon, MousePointer2, Settings, X } from "lucide-react";
 import { Tabs as TabsPrimitive } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -28,7 +28,7 @@ type TabName =
 const researchDialogTabs: { value: SettingsDialogTab; icon: LucideIcon }[] = [
   { value: "settings", icon: Settings },
   { value: "keybinds", icon: Keyboard },
-  { value: "menus", icon: Menu },
+  { value: "menus", icon: MousePointer2 },
   { value: "about", icon: Info },
 ];
 
@@ -36,7 +36,7 @@ function researchDialogTab(tab: TabName): SettingsDialogTab {
   return researchDialogTabs.some((it) => it.value === tab) ? (tab as SettingsDialogTab) : "settings";
 }
 
-/** 原版的「个性化」页拆开了：主题、动画、音效在「设置 → 外观」，右键菜单和饼状菜单在「菜单」 */
+/** 兼容原来的「个性化」入口，主题、动画、音效已移至「设置 → 外观」。 */
 function resolveRequestedTab(tab: TabName): SettingsDialogTab {
   if (tab === "customization") {
     setSettingsInitialPage("appearance");
@@ -94,7 +94,7 @@ function ResearchSettingsDialog({ overlayId }: { overlayId?: string }) {
             event.preventDefault();
           }
         }}
-        className="flex h-[640px] max-h-[85vh] w-[880px] max-w-[90vw] flex-col gap-0 overflow-hidden rounded-[12px] p-0 shadow-xl outline-none sm:max-w-[90vw]"
+        className="flex h-[640px] max-h-[85vh] w-[880px] max-w-[90vw] flex-col gap-0 overflow-hidden rounded-[12px] p-0 shadow-xl outline-none [--primary-foreground:var(--background)] [--primary:var(--foreground)] [--ring:var(--foreground)] sm:max-w-[90vw]"
       >
         <Tabs
           value={tab}
@@ -103,14 +103,14 @@ function ResearchSettingsDialog({ overlayId }: { overlayId?: string }) {
         >
           <div className="border-border flex h-10 shrink-0 items-center gap-2 border-b px-2">
             <DialogTitle className="sr-only">{t("settings.dialogTitle")}</DialogTitle>
-            <TabsPrimitive.List className="flex items-center gap-1">
+            <TabsPrimitive.List className="flex min-w-0 items-center gap-1 overflow-x-auto">
               {researchDialogTabs.map(({ value, icon: Icon }) => (
                 <TabsPrimitive.Trigger
                   key={value}
                   value={value}
                   className={cn(
-                    "focus-visible:ring-ring/50 text-muted-foreground flex h-7 items-center gap-2 rounded-[6px] px-2 text-[13px] font-medium outline-none focus-visible:ring-2",
-                    "hover:bg-accent hover:text-foreground data-[state=active]:bg-primary/10 data-[state=active]:text-primary",
+                    "focus-visible:ring-ring/50 text-muted-foreground flex h-7 shrink-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                    "hover:bg-accent hover:text-foreground data-[state=active]:bg-foreground/[0.075] data-[state=active]:text-foreground",
                   )}
                 >
                   <Icon className="size-4" />

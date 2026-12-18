@@ -7,17 +7,19 @@ import { atom, useAtomValue } from "jotai";
 import { Check, FileText, FolderOpen, LoaderCircle, Presentation, RefreshCw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import type { ReportModel } from "./ReportModel";
 import { retryResearchReportExport, type ReportProgress, type ResearchReportResult } from "./ResearchReport";
 
 /*
  * 汇报在后台生成：任务的状态，和窗口左下角的小条（进度、取消、打开报告和 PPT、导出失败后重新导出）。
- * 报告和 PPT 都在标签页里打开（PPT 是预览，见 SlidesView.tsx）。
+ * 报告和 PPT 都在标签页里打开。
  * 任务状态和小条出自同伴 cleverfool-rnh 的 PR（xw-Soleil/LabWeave 第 1 号）里的 ResearchProgressDialog.tsx；
  * 他那个选周、填重点的对话框没有搬，材料在阶段小结整理时就挑好了（StageReviewTray.tsx）。
  */
 
 export interface ReportTask {
   root: string;
+  model?: ReportModel;
   /** 节点的名字：2026-11-21 组会 */
   title: string;
   state: "running" | "done" | "failed" | "cancelled";
@@ -53,7 +55,7 @@ async function openReport(path: string) {
   await openDocumentFile(path);
 }
 
-/** 跑完以后：报告在标签页里打开 */
+/** 跑完以后直接进入汇报工作区，文字报告仍可从任务条打开。 */
 function finish(
   update: (patch: Partial<ReportTask>) => void,
   signal: AbortSignal,
@@ -64,9 +66,15 @@ function finish(
       update({ state: "cancelled" });
       return;
     }
-    update({ state: "done", result, error: undefined, retryJobId: undefined });
+    update({
+      state: "done",
+      result,
+      ...(result.model && { model: result.model }),
+      error: undefined,
+      retryJobId: undefined,
+    });
     onDone?.(result);
-    void openReport(result.markdownPath).catch(fail);
+    void openReport(result.pptxPath).catch(fail);
   };
 }
 
@@ -76,6 +84,7 @@ function finish(
  */
 export function startReportTask(options: {
   root: string;
+  model?: ReportModel;
   title: string;
   run: (signal: AbortSignal, onProgress: (progress: ReportProgress) => void) => Promise<ResearchReportResult>;
   /** 生成好了（没被取消）时调一次 */
@@ -91,6 +100,7 @@ export function startReportTask(options: {
   };
   store.set(reportTaskAtom, {
     root: options.root,
+    model: options.model,
     title: options.title,
     state: "running",
     progress: { stage: "collecting" },
@@ -138,7 +148,14 @@ export function ReportTaskBar() {
     translate(`report.${key}`, { ...options, interpolation: { escapeValue: false } });
   const running = task.state === "running";
   const text = running
-    ? t(`stage.${task.progress.stage}`)
+    ? [
+        t(`stage.${task.progress.stage}`),
+        task.model?.backend === "localAgent"
+          ? task.model.modelName || task.model.agentName || task.model.agentId
+          : task.model?.model,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : task.state === "failed"
       ? t("task.failed", { error: task.error ?? "" })
       : t(`task.${task.state}`, { title: task.title });

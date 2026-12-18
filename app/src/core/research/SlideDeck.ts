@@ -47,6 +47,8 @@ export interface DeckText {
 }
 
 interface Frame {
+  /** 仅标识幻灯片自身的独立对象，母版、组合及复杂对象保持只读。 */
+  editId?: string;
   x: number;
   y: number;
   w: number;
@@ -58,6 +60,7 @@ interface Frame {
 export type DeckShape =
   | (Frame & {
       kind: "box";
+      pageNumber?: boolean;
       /** 圆角的像素；"ellipse" 是椭圆 */
       radius: number | "ellipse";
       fill?: string;
@@ -82,6 +85,9 @@ export type DeckShape =
   | (Frame & { kind: "missing" });
 
 export interface DeckSlide {
+  part?: string;
+  notesPart?: string;
+  relationId?: string;
   background: string;
   shapes: DeckShape[];
   /** 备注里的讲稿 */
@@ -91,6 +97,7 @@ export interface DeckSlide {
 }
 
 export interface SlideDeck {
+  main?: string;
   width: number;
   height: number;
   slides: DeckSlide[];
@@ -652,6 +659,7 @@ async function shapesOf(
   const shapes: DeckShape[] = [];
   for (const element of kids(tree)) {
     const name = element.localName;
+    const direct = !onlyFixed && tree?.localName === "spTree";
     if (name === "AlternateContent") {
       shapes.push(...(await shapesOf(kid(element, "Fallback") ?? kid(element, "Choice"), context, place, onlyFixed)));
       continue;
@@ -725,6 +733,17 @@ async function shapesOf(
       shapes.push({
         kind: "box",
         ...frame,
+        ...(direct &&
+          own &&
+          !frame.rotate &&
+          text &&
+          !element.getElementsByTagNameNS("*", "oMath").length &&
+          !element.getElementsByTagNameNS("*", "fld").length && {
+            editId: path(element, "nvSpPr", "cNvPr")?.getAttribute("id") ?? undefined,
+            ...(path(element, "nvSpPr", "cNvPr")?.getAttribute("name") === "LabWeave Page number" && {
+              pageNumber: true,
+            }),
+          }),
         radius: !preset
           ? 0
           : ROUND.test(preset)
@@ -747,6 +766,7 @@ async function shapesOf(
       }
       const frame = place(own);
       const describe = path(element, "nvPicPr", "cNvPr");
+      if (direct && !frame.rotate) frame.editId = describe?.getAttribute("id") ?? undefined;
       shapes.push(
         await pictureOf(
           path(element, "blipFill", "blip")?.getAttributeNS(
@@ -759,7 +779,7 @@ async function shapesOf(
         ),
       );
       const stroke = strokeOf(kid(element, "spPr"), kid(element, "style"), context);
-      if (stroke) shapes.push({ kind: "box", ...frame, radius: 0, stroke });
+      if (stroke) shapes.push({ kind: "box", ...frame, editId: undefined, radius: 0, stroke });
       continue;
     }
     if (name === "graphicFrame") {
@@ -851,6 +871,7 @@ export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
     if (!presentation) throw new Error("slidesUnreadable");
     const size = kid(presentation, "sldSz");
     const deck: SlideDeck = {
+      main,
       width: px(num(size, "cx") ?? 12192000),
       height: px(num(size, "cy") ?? 6858000),
       slides: [],
@@ -900,10 +921,17 @@ export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
         shapes.push(...(await shapesOf(level.tree, await contextFor(level.part), (frame) => frame, level.fixed)));
       }
       const notesPart = await pack.related(part, "notesSlide");
+      const notesRoot = notesPart ? (await pack.xml(notesPart))?.documentElement : undefined;
+      const bodies = kids(path(notesRoot, "cSld", "spTree"), "sp").filter(
+        (s) => path(s, "nvSpPr", "nvPr", "ph")?.getAttribute("type") === "body" && kid(s, "txBody"),
+      );
       deck.slides.push({
+        part,
+        relationId: item.getAttributeNS(relationship, "id") ?? undefined,
+        ...(bodies.length === 1 && { notesPart }),
         background: background?.color ?? "rgb(255, 255, 255)",
         shapes: background?.picture ? [background.picture, ...shapes] : shapes,
-        notes: notesPart ? notesText((await pack.xml(notesPart))?.documentElement) : "",
+        notes: notesText(notesRoot),
         skipped: tally.skipped,
       });
     }

@@ -110,9 +110,10 @@ function fixture(configure?: (app: AgentApp) => void, createApp: () => AgentApp 
   const permissions: (LocalAgentPermissionRequest | null)[] = [];
   const updates: SessionUpdate[] = [];
   const controls: LocalAgentSessionControls[] = [];
-  const start = async (agentId: LocalAgentId = "codex") => {
+  const start = async (agentId: LocalAgentId = "codex", denyPermissions = false) => {
     const connection = await LocalAgentConnection.start(stream, {
       agent: { ...info, id: agentId },
+      denyPermissions,
       onStatus: (s) => statuses.push(s),
       onControls: (c) => controls.push(c),
       onPermissionRequest: (r) => permissions.push(r),
@@ -457,6 +458,7 @@ describe("LocalAgent session controls", () => {
     const connection = await f.start();
     await connection.openSession(session);
     expect(f.controls.at(-1)?.currentModel).toBe("gpt-6-astra[xhigh]");
+    expect(f.controls.at(-1)?.modelReadOnly).toBe(true);
     expect(f.controls.at(-1)?.models[0]).toMatchObject({ id: "gpt-6-astra[xhigh]", name: "6 Astra (xhigh)" });
     await expect(connection.setModel("gpt-6.1-sol[low]")).rejects.toMatchObject({ reason: "protocol" });
     expect(f.setConfig).not.toHaveBeenCalled();
@@ -930,6 +932,19 @@ const nonWhiteboardTools = [
 ] satisfies Partial<RequestPermissionRequest["toolCall"]>[];
 
 describe("LocalAgent permissions", () => {
+  it("后台汇报拒绝白板工具的权限请求，不自动授权或等待聊天面板确认", async () => {
+    const f = fixture();
+    const connection = await f.start("claude", true);
+    await connection.openSession(session);
+    const result = f.peer.client.request(
+      methods.client.session.requestPermission,
+      request({
+        toolCall: { toolCallId: "t", _meta: { claudeCode: { toolName: "mcp__labweave__add_nodes" } } },
+      }),
+    );
+    await expect(result).resolves.toEqual(outcome());
+    expect(f.permissions).toHaveLength(0);
+  });
   it.each([
     {
       title: "mcp__labweave__list_workspaces",

@@ -1,4 +1,3 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   getLocalAgentCatalog,
@@ -73,11 +72,6 @@ function AgentRow({ agent }: { agent: LocalAgentInfo }) {
     <li className="border-border flex flex-col gap-2 rounded-md border p-3">
       <div className="flex items-center gap-2">
         <span className="font-medium">{agent.name}</span>
-        {!agent.tested && (
-          <Badge variant="outline" className="text-muted-foreground font-normal">
-            {t("settings.localAgents.untested")}
-          </Badge>
-        )}
         <span className="flex-1" />
         <span
           className={cn(

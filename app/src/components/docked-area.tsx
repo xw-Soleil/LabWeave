@@ -7,6 +7,7 @@ import { findResearchPanelTab, peekLeftSide } from "@/core/research/ResearchSess
 import { SinceLastToggle } from "@/core/research/SinceLastToggle";
 import { NodeStrip } from "@/core/research/NodeStrip";
 import { StageReviewTray } from "@/core/research/StageReviewTray";
+import { stageReviewAtom } from "@/core/research/StageReview";
 import { sideDropPreviewAtom } from "@/core/research/SidePanelDrag";
 import { isTemporaryWorkspace } from "@/core/research/TemporaryWorkspace";
 import { Settings } from "@/core/service/Settings";
@@ -751,7 +752,10 @@ export default function DockedArea({
   const compact = leftTabs.length > 0 && rightTabs.length > 0 && viewport < sideWidths.left + sideWidths.right + 400;
   useLayoutEffect(() => setCompactPanels(compact), [compact]);
   const leftPinned = leftTabs.length > 0 && sideStates.left.pinned;
-  const rightPinned = rightTabs.length > 0 && sideStates.right.pinned;
+  const review = useAtomValue(stageReviewAtom);
+  const reviewing =
+    !!review && getTabGroups(main).some((group) => shownTabOf(group, groupTabsOf(group)) === review.project);
+  const rightPinned = !reviewing && rightTabs.length > 0 && sideStates.right.pinned;
   // 贴边排法：正文让开竖栏和固定住的侧栏，中间没有空隙
   const dockedLeft = focused
     ? "0px"
@@ -782,7 +786,7 @@ export default function DockedArea({
       : { top: DOCKED_TOP, left: pageLeft, right: pageRight, bottom: 0 };
     const fullCanvas = !!project && !docked;
     const leftShown = leftTabs.length > 0 && isSidePanelShown(sideStates.left);
-    const rightShown = rightTabs.length > 0 && isSidePanelShown(sideStates.right);
+    const rightShown = !reviewing && rightTabs.length > 0 && isSidePanelShown(sideStates.right);
     const overlayLeft =
       !edges.left || splitDocked || focused
         ? "12px"
@@ -919,21 +923,22 @@ export default function DockedArea({
         ] as const
       ).map(([edge, group, groupTabs]) =>
         group && groupTabs.length > 0 ? (
-          <SidePanelOverlay
-            key={edge}
-            edge={edge}
-            group={group}
-            tabs={groupTabs}
-            activeTab={shownTabOf(group, groupTabs)}
-            state={sideStates[edge]}
-            width={sideWidths[edge]}
-            onWidthChange={changeSideWidth}
-            onWidthCommit={commitSideWidth}
-            onTabClick={onTabClick}
-            onTabClose={onTabClose}
-            isClassroomMode={isClassroomMode}
-            docked={docked}
-          />
+          <div key={edge} className={reviewing && edge === "right" ? "hidden" : "contents"}>
+            <SidePanelOverlay
+              edge={edge}
+              group={group}
+              tabs={groupTabs}
+              activeTab={shownTabOf(group, groupTabs)}
+              state={sideStates[edge]}
+              width={sideWidths[edge]}
+              onWidthChange={changeSideWidth}
+              onWidthCommit={commitSideWidth}
+              onTabClick={onTabClick}
+              onTabClose={onTabClose}
+              isClassroomMode={isClassroomMode}
+              docked={docked}
+            />
+          </div>
         ) : null,
       )}
       {/* 正把侧栏面板拖到另一边：那一边亮一块，松手就放进去 */}
@@ -946,7 +951,7 @@ export default function DockedArea({
         />
       )}
       {!focused && !sideStates.left.pinned && <SideEdgeTrigger edge="left" onPeek={peekLeftSide} docked={docked} />}
-      {!focused && rightTabs.length > 0 && !sideStates.right.pinned && (
+      {!reviewing && !focused && rightTabs.length > 0 && !sideStates.right.pinned && (
         <SideEdgeTrigger edge="right" onPeek={() => enterSidePeekTrigger("right")} docked={docked} />
       )}
     </div>

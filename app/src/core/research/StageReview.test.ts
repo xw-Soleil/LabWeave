@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
       names(path).map((name) => ({ name, isFile: !isFolder(path, name), isDirectory: isFolder(path, name) })),
     flushed: vi.fn(async () => {}),
     taken: vi.fn(),
+    draft: vi.fn(),
     shown: vi.fn(),
     hidden: vi.fn(),
     droppedSet: vi.fn(),
@@ -75,6 +76,7 @@ vi.mock("./NodeRecord", async (original) => {
 vi.mock("./Snapshot", () => ({
   snapshotFiles: { read: mocks.read, folders: mocks.folders, exists: mocks.exists, write: async () => {} },
   takeNode: mocks.taken,
+  takeSnapshot: mocks.draft,
   nodeTitle: (type: string) => `今天 ${type}`,
 }));
 vi.mock("./SnapshotDiff", () => ({
@@ -405,6 +407,42 @@ describe("reviewing a board", () => {
     expect(live.loop).not.toHaveBeenCalled();
   });
 
+  it("keeps records open when saving another draft", async () => {
+    await oneWeekOfWork();
+    await enterStageReview(fakeBoard(now) as never);
+    setReviewNote("保留修改");
+    await freezeStageReview([], false);
+    expect(mocks.draft).toHaveBeenCalledWith("manual", {
+      node: expect.objectContaining({ since: "2026-11-14 1000", note: "保留修改", board: "白板.prg" }),
+    });
+    expect(mocks.taken).not.toHaveBeenCalled();
+    expect(mocks.sealed).not.toHaveBeenCalled();
+  });
+
+  it("restores only the draft for this board and stops restoring it after finishing", async () => {
+    await oneWeekOfWork();
+    const review = {
+      board: "白板.prg",
+      type: "meeting",
+      title: "今天 meeting",
+      since: "2026-11-14 1000",
+      note: "草稿",
+      dropped: ["junk"],
+    };
+    putSnapshot("2026-11-16 1000", day(16), {}, { review });
+    putSnapshot("2026-11-17 1000", day(17), {}, { review: { ...review, board: "另一块.prg", note: "别的草稿" } });
+    const board = fakeBoard(now) as never;
+    await enterStageReview(board);
+    expect(store.get(stageReviewAtom)).toMatchObject({ note: "草稿", dropped: new Set(["junk"]) });
+    putSnapshot("2026-11-18 1000", day(18), {}, meeting("今天 meeting", { finished: true }));
+    await enterStageReview(board);
+    expect(store.get(stageReviewAtom)).toMatchObject({
+      note: "",
+      dropped: new Set(),
+      base: { name: "2026-11-18 1000" },
+    });
+  });
+
   it("freezes a node with what was kept, what was dropped and the user's words, then leaves", async () => {
     await oneWeekOfWork();
     const board = fakeBoard(now);
@@ -418,6 +456,8 @@ describe("reviewing a board", () => {
     mocks.taken.mockResolvedValue(frozen);
     expect(await freezeStageReview(cards)).toBe(frozen);
     expect(mocks.taken).toHaveBeenCalledWith({
+      finished: true,
+      since: "2026-11-14 1000",
       type: "meeting",
       title: "今天 meeting",
       note: "这周主要试了 B 方法",

@@ -252,6 +252,27 @@ describe("nodes", () => {
   const board = async (value: string) => [{ file: "a.prg", content: await prg([text("a", value)]) }];
   const meeting = (title: string) => ({ type: "meeting" as const, title });
 
+  it("keeps drafts out of stage history and starts a fresh comparison after explicitly finishing", async () => {
+    const { io } = memory();
+    const draft = (await writeSnapshot(io, "/research", "manual", await board("草稿"), {
+      now: at(7),
+      node: { ...meeting("组会"), note: "实验" },
+    }))!;
+    expect(draft.manifest.review?.note).toBe("实验");
+    expect(baselineOf([draft])).toBeUndefined();
+    const end = (await writeSnapshot(io, "/research", "node", await board("完成"), {
+      now: at(7, 11),
+      node: { ...meeting("组会"), finished: true },
+    }))!;
+    await writeSnapshot(io, "/research", "manual", await board("改稿"), {
+      now: at(7, 12),
+      node: { ...meeting("修改"), since: end.name },
+    });
+    const all = await listSnapshots(io, "/research");
+    expect(nodeSince(all, "meeting", localTime(at(7, 13)))).toBe(end.name);
+    expect(sinceOf(all, all[0])).toBe(end.name);
+  });
+
   it("compares a node with the node before it, never with an automatic or manual snapshot in between", async () => {
     const { io } = memory();
     await writeSnapshot(io, "/research", "auto", await board("一"), { now: at(1) });

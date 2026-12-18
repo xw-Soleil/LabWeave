@@ -363,6 +363,24 @@ describe("keeping each page within the template", () => {
 });
 
 describe("what the AI is told", () => {
+  it("selects a scaffold by effort and preserves the selected model and actual strategy when exporting again", async () => {
+    const materials = await someMaterials();
+    const model = { backend: "localAgent", agentId: "codex", model: "example", effort: "high" } as const;
+    expect(reportPrompt(materials, { meta, model })).toContain("自主设计");
+    expect(reportPrompt(materials, { meta, model, strategy: "guided" })).toContain("分步组织");
+    const { io, text, prompts } = fakeIo([draft([{ sourceIds: ["S1"] }])]);
+    const result = await generateResearchReport({ ...request, model, strategy: "template" }, materials, io);
+    expect(prompts[0]).toContain("固定模板");
+    const metadata = { model, strategy: "template" };
+    expect(result).toMatchObject(metadata);
+    expect(JSON.parse(text(`${root}/.workbench/report-jobs/${result.jobId}/draft.json`))).toMatchObject({
+      ...metadata,
+      draft: { palette: "graphite" },
+    });
+    expect(JSON.parse(text(`${folder}/来源.json`))).toMatchObject(metadata);
+    expect(await retryResearchReportExport(root, result.jobId, undefined, io)).toMatchObject(metadata);
+    expect(prompts).toHaveLength(1);
+  });
   it("gives the numbered materials, the rules and what the user took out — without links or paths", async () => {
     const prompt = reportPrompt(await someMaterials(), { meta, skip: ["随手试的废卡", "  "] });
     expect(prompt).toContain("组会 PPT");

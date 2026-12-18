@@ -6,13 +6,15 @@ import { cn } from "@/utils/cn";
 import i18next from "i18next";
 import { useAtomValue } from "jotai";
 import { LoaderCircle, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { NODE_RECORD_CHANGED_EVENT } from "./NodeRecord";
 import { recordErrorText } from "./NodeRecordText";
 import { NODE_TYPES, isNode, type NodeType } from "./ProjectRecord";
 import { followReportLink } from "./ReportLinks";
+import type { ReportStrategy } from "./ResearchReport";
+import { ReviewGroups } from "./ReviewGroups";
 import { reportErrorText, reportTaskAtom } from "./ReportTask";
 import { sinceLastLive } from "./SnapshotDiff";
 import { freezeAndReport } from "./StageReport";
@@ -31,10 +33,7 @@ import {
   type StageReviewState,
 } from "./StageReview";
 
-/*
- * 阶段小结整理时浮在白板右下角的素材卡片：列出上个节点以来的事，去掉不讲的，敲两句原话，定格。
- * 它不拦画布：整理的时候照样能选卡片、改卡片，清单跟着变。
- */
+const ReportModelPicker = lazy(() => import("./ReportModelPicker").then((m) => ({ default: m.ReportModelPicker })));
 
 /** 快照文件夹名「2026-11-21 1030」写成「11-21 10:30」 */
 const shortTime = (name: string) => name.replace(/^\d{4}-(\d\d-\d\d) (\d\d)(\d\d)(?:-\d+)?$/, "$1 $2:$3");
@@ -77,6 +76,9 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
   const { t } = useTranslation("research");
   const { project, root, board, base, marks, dropped, others, records } = state;
   const [busy, setBusy] = useState<"freeze" | "summarize" | "type">();
+  const [ending, setEnding] = useState(false);
+  const [strategy, setStrategy] = useState<ReportStrategy>("auto");
+  const [from, setFrom] = useState<string>("");
   // 同一时间只生成一份汇报：上一份还在跑的时候只能先「只定格」
   const reporting = useAtomValue(reportTaskAtom)?.state === "running";
 
@@ -85,6 +87,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
     const live = sinceLastLive(project);
     return {
       at: live?.computedAt,
+      boardMap: live?.board,
       cards: live ? cardItems(root, board, live.diff, live.items, marks) : [],
       removed: live?.diff.removed.length ?? 0,
     };
@@ -98,7 +101,8 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
     return () => clearInterval(timer);
     // cardsNow 每次渲染都是新的函数，不能放进依赖里；它用到的就是下面这几样
   }, [project, root, board, marks]);
-  const { cards, removed } = listed;
+  const { cards, removed, boardMap } = listed;
+  const compareFrom = state.snapshots?.find((snapshot) => snapshot.name === from);
   // 整理着的时候在「任务」页签里又记了一条、勾了一条：「你记的」那一组跟着变
   useEffect(() => {
     const changed = () => void refreshReviewRecords().catch(stageReviewFailed);
@@ -193,13 +197,39 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
 
   return (
     <div
-      className="bg-background/95 border-border/60 text-foreground absolute bottom-15 z-10 flex max-h-[min(70%,36rem)] w-72 max-w-full flex-col rounded-[10px] border text-[12px] shadow-md select-none"
+      className="bg-background border-border/70 text-foreground absolute top-13 bottom-15 z-20 flex w-[22rem] max-w-[calc(100%-24px)] flex-col overflow-y-auto rounded-2xl border text-[12px] shadow-lg select-none"
       style={{ right }}
     >
-      <div className="flex items-start gap-2 px-3 pt-2.5 pb-1.5">
+      <div className="border-border/60 flex items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold">{t("stageReview.title")}</div>
-          <div className="text-muted-foreground text-[11px]">{since}</div>
+          <select
+            className="text-muted-foreground bg-background mt-1 max-w-full cursor-pointer text-[11px]"
+            aria-label={t("stageReview.compare")}
+            value={from}
+            disabled={!!busy}
+            onChange={(event) => {
+              const name = event.target.value;
+              run("type", async () => {
+                await enterStageReview(
+                  project,
+                  state.type,
+                  state.note,
+                  state.snapshots?.find((snapshot) => snapshot.name === name),
+                );
+                setFrom(name);
+                setEnding(false);
+              });
+            }}
+          >
+            <option value="">{from ? t("stageReview.defaultBase") : since}</option>
+            {state.snapshots?.map((snapshot) => (
+              <option key={snapshot.name} value={snapshot.name}>
+                {snapshot.manifest.node?.title ?? snapshot.manifest.review?.title ?? t("stageReview.snapshot")} ·{" "}
+                {shortTime(snapshot.name)}
+              </option>
+            ))}
+          </select>
         </div>
         <button
           type="button"
@@ -207,12 +237,13 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
           title={t("stageReview.leave")}
           className="text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer rounded-[6px] p-1 [&_svg]:size-3.5"
           onClick={leaveStageReview}
+          disabled={!!busy}
         >
           <X />
         </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-3">
+      <div className="min-h-28 flex-1 overflow-y-auto px-3 py-2">
         {total === 0 && <div className="text-muted-foreground py-2">{t("stageReview.empty")}</div>}
         {cards.length > 0 && (
           <>
@@ -225,23 +256,27 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
                 {t("stageReview.dropSelected")}
               </Button>
             </div>
-            <ul>{cards.map(row)}</ul>
           </>
         )}
+        <ReviewGroups board={boardMap} cards={cards} records={records} dropped={dropped} row={row} />
         {removed > 0 && (
           <div className="text-muted-foreground py-1 text-[11px]">{t("stageReview.removed", { count: removed })}</div>
         )}
         {records.length > 0 && (
-          <>
-            <div className="text-muted-foreground pt-2 text-[11px] font-medium">{t("stageReview.records")}</div>
+          <details>
+            <summary className="text-muted-foreground cursor-pointer py-2 text-[11px] font-medium">
+              {t("stageReview.records")} · {records.length}
+            </summary>
             <ul>{records.map(row)}</ul>
-          </>
+          </details>
         )}
         {others.length > 0 && (
-          <>
-            <div className="text-muted-foreground pt-2 text-[11px] font-medium">{t("stageReview.elsewhere")}</div>
+          <details>
+            <summary className="text-muted-foreground cursor-pointer py-2 text-[11px] font-medium">
+              {t("stageReview.elsewhere")} · {others.length}
+            </summary>
             <ul>{others.map(row)}</ul>
-          </>
+          </details>
         )}
       </div>
 
@@ -262,7 +297,9 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
               className={small}
               disabled={!!busy}
               // 换一种类型，和谁比可能不一样（今天有没有定格过这一种）：重新进一次，敲好的话带着
-              onClick={() => type !== state.type && run("type", () => enterStageReview(project, type, state.note))}
+              onClick={() =>
+                type !== state.type && run("type", () => enterStageReview(project, type, state.note, compareFrom))
+              }
             >
               {t(`stageNode.types.${type}`)}
             </Button>
@@ -271,35 +308,74 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
             {t("stageReview.picked", { picked, total })}
           </span>
         </div>
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 flex-1 rounded-[6px] text-[12px]"
+        <Suspense fallback={<div className="h-7" />}>
+          <ReportModelPicker disabled={!!busy} />
+        </Suspense>
+        <div className="text-muted-foreground flex items-center justify-between text-[11px]">
+          <select
+            className="bg-background cursor-pointer"
+            aria-label={t("stageReview.strategy")}
             disabled={!!busy}
-            title={t("stageReview.freezeHint")}
-            onClick={() =>
-              run("freeze", async () => {
-                const snapshot = await freezeStageReview(cards);
-                const title = snapshot?.manifest.node?.title;
-                if (title) toast.success(t("stageReview.frozen", { title, interpolation: { escapeValue: false } }));
-              })
-            }
+            value={strategy}
+            onChange={(event) => setStrategy(event.target.value as ReportStrategy)}
           >
-            {busy === "freeze" && <LoaderCircle className="animate-spin" />}
-            {t("stageReview.freeze")}
-          </Button>
-          <Button
-            size="sm"
-            className="h-7 flex-1 rounded-[6px] text-[12px]"
-            disabled={!!busy || reporting}
-            title={reporting ? t("report.errors.busy") : t("stageReview.summarizeHint")}
-            onClick={() => run("summarize", () => freezeAndReport(cards))}
-          >
-            {busy === "summarize" && <LoaderCircle className="animate-spin" />}
-            {t("stageReview.summarize")}
+            {(["auto", "guided", "creative", "template"] as const).map((key) => (
+              <option key={key} value={key}>
+                {t(`stageReview.strategies.${key}`)}
+              </option>
+            ))}
+          </select>
+          <Button variant="ghost" className={small} disabled={!!busy} onClick={() => setEnding(!ending)}>
+            {t(ending ? "stageReview.cancel" : "stageReview.finish")}
           </Button>
         </div>
+        {ending ? (
+          <div className="bg-muted flex flex-col gap-2 rounded-lg p-2">
+            <span>{t("stageReview.finishHint")}</span>
+            <Button
+              size="sm"
+              disabled={!!busy}
+              onClick={() =>
+                run("freeze", async () => {
+                  const snapshot = await freezeStageReview(cards, true);
+                  const title = snapshot?.manifest.node?.title;
+                  if (title) toast.success(t("stageReview.frozen", { title, interpolation: { escapeValue: false } }));
+                })
+              }
+            >
+              {t("stageReview.confirmFinish")}
+            </Button>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 flex-1 rounded-[6px] text-[12px]"
+              disabled={!!busy}
+              title={t("stageReview.freezeHint")}
+              onClick={() =>
+                run("freeze", async () => {
+                  const snapshot = await freezeStageReview(cards, false);
+                  if (snapshot) toast.success(t("stageReview.savedDraft"));
+                })
+              }
+            >
+              {busy === "freeze" && <LoaderCircle className="animate-spin" />}
+              {t("stageReview.freeze")}
+            </Button>
+            <Button
+              size="sm"
+              className="bg-foreground text-background hover:bg-foreground/90 h-7 flex-1 rounded-[6px] text-[12px]"
+              disabled={!!busy || reporting}
+              title={reporting ? t("report.errors.busy") : t("stageReview.summarizeHint")}
+              onClick={() => run("summarize", () => freezeAndReport(cards, strategy))}
+            >
+              {busy === "summarize" && <LoaderCircle className="animate-spin" />}
+              {t("stageReview.summarize")}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -75,6 +75,50 @@ const render = async () => {
 };
 
 describe("the slide preview", () => {
+  it("edits text, compares the original, and keeps local changes when PowerPoint updates the file", async () => {
+    await render();
+    const find = (key: string) =>
+      [...host.querySelectorAll("button")].find((el) => el.textContent === "slides." + key)!;
+    const title = host.querySelector<HTMLButtonElement>('[data-edit-shape][aria-label*="这周的进展"]')!;
+    act(() => title.click());
+    const field = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="slides.content"]')!;
+    expect(field.value).toContain("这周的进展");
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "已修改的研究进展");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(tab.slideEditor?.dirty).toBe(true);
+    expect(text()).toContain("已修改的研究进展");
+    act(() => find("compare").click());
+    expect(text()).toContain("slides.original");
+    expect(text()).toContain("这周的进展");
+    act(() => find("back").click());
+    act(() => find("preview").click());
+    expect(host.querySelector("[data-edit-shape]")).toBeNull();
+    act(() => find("back").click());
+    mocks.stat.mockResolvedValue({ mtime: new Date(3000) });
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await settle();
+    expect(text()).toContain("slides.external");
+    expect(mocks.read).toHaveBeenCalledTimes(1);
+    expect(find("reload").disabled).toBe(true);
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="slides.undo"]')!.click());
+    expect(tab.slideEditor?.dirty).toBe(false);
+    expect(text()).not.toContain("已修改的研究进展");
+  });
+
+  it("reorders slides and nudges an editable shape independently of slide navigation", async () => {
+    await render();
+    const part = tab.slideEditor!.slides[0].part;
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="slides.down"]')!.click());
+    expect(tab.slideEditor!.slides[1].part).toBe(part);
+    const title = host.querySelector<HTMLButtonElement>('[data-edit-shape][aria-label*="这周的进展"]')!;
+    const x = parseFloat(title.style.left);
+    act(() => title.click());
+    act(() => void title.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(parseFloat(title.style.left)).toBeGreaterThan(x);
+    expect(tab.slidesPage).toBe(1);
+  });
   it("shows a thumbnail for every slide and the first one large", async () => {
     await render();
     // 封面、目录、一页正文、结尾

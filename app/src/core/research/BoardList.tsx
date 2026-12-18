@@ -24,20 +24,13 @@ import { projectPathKey } from "./ResearchWorkspace";
 const pickerAtom = atom<{ anchor: HTMLElement | null; returnTo: HTMLElement | null } | null>(null);
 export const boardPickerOpenAtom = atom((get) => !!get(pickerAtom));
 export const boardPickerFromRailAtom = atom((get) => get(pickerAtom)?.anchor?.dataset.pgBoardTrigger === "rail");
-export const boardPickerTabIdAtom = atom((get) => get(pickerAtom)?.anchor?.dataset.pgDockedTabId);
 
 function dismiss() {
   store.set(pickerAtom, null);
 }
 
 export function toggleBoardPicker(trigger?: HTMLElement) {
-  // 只有快捷键没有触发按钮。点击竖栏时菜单应紧挨按钮，不能借用标签或展开的文件栏定位。
-  const button =
-    trigger ??
-    document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"] [data-pg-board-trigger="tab"]') ??
-    document.querySelector<HTMLElement>('[data-pg-board-trigger="rail"]');
-  const tab = button?.dataset.pgBoardTrigger === "tab" ? button.closest<HTMLElement>('[role="tab"]') : null;
-  const anchor = tab ?? button;
+  const anchor = trigger ?? document.querySelector<HTMLElement>('[data-pg-board-trigger="rail"]');
   const previous = store.get(pickerAtom);
   if (previous && (!trigger || previous.anchor === anchor)) return dismiss();
   store.set(pickerAtom, {

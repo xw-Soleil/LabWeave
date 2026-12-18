@@ -806,10 +806,7 @@ export default function DocumentView({ tab }: { tab: DocumentTab }) {
       ) : tab.kind === "image" ? (
         <ImageView tab={tab} />
       ) : tab.kind === "slides" ? (
-        <>
-          <ViewHeader tab={tab} />
-          <SlidesView key={tab.id} tab={tab} />
-        </>
+        <SlidesView key={tab.id} tab={tab} />
       ) : (
         <PdfView key={tab.id} tab={tab} />
       )}

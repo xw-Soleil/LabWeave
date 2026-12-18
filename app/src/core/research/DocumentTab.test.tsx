@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   buttons: vi.fn(),
   error: vi.fn(),
   registerRoot: vi.fn(),
+  version: vi.fn(),
   labels: vi.fn(),
   labelOpen: vi.fn(),
   labelClose: vi.fn(),
@@ -28,11 +29,15 @@ vi.mock("@/core/research/ResearchFolder", () => ({
 vi.mock("@/core/service/Settings", () => ({ Settings: {} }));
 vi.mock("@/core/service/Telemetry", () => ({ Telemetry: {} }));
 vi.mock("@/components/ui/dialog", () => ({ Dialog: { buttons: mocks.buttons } }));
-vi.mock("sonner", () => ({ toast: { error: mocks.error } }));
+vi.mock("sonner", () => ({ toast: { error: mocks.error, success: vi.fn() } }));
+vi.mock("./SlideVersions", () => ({ saveSlideVersion: mocks.version }));
 vi.mock("i18next", () => ({ default: { t: (key: string) => key } }));
 import { activeResourceTabAtom, activeTabAtom, store, tabsAtom, tabGroupRootAtom, activeGroupIdAtom } from "@/state";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { DocumentTab, openDocumentFile } from "./DocumentTab";
+import { createReportPptx } from "./ResearchReportExport";
+import { readSlideDeck } from "./SlideDeck";
+import { SlideEditor } from "./SlideEditor";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -63,6 +68,13 @@ afterEach(() => {
 });
 
 describe("document tab actions", () => {
+  it("distinguishes report tabs by meeting and version without changing the file path", () => {
+    const tab = new DocumentTab("/Research/汇报/12月17日组会/汇报.pptx", "slides");
+    expect(tab.title).toBe("12月17日组会 · V1");
+    tab.rebindPath("C:\\Research\\汇报\\12月17日组会\\汇报-3.pptx");
+    expect(tab.title).toBe("12月17日组会 · V3");
+    expect(tab.path).toMatch(/汇报-3\.pptx$/);
+  });
   it("passes headings to both new and already open Markdown tabs", async () => {
     const tab = (await openDocumentFile("/r/a.md", { heading: "Methods" }))!;
     expect(tab.markdownHeading).toBe("Methods");
@@ -180,6 +192,32 @@ describe("document tab actions", () => {
     expect(deck?.kind).toBe("slides");
     expect(mocks.open.mock.calls).toEqual([["/r/a.docx"], ["/r/old.ppt"]]);
     expect(store.get(tabsAtom)).toEqual([image, deck]);
+  });
+  it("keeps slide edits on cancel or failed save and switches to a new version on successful save", async () => {
+    const bytes = await createReportPptx({
+      meta: { title: "组会", type: "组会", project: "课题", until: "2026-12-18T12:00:00+08:00" },
+      draft: { title: "原始报告", summary: "", palette: "navy", chapters: [], slides: [] },
+      evidence: [],
+      images: [],
+      warnings: [],
+    });
+    const tab = (await openDocumentFile("/r/汇报.pptx"))!;
+    tab.slideEditor = new SlideEditor(await readSlideDeck(bytes), bytes, 1);
+    tab.slideEditor.edit(0, { notes: "改过的讲稿" });
+    expect(tab.hasUnsavedChanges).toBe(true);
+    mocks.buttons.mockResolvedValueOnce("cancel");
+    expect(await TabWorkspace.close(tab.id)).toBe(false);
+    mocks.version.mockRejectedValueOnce(new Error("disk full"));
+    expect(await tab.save()).toBe(false);
+    expect(tab.hasUnsavedChanges).toBe(true);
+    expect(tab.path).toBe("/r/汇报.pptx");
+    mocks.version.mockResolvedValueOnce("/r/汇报-2.pptx");
+    expect(await tab.save()).toBe(true);
+    expect(tab.hasUnsavedChanges).toBe(false);
+    expect(tab.path).toBe("/r/汇报-2.pptx");
+    expect((await readSlideDeck(mocks.version.mock.calls[1][1])).slides[0].notes).toBe("改过的讲稿");
+    expect((await readSlideDeck(bytes)).slides[0].notes).not.toBe("改过的讲稿");
+    expect(mocks.writeFile).not.toHaveBeenCalled();
   });
   it("does not reuse a stale inode after the original path has been replaced", async () => {
     const first = await openDocumentFile("/r/a.md");

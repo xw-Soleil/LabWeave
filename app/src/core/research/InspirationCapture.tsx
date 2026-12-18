@@ -50,7 +50,6 @@ import {
   ImageThumb,
   inspirationErrorText,
   KIND_ICONS,
-  KIND_TEXT,
   matchTags,
   PageField,
   showInspirationError,
@@ -511,10 +510,7 @@ export function InspirationComposer({
   return (
     <div
       ref={container}
-      className={cn(
-        "bg-card flex flex-col rounded-[8px] border transition-shadow",
-        focused && "border-primary/50 shadow-[0_4px_16px_rgb(0_0_0/0.08)]",
-      )}
+      className={cn("pg-board-bar @container flex flex-col transition-shadow", focused && "ring-foreground/20 ring-1")}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!container.current?.contains(event.relatedTarget as Node | null)) setFocused(false);
@@ -530,10 +526,10 @@ export function InspirationComposer({
         <Textarea
           ref={field}
           value={draft.text}
-          rows={2}
+          rows={compact ? 2 : 1}
           aria-label={t("composer")}
           placeholder={placeholder ?? t("composerPlaceholder")}
-          className="max-h-60 min-h-14 resize-none border-0 bg-transparent px-3 py-2 text-[13.5px] leading-relaxed shadow-none focus-visible:ring-0 md:text-[13.5px] dark:bg-transparent"
+          className="max-h-60 min-h-10 resize-none border-0 bg-transparent px-3 py-2 text-[13.5px] leading-relaxed shadow-none focus-visible:ring-0 md:text-[13.5px] dark:bg-transparent"
           onChange={(event) => {
             const text = event.target.value;
             setDraft((current) => ({ ...current, text }));
@@ -727,7 +723,7 @@ export function InspirationComposer({
         )}
         {/* 两组按钮：放不下时整组换行，不从一组中间断开 */}
         <div className="flex flex-wrap items-center gap-x-1 gap-y-1 border-t pt-2">
-          <div className="flex items-center gap-0.5">
+          <div className="flex flex-wrap items-center gap-0.5">
             <ToolButton
               icon={ImagePlus}
               label={t("attachImage")}
@@ -773,7 +769,7 @@ export function InspirationComposer({
             )}
             <span className="bg-border mx-1 h-4 w-px" />
           </div>
-          <div className="flex flex-auto items-center gap-0.5">
+          <div className="flex flex-auto flex-wrap items-center gap-0.5">
             {INSPIRATION_KINDS.map((kind) => {
               const Icon = KIND_ICONS[kind];
               return (
@@ -787,13 +783,13 @@ export function InspirationComposer({
                   )}
                   onClick={() => update((current) => ({ ...current, kind }))}
                 >
-                  <Icon className={cn("size-3.5", KIND_TEXT[kind])} />
+                  <Icon className="size-3.5" />
                   {t(`kinds.${kind}`)}
                 </button>
               );
             })}
             {!compact && (
-              <span className="text-muted-foreground ml-auto hidden pl-2 text-[11.5px] whitespace-nowrap sm:inline">
+              <span className="text-muted-foreground ml-auto hidden pl-2 text-[11.5px] whitespace-nowrap @2xl:inline">
                 {t("enterToSave")}
               </span>
             )}
@@ -802,8 +798,8 @@ export function InspirationComposer({
               disabled={busy}
               title={t("enterToSave")}
               className={cn(
-                "h-6 shrink-0 gap-1 rounded-[6px] px-2 text-[12px]",
-                compact ? "ml-auto" : "ml-auto sm:ml-2",
+                "bg-foreground text-background hover:bg-foreground/85 h-7 shrink-0 gap-1 rounded-lg px-2.5 text-[12px]",
+                compact ? "ml-auto" : "ml-auto @2xl:ml-2",
               )}
               onClick={() => void submit()}
             >

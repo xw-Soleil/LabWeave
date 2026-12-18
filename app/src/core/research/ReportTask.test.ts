@@ -61,7 +61,7 @@ describe("a report being generated in the background", () => {
     expect(task()).toMatchObject({ state: "done", result });
     expect(reportBusy()).toBe(false);
     expect(onDone).toHaveBeenCalledWith(result);
-    expect(mocks.opened).toHaveBeenCalledWith(result.markdownPath);
+    expect(mocks.opened).toHaveBeenCalledWith(result.pptxPath);
   });
 
   it("says why it failed, in words when the error is one of ours", async () => {
@@ -126,7 +126,7 @@ describe("a report being generated in the background", () => {
     expect(mocks.exported).toHaveBeenCalledWith(root, "job-1", expect.any(AbortSignal));
     expect(task()).toMatchObject({ state: "done", result, title: "2026-11-21 组会" });
     expect(task().retryJobId).toBeUndefined();
-    expect(mocks.opened).toHaveBeenCalledWith(result.markdownPath);
+    expect(mocks.opened).toHaveBeenCalledWith(result.pptxPath);
     // 没有草稿可用的不能重新导出
     expect(retryReportTask(task())).toBe(false);
   });

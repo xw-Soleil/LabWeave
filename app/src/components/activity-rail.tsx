@@ -54,7 +54,12 @@ const mainTabAtom = atom((get) => {
 
 export const floatingWorkspaceAtom = atom((get) => {
   const current = get(mainTabAtom);
-  return current instanceof Project || current instanceof DocumentTab || current instanceof LibraryTab;
+  return (
+    current instanceof Project ||
+    current instanceof DocumentTab ||
+    current instanceof LibraryTab ||
+    current instanceof InspirationTab
+  );
 });
 
 /** 快捷键的显示文本（macOS 上写成「⌘2」）；没绑或停用时为空。改键后自动更新 */
@@ -244,7 +249,7 @@ export default function ActivityRail({ isClassroomMode }: { isClassroomMode: boo
         <RailButton
           label={t("shell.rail.inspiration")}
           keyBindId="researchOpenInspiration"
-          active={activeTab instanceof InspirationTab}
+          active={(mainTab ?? activeTab) instanceof InspirationTab}
           onClick={openInspirationTab}
         >
           <Lightbulb />

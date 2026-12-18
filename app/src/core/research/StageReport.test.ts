@@ -34,6 +34,7 @@ vi.mock("./ImageRotation", async (original) => ({
   rotatedImageBlob: mocks.turnedPicture,
 }));
 vi.mock("./ReportTask", () => ({ reportBusy: () => mocks.busy, startReportTask: mocks.started }));
+vi.mock("./ReportModel", () => ({ getReportModel: () => ({ backend: "api", model: "stage-test" }) }));
 vi.mock("./ReportTools", () => ({
   readAnnotations: async () => ({ success: false, error: "这里用不到" }),
   recordLink: (_root: string, where: Record<string, string>) =>
@@ -510,7 +511,7 @@ describe("freezing and starting the report", () => {
     expect(mocks.taken).toHaveBeenCalledWith("这周主要试了 B 方法", cards);
     expect(mocks.left).toHaveBeenCalledOnce();
     const [task] = mocks.started.mock.calls[0];
-    expect(task).toMatchObject({ root, title: "2026-11-21 组会" });
+    expect(task).toMatchObject({ root, title: "2026-11-21 组会", model: { backend: "api", model: "stage-test" } });
 
     const result = { markdownPath: `${root}/汇报/2026-11-21 组会/报告.md` };
     mocks.generated.mockResolvedValue(result);
@@ -521,6 +522,8 @@ describe("freezing and starting the report", () => {
     expect(stages).toEqual(["collecting"]);
     const [request, materials] = mocks.generated.mock.calls[0];
     expect(request).toMatchObject({
+      model: { backend: "api", model: "stage-test" },
+      strategy: "auto",
       root,
       skip: ["随手试的废卡"],
       meta: {

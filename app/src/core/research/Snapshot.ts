@@ -58,8 +58,7 @@ export {
   type SnapshotReason,
 } from "./ProjectRecord";
 
-/** 定格时交进来的节点信息。和哪份快照比由程序定，不用给 */
-export type NodeInput = Omit<SnapshotNode, "since">;
+export type NodeInput = SnapshotNode;
 
 /** 超过这么久没拍，打开项目时自动拍一份 */
 export const SNAPSHOT_DUE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -176,8 +175,13 @@ export async function writeSnapshot(
   let node: SnapshotNode | undefined;
   if (options.node) {
     const { type, title, note, picked, dropped } = options.node;
-    const since = nodeSince(await listSnapshots(io, root), type, at);
+    const since =
+      options.node.finished || reason === "manual"
+        ? options.node.since
+        : nodeSince(await listSnapshots(io, root), type, at);
     node = {
+      ...(options.node.board && { board: options.node.board }),
+      ...(options.node.finished && { finished: true }),
       type,
       title,
       ...(since && { since }),
@@ -191,7 +195,7 @@ export async function writeSnapshot(
     at,
     reason,
     project: posix(root).split("/").pop() ?? "",
-    ...(node && { node }),
+    ...(node && (reason === "manual" ? { review: node } : { node })),
     boards: [],
   };
   for (const board of prepared) {
@@ -271,7 +275,7 @@ export async function finishPendingSnapshots(): Promise<void> {
  * 没选项目抛 snapshot.noProject，项目里没有白板抛 snapshot.noBoard。
  */
 export function takeSnapshot(
-  reason: "auto" | "node",
+  reason: "auto" | "node" | "manual",
   options: { unlessUnchanged?: boolean; node?: NodeInput } = {},
 ): Promise<Snapshot | undefined> {
   // 正在拍的那一份不带这次的节点信息，不能拿它顶替：等它拍完再拍

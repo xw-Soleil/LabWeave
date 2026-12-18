@@ -28,6 +28,7 @@ import {
   ExternalLink,
   FileText,
   Globe,
+  Hash,
   HelpCircle,
   ImageOff,
   ImagePlus,
@@ -41,6 +42,7 @@ import {
   NotebookPen,
   Shapes,
   Sparkles,
+  Star,
   Trash2,
   Undo2,
   X,
@@ -70,7 +72,6 @@ import {
   MAX_INSPIRATION_LINKS,
   normalizeTag,
   removeInspiration,
-  tagHue,
   updateInspiration,
   type Inspiration,
   type InspirationImage,
@@ -174,17 +175,6 @@ export function useInspirations(root: string) {
 }
 
 export const KIND_ICONS = { idea: Lightbulb, question: HelpCircle, todo: ListTodo } as const;
-/** 种类色取自主题里的 chart 色，浅色深色主题自动跟着换 */
-export const KIND_TEXT: Record<InspirationKind, string> = {
-  idea: "text-chart-3",
-  question: "text-chart-4",
-  todo: "text-chart-2",
-};
-const KIND_TONES: Record<InspirationKind, string> = {
-  idea: "text-chart-3 bg-chart-3/15",
-  question: "text-chart-4 bg-chart-4/15",
-  todo: "text-chart-2 bg-chart-2/15",
-};
 
 /** 卡片左上角：想法、疑问是带浅底的图标，待办是勾选框 */
 export function KindMark({ item, root, className }: { item: Inspiration; root: string; className?: string }) {
@@ -198,8 +188,8 @@ export function KindMark({ item, root, className }: { item: Inspiration; root: s
         aria-label={t(item.done ? "markUndone" : "markDone")}
         title={t(item.done ? "markUndone" : "markDone")}
         className={cn(
-          "border-chart-2 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-[1.5px]",
-          item.done && "bg-chart-2 text-white",
+          "border-foreground/50 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-[1.5px]",
+          item.done && "bg-foreground text-background",
           className,
         )}
         onClick={(event) => {
@@ -213,25 +203,16 @@ export function KindMark({ item, root, className }: { item: Inspiration; root: s
   const Icon = KIND_ICONS[item.kind];
   return (
     <span
-      className={cn("flex size-5 shrink-0 items-center justify-center rounded-[5px]", KIND_TONES[item.kind], className)}
+      className={cn(
+        "bg-foreground/[0.05] text-muted-foreground flex size-5 shrink-0 items-center justify-center rounded-md",
+        className,
+      )}
       aria-label={t(`kinds.${item.kind}`)}
       title={t(`kinds.${item.kind}`)}
     >
       <Icon className="size-3.5" />
     </span>
   );
-}
-
-export function tagStyle(tag: string) {
-  const hue = tagHue(tag);
-  // 字色往前景色那边拉：浅色主题里偏深，深色主题里偏浅，两种主题下都看得清
-  return {
-    dot: hue,
-    chip: {
-      color: `color-mix(in oklab, ${hue} 60%, var(--foreground))`,
-      backgroundColor: `color-mix(in oklab, ${hue} 14%, transparent)`,
-    },
-  };
 }
 
 export function TagChip({
@@ -249,10 +230,11 @@ export function TagChip({
   return (
     <span
       className={cn(
-        "inline-flex h-5 max-w-full items-center gap-0.5 rounded-[4px] px-1.5 text-[12px] leading-5 whitespace-nowrap",
-        active && "ring-primary/60 ring-1",
+        "inline-flex h-5 max-w-full items-center gap-0.5 rounded-md px-1.5 text-[11.5px] leading-5 whitespace-nowrap",
+        active
+          ? "bg-foreground/10 text-foreground font-medium"
+          : "bg-foreground/[0.05] text-muted-foreground hover:text-foreground",
       )}
-      style={tagStyle(tag).chip}
     >
       {onClick ? (
         <button
@@ -418,7 +400,7 @@ export function SourceStrip({
         source.ref && (
           <button
             type="button"
-            className="text-primary flex shrink-0 cursor-pointer items-center gap-0.5 font-medium tabular-nums"
+            className="text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 font-medium tabular-nums hover:underline"
             title={t(source.kind === "video" && summary.time ? "playFrom" : "openSource", { time: summary.time })}
             onClick={(event) => {
               event.stopPropagation();
@@ -607,7 +589,7 @@ function LinkTile({
           {failure.code !== "noCover" && failure.code !== "blocked" && (
             <button
               type="button"
-              className="text-primary shrink-0 cursor-pointer font-medium"
+              className="text-foreground shrink-0 cursor-pointer font-medium hover:underline"
               onClick={(event) => {
                 event.stopPropagation();
                 void loadLinkPreview(root, url, undefined, { retry: true });
@@ -879,6 +861,9 @@ export function InspirationCardView({
   item,
   root,
   selected,
+  list,
+  starred,
+  onToggleStar,
   activeTags,
   onSelect,
   onPointerDown,
@@ -888,6 +873,9 @@ export function InspirationCardView({
   item: Inspiration;
   root: string;
   selected: boolean;
+  list: boolean;
+  starred: boolean;
+  onToggleStar: (id: string) => void;
   activeTags: string[];
   onSelect: (id: string) => void;
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>, item: Inspiration) => void;
@@ -920,9 +908,10 @@ export function InspirationCardView({
       aria-selected={selected}
       className={cn(
         // 每张卡一样高：图片、封面占中间剩下的地方，文字按行数截断，出处和标签贴在底下
-        "group bg-card relative grid h-[248px] cursor-grab grid-cols-[20px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-x-2 rounded-[8px] border px-2.5 pt-2 pb-2.5 text-[13px] outline-none select-none",
-        "hover:border-foreground/20 hover:shadow-[0_2px_10px_rgb(0_0_0/0.06)]",
-        selected && "border-primary/60 ring-primary/15 ring-2",
+        "group bg-card relative flex min-w-0 cursor-grab flex-col gap-1.5 rounded-xl border px-3.5 pt-2.5 pb-3 text-[13px] outline-none select-none",
+        !list && "h-[248px]",
+        "hover:border-foreground/20 focus-visible:ring-foreground/30 transition-shadow hover:shadow-[0_3px_10px_rgb(0_0_0/0.05)] focus-visible:ring-2",
+        selected && "border-foreground/40 ring-foreground/10 ring-2",
         item.done && "opacity-60",
       )}
       onPointerDown={(event) => onPointerDown(event, item)}
@@ -937,37 +926,61 @@ export function InspirationCardView({
         setMenuOpen(true);
       }}
     >
-      <KindMark item={item} root={root} className="mt-px" />
-      <div className="flex min-h-0 min-w-0 flex-col overflow-hidden">
+      <div className="text-muted-foreground flex h-6 shrink-0 items-center gap-1.5 text-xs">
+        <KindMark item={item} root={root} />
+        <span className="truncate">{t(`kinds.${item.kind}`)}</span>
+        <span className="ml-auto shrink-0 tabular-nums group-focus-within:invisible group-hover:invisible">
+          {cardTime(item.createdAt)}
+        </span>
+        <button
+          type="button"
+          aria-label={t(starred ? "unstar" : "star")}
+          title={t(starred ? "unstar" : "star")}
+          aria-pressed={starred}
+          className="hover:bg-foreground/[0.06] hover:text-foreground flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleStar(item.id);
+          }}
+        >
+          <Star className={cn("size-3.5", starred && "text-foreground fill-current")} />
+        </button>
+      </div>
+      <div
+        className={cn(
+          "flex min-h-0 min-w-0 flex-col overflow-hidden",
+          !list && "flex-1",
+          list && media && "min-h-16 pr-28",
+        )}
+      >
         <div className="flex min-w-0 shrink-0 items-start gap-2">
           <p
             className={cn(
-              "line-clamp-2 min-w-0 flex-1 leading-[1.45] font-semibold break-words",
+              "min-w-0 flex-1 text-sm leading-[1.45] font-semibold break-words",
+              media || list ? "line-clamp-1" : "line-clamp-2",
               !first && "text-muted-foreground font-normal",
               item.done && "line-through",
             )}
           >
             {first || t("untitled")}
           </p>
-          <span className="text-muted-foreground mt-px shrink-0 text-[12px] tabular-nums group-hover:invisible">
-            {cardTime(item.createdAt)}
-          </span>
         </div>
-        {body && (
+        {body && (!media || list) && (
           <p
             className={cn(
               "text-foreground/75 mt-0.5 shrink-0 text-[12.5px] break-words whitespace-pre-wrap",
-              media ? "line-clamp-2" : item.source?.quote ? "line-clamp-3" : "line-clamp-6",
+              list || item.source?.quote ? "line-clamp-1" : item.source ? "line-clamp-3" : "line-clamp-5",
             )}
           >
             {body}
           </p>
         )}
-        {item.source?.quote && (
+        {item.source?.quote && (!media || list) && (
           <p
             className={cn(
               "border-border text-muted-foreground mt-2 shrink-0 border-l-2 pl-2 text-[12.5px]",
-              media ? "line-clamp-2" : "line-clamp-4",
+              list ? "line-clamp-1" : "line-clamp-2",
             )}
           >
             {item.source.quote}
@@ -977,7 +990,7 @@ export function InspirationCardView({
           <ImageThumb
             root={root}
             image={item.images[0]}
-            className="mt-2 min-h-0 w-full flex-1"
+            className={list ? "absolute top-10 right-3.5 h-16 w-24" : "mt-2 min-h-0 w-full flex-1"}
             onClick={() => setViewing(0)}
           >
             {video !== undefined && (
@@ -997,7 +1010,7 @@ export function InspirationCardView({
             root={root}
             preview={cover}
             video={webSource?.kind === "video" ? { time: webSource.time } : undefined}
-            className="mt-2 min-h-0 w-full flex-1"
+            className={list ? "absolute top-10 right-3.5 h-16 w-24" : "mt-2 min-h-0 w-full flex-1"}
             onOpen={openCover}
           />
         ) : media && previewUrl ? (
@@ -1006,7 +1019,7 @@ export function InspirationCardView({
             url={previewUrl}
             source={webSource}
             state={previewState}
-            className="mt-2 w-full flex-1"
+            className={list ? "absolute top-10 right-3.5 h-16 w-24" : "mt-2 min-h-0 w-full flex-1"}
             onOpen={openCover}
           />
         ) : (
@@ -1036,7 +1049,7 @@ export function InspirationCardView({
         {status === "placed" && placed && (
           <button
             type="button"
-            className="text-primary mt-2 flex max-w-full shrink-0 cursor-pointer items-center gap-1 text-[12px]"
+            className="text-muted-foreground hover:text-foreground mt-2 flex max-w-full shrink-0 cursor-pointer items-center gap-1 text-[12px] hover:underline"
             title={t("revealPlaced")}
             onClick={(event) => {
               event.stopPropagation();
@@ -1050,7 +1063,7 @@ export function InspirationCardView({
       </div>
       <div
         className={cn(
-          "bg-card absolute -top-3 right-2 z-10 hidden items-center gap-px rounded-[7px] border p-0.5 shadow-sm group-hover:flex",
+          "bg-card absolute top-[7px] right-11 z-10 hidden items-center gap-px rounded-lg border p-0.5 shadow-sm group-focus-within:flex group-hover:flex",
           menuOpen && "flex",
         )}
         onPointerDown={(event) => event.stopPropagation()}
@@ -1255,7 +1268,7 @@ export function TagSuggestions({
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => onPick(tag)}
         >
-          <span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: tagStyle(tag).dot }} />
+          <Hash className="text-muted-foreground size-3 shrink-0" />
           {tag}
         </button>
       ))}
@@ -1383,7 +1396,7 @@ function PreviewStatus({ root, url, state }: { root: string; url: string; state:
       {failure.code !== "noCover" && failure.code !== "blocked" && (
         <button
           type="button"
-          className="text-primary shrink-0 cursor-pointer font-medium"
+          className="text-foreground shrink-0 cursor-pointer font-medium hover:underline"
           onClick={() => void loadLinkPreview(root, url, undefined, { retry: true })}
         >
           {t("previewRetry")}
@@ -1415,7 +1428,7 @@ function RelatedLinkRow({ root, link, onRemove }: { root: string; link: Inspirat
         <Globe className="text-muted-foreground size-3.5 shrink-0" />
       )}
       <button type="button" className="flex min-w-0 cursor-pointer flex-col text-left" title={link.url} onClick={open}>
-        <span className="text-primary truncate">{title || name}</span>
+        <span className="text-foreground truncate hover:underline">{title || name}</span>
         {title && <span className="text-muted-foreground truncate text-[11.5px]">{name}</span>}
       </button>
       {info?.paper && (
@@ -1508,14 +1521,14 @@ export function InspirationDetail({
   return (
     <aside
       aria-label={t("detail")}
-      className="bg-background flex h-full min-h-0 flex-col border-l"
+      className="bg-background flex h-full min-h-0 flex-col"
       onPaste={(event) => {
         if (![...event.clipboardData.items].some((entry) => entry.type.startsWith("image/"))) return;
         event.preventDefault();
         void addImages(true);
       }}
     >
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b px-3">
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b px-3">
         {INSPIRATION_KINDS.map((kind) => {
           const Icon = KIND_ICONS[kind];
           return (
@@ -1529,7 +1542,7 @@ export function InspirationDetail({
               )}
               onClick={() => item.kind !== kind && void change({ kind })}
             >
-              <Icon className={cn("size-3.5", KIND_TEXT[kind])} />
+              <Icon className="size-3.5" />
               {t(`kinds.${kind}`)}
             </button>
           );
@@ -1722,7 +1735,7 @@ export function InspirationDetail({
                 <button
                   key={`${placement.nodeId}-${placement.at}`}
                   type="button"
-                  className="text-primary flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[12.5px]"
+                  className="text-foreground flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[12.5px] hover:underline"
                   onClick={() => void revealPlacedInspiration(root, item, placement).catch(showInspirationError)}
                 >
                   <LayoutDashboard className="size-3.5 shrink-0" />

@@ -13,6 +13,7 @@ import {
   assertReportAiConfigured,
   collectReportMaterials,
   generateResearchReport,
+  type ReportStrategy,
   type ReportMaterials,
 } from "./ResearchReport";
 import type { ReportMeta } from "./ResearchReportExport";
@@ -524,16 +525,17 @@ export function stageReportSources(
 }
 
 /**
- * 定格并生成汇报：拍节点快照，退出整理，汇报在后台生成（右下角有进度，能取消）。
- * 生成完报告在标签页里打开。之后白板的对比从这个节点算起。
+ * 保存草稿并在后台生成汇报。只有用户明确结束阶段，才推进白板对比起点、封存手记。
  * AI 接口没配好抛 researchReport.aiNotConfigured，已经有一份在生成抛 researchReport.busy，
  * 什么都没勾也没敲话抛 researchReport.nothingPicked——这三种都不会定格。
  */
-export async function freezeAndReport(cards: readonly ReviewItem[]): Promise<void> {
+export async function freezeAndReport(cards: readonly ReviewItem[], strategy: ReportStrategy = "auto"): Promise<void> {
   const state = store.get(stageReviewAtom);
   if (!state) return;
   if (reportBusy()) throw new Error("researchReport.busy");
-  await assertReportAiConfigured();
+  const { getReportModel } = await import("./ReportModel");
+  const model = getReportModel();
+  await assertReportAiConfigured(model);
   const { root } = state;
   const all = [...cards, ...state.records, ...state.others];
   const picked = all.filter((item) => !state.dropped.has(item.id));
@@ -541,21 +543,21 @@ export async function freezeAndReport(cards: readonly ReviewItem[]): Promise<voi
   const skip = all.filter((item) => state.dropped.has(item.id)).map((item) => item.title);
 
   await flushActivityLog();
-  // 手填的记录没封存成时这里会抛错：节点已经定格，汇报先不出，处理好再按一次
-  const { node, snapshot } = await freezeNode(state, cards);
+  const { node, snapshot } = await freezeNode(state, cards, false);
   const until = localTime(new Date());
   const meta = stageReportMeta(state, node.title, node.type, until, snapshot?.name);
-  const { input, io } = stageReportSources(state, picked, node.title, state.note);
+  const { input, io } = stageReportSources(state, picked, node.title, state.note, { recordsStay: true });
   // 先退出整理再截图：压暗、描边这些题板上的标记不能截进去
   leaveStageReview();
 
   startReportTask({
+    model,
     root,
     title: node.title,
     async run(signal, onProgress) {
       onProgress({ stage: "collecting" });
       const materials = await collectStageMaterials(input, io, signal);
-      return generateResearchReport({ root, meta, skip, signal, onProgress }, materials);
+      return generateResearchReport({ root, meta, skip, signal, onProgress, model, strategy }, materials);
     },
     onDone(result) {
       // 活动记录里记一行：哪天出了哪份汇报

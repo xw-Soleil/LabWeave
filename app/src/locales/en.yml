@@ -1152,16 +1152,16 @@ settings:
   aiLocalAgent:
     title: Local AI app
     description: |
-      Which app to use when the source is a local AI app. Apps marked "untested" have not been tried yet and may not connect
+      Choose the local AI app used for chat
     options:
       codex: Codex
       claude: Claude Code
       antigravity: Antigravity
-      gemini: Gemini CLI (untested)
-      kimi: Kimi Code (untested)
-      cursor: Cursor (untested)
-      opencode: OpenCode (untested)
-      qodercn: Qoder CN (untested)
+      gemini: Gemini CLI
+      kimi: Kimi Code
+      cursor: Cursor
+      opencode: OpenCode
+      qodercn: Qoder CN
   aiApiFormat:
     title: AI API format
     description: |
@@ -2876,6 +2876,43 @@ research:
     openSystem: Open with system app
     slides:
       page: "{{page}} / {{total}}"
+      sources:
+        title: Sources
+        loading: Loading sources…
+        missing: No matching source list was found. Please check citations separately for imported revisions.
+        inherited: "Sources from {{name}}. Check that the references in the current notes still support your edits."
+        copyFailed: Slides saved. Open the previous version to see the sources that could not be copied.
+        refresh: Reload
+        model: Model
+        strategy: Approach
+        unknown: Not recorded
+        current: Cited in these notes ({{count}})
+        empty: These speaker notes have no source IDs.
+        unmatched: "Source IDs missing from the list ({{count}})"
+        used: Other citations in this deck ({{count}})
+        unused: Unused material ({{count}})
+        unavailable: Could not locate this source in the current project or library.
+      formula:
+        title: Insert formula text
+        input: Enter a simple LaTeX formula
+        preview: Preview
+        example: Insert example
+        hint: The result stays editable as plain text in PowerPoint. Use PowerPoint equations for stacked fractions and complex layouts.
+        unsupported: Check braces, commands and scripts. Some symbols have no Unicode superscript or subscript.
+        insert: Append to text box
+      versions:
+        title: Version history
+        current: Current
+        refresh: Refresh versions
+        import: Import revision
+        importing: Importing…
+        help: Import a .pptx edited in PowerPoint or by another AI as a new version. Existing files stay intact.
+        outside: Open a presentation inside the current research folder, without symbolic links.
+        missing: The original file moved or was deleted. Open it again.
+        noName: No version number is available. Check the containing folder.
+        invalid: Choose a readable .pptx file.
+        readFailed: "Could not list versions. {{error}}"
+        importFailed: "Could not import the revision. {{error}}"
       slide: Slide {{page}}
       previous: Previous slide
       next: Next slide
@@ -2883,8 +2920,42 @@ research:
       reload: Reload
       empty: This deck has no slides.
       unsupported: Not shown in the preview
-      hint: This is a preview; line breaks may differ slightly from PowerPoint. To edit, open it with a system app.
-      partial: "{{count}} item(s) are missing or only approximated here; PowerPoint shows the real thing."
+      hint: Saving a new version keeps the original file
+      partial: "Preview differences ({{count}})"
+      detail: Some charts, groups or effects are approximated or hidden. They remain in the file. Check the presentation in PowerPoint before presenting.
+      save: Save as new version
+      export: Export PPTX copy
+      exists: This file already exists. Choose a new name.
+      preview: Preview
+      saved: Saved as {{name}}
+      external: The file changed on disk. Save your edits as a new version, then open the external changes from Versions.
+      pages: Slides
+      up: Move slide up
+      down: Move slide down
+      format: Format
+      assistant: AI assistant
+      history: Versions
+      tools: Toggle tools
+      undo: Undo
+      redo: Redo
+      original: Original
+      compare: Compare
+      back: Back to editing
+      content: Text
+      picture: Picture
+      select: Select text or a picture. Drag to move, or drag the bottom right corner to resize. Edit groups, equations and masters in PowerPoint.
+      bold: Bold
+      left: Align left
+      center: Center
+      right: Align right
+      geometry: Position and size (px)
+      w: W
+      h: H
+      nudge: Hold Alt to disable snapping. Use arrow keys to nudge, Shift for 10 pixels. Pictures keep their aspect ratio.
+      restore: Restore original layout
+      alignPage: Align to page
+      addNotes: Add speaker notes…
+      noNotes: This slide has no editable notes placeholder. Add one in PowerPoint and import the file again.
     image:
       openInTab: Open in new tab
       clickHint: "{{key}}-click"
@@ -3053,8 +3124,8 @@ research:
       ai: Chat
       files: Files
       library: Library
-      summary: Stage summary
-      summaryNeedsWorkspace: Stage summary (open a board first)
+      summary: Stage review
+      summaryNeedsWorkspace: Stage review (open a board first)
       tasks: Tasks
       inspiration: Idea inbox
       settings: Settings
@@ -3108,6 +3179,8 @@ research:
     fitTitle: Fit view
   menu:
     title: Menu
+    showInFolder: Open containing folder
+    recentLimit: Showing the {{count}} most recent files
     keyBindsGroup:
       title: Research Workbench
       description: Shortcuts for boards, chat and the file panel. They also work while a side panel or a text box has focus.
@@ -3781,6 +3854,30 @@ research:
     inputPlaceholderFolder: Ask about your research folder…
     link:
       confirm: Open this link in your browser?
+    slideAssistant:
+      title: AI assistant
+      context: Only the text, notes and your instructions for this slide are shared. Images are excluded.
+      suggestions: Suggestions
+      logic: Review logic
+      sources: Check citations
+      scope: Checks consistency within this slide and its notes. Verify original sources separately.
+      text: Rewrite selection
+      notes: Draft notes
+      select: Select an editable text box to rewrite its contents.
+      prompt: Additional instructions (optional)
+      cancel: Cancel generation
+      again: Regenerate
+      preview: Generate preview
+      ask: Get suggestions
+      original: Original
+      replacement: Editable suggestion
+      applyText: Replace selected text
+      applyNotes: Apply to speaker notes
+      noNotes: This slide has no editable notes. Copy the draft into PowerPoint.
+      copyNotes: Copy speaker notes
+      copied: Speaker notes copied
+      stale: This slide has changed. Regenerate the suggestion.
+      tooLong: The slide and notes are too long. Shorten them and try again.
     composer:
       board: "The AI now reads and edits the board \"{{name}}\". Switch to another board and the next message uses that one; a task already running is not affected"
       selected: "{{count}} selected"
@@ -3789,13 +3886,17 @@ research:
       source: AI in use
       sourceNotReady: Setup incomplete
       model: Model
+      followChat: Follow chat
+      loadModels: Choose model
+      loadingModels: Loading models…
+      defaultModel: Default
       thoughtLevel: Thinking effort
       thoughtLevels:
         none: None
         low: Low
         medium: Medium
         high: High
-        xhigh: Extra
+        xhigh: Extra High
         max: Max
       mode: Permission mode
       send: Send
@@ -3988,7 +4089,6 @@ research:
     localAgent:
       api: AI API
       localGroup: Local AI apps
-      untested: untested
       missing: not found
       noneFound: No installed app found yet
       searching: Searching…
@@ -4030,7 +4130,7 @@ research:
     counts: "New {{added}} · Edited {{edited}} · Removed {{removed}}"
     sinceNodeHint: "Compared with “{{title}}”: new cards are outlined, edited ones have a dot at the top right, removed ones leave a faint shadow"
     sinceFirstHint: "No stage summary yet, so this compares with the earliest snapshot ({{time}}): new cards are outlined, edited ones have a dot at the top right, removed ones leave a faint shadow"
-    none: No snapshot yet. Save one with “Stage summary” in the left rail; then “Changes this stage” becomes available
+    none: End a stage in Stage review to start tracking changes here
     failed: "The snapshot could not be taken: {{error}}"
     errors:
       noProject: No project folder is chosen yet, so there is nothing to snapshot
@@ -4064,12 +4164,20 @@ research:
       noBoard: This board did not exist yet when that stage's snapshot was saved (or it had another name)
   inspiration:
     title: Idea inbox
+    star: Star on this device
+    unstar: Remove star
+    gridView: Card view
+    listView: List view
+    orderManual: Manual order
+    orderRecent: Newest first
     noProject: Choose a project before using the idea inbox
     kinds:
       idea: Idea
       question: Question
       todo: To-do
     status:
+      all: All ideas
+      starred: Starred here
       open: Inbox
       placed: On a board
       archived: Archived
@@ -4077,6 +4185,7 @@ research:
       ai: Chat
       other: Other
     sourceGroups:
+      quick: Quick notes
       doc: Papers and notes
       board: Boards
       web: Web and forums
@@ -4367,7 +4476,32 @@ research:
       tooManyImages: Choose at most 12 pictures at a time
       clipboardImageFailed: The picture on the clipboard can't be read
   stageReview:
-    title: Stage summary · Review
+    title: Stage review
+    reviewGroups:
+      title: Board groups
+      highlights: Highlights
+      changed: Changed
+      all: Select all groups
+      clear: Deselect all
+      ungrouped: Ungrouped
+      locate: "Locate {{title}}"
+      include: "Include {{title}}"
+      details: "View items in {{title}}"
+      count: "{{picked}} / {{total}} selected"
+    compare: Compare from
+    defaultBase: Use default starting point
+    snapshot: Snapshot
+    strategy: Generation style
+    strategies:
+      auto: Automatic
+      guided: Guided
+      creative: Creative
+      template: Fixed template
+    finish: End stage…
+    cancel: Cancel
+    finishHint: This archives the current records and starts counting changes from here. Unfinished tasks carry over to the next stage.
+    confirmFinish: End this stage
+    savedDraft: Snapshot saved. The comparison period stays the same.
     sinceNode: "Compared with “{{title}}”"
     sinceFirst: "No summary yet; compared with the earliest snapshot ({{time}})"
     sinceNothing: No snapshot yet, so every card on the board counts as new
@@ -4388,9 +4522,9 @@ research:
     notePlaceholder: What do you want to say this time? A few plain sentences will do; optional
     type: This is a
     picked: "{{picked}} of {{total}} picked"
-    freeze: Save snapshot only
-    freezeHint: Save a snapshot of this stage without generating a report. Later changes are counted from here
-    summarize: Save snapshot and write the report
+    freeze: Save snapshot
+    freezeHint: Save your selection and notes and keep this stage open
+    summarize: Create report
     summarizeHint: After the snapshot is saved, the report and slides are generated in the background and saved to the project's “汇报” folder
     frozen: "The snapshot of “{{title}}” is saved; later changes are counted from here"
     leave: Leave the review
@@ -4422,6 +4556,12 @@ research:
       busy: The previous report is still being generated. Wait for it to finish or cancel it; for now you can use “Save snapshot only”
       nothingPicked: Nothing is ticked and no note is written, so there is nothing to write about. Tick a few items or type a sentence and try again
       aiNotConfigured: The AI API is not set up yet. Fill in the endpoint and model under Settings › AI; for now you can use “Save snapshot only”
+      modelLoading: Wait for the model switch to finish and try again
+      modelUnavailable: The selected model or thinking effort is no longer available. Select another option
+      agentFolder: Open a research folder before using a local AI app
+      agentLogin: Sign in to the selected local AI app and try again
+      agentUnavailable: Could not connect to the selected local AI app. Check the application path and sign-in status
+      agentPermissions: Enable confirmation for file changes in the local AI app first
       rateLimited: The AI API is rate limited. Try again later
       network: Cannot reach the AI API. Check your connection and API settings
       rejected: The AI API refused the request. Check the model name and API settings
@@ -4473,8 +4613,57 @@ research:
     tabs:
       settings: Settings
       keybinds: Shortcuts
-      menus: Pie Menu
+      menus: Quick Actions
       about: About
+    shortcuts:
+      search: Common & search
+      common: Common shortcuts
+      placeholder: Search commands or shortcuts
+      results: Search results ({{count}})
+      empty: No matching shortcuts
+      advanced: Advanced search
+      syntax: |-
+        Enter text for fuzzy search. Separate terms with a space for AND or | for OR.
+        = exact match, ' contains, ! exclude.
+        ^ starts with, $ ends with. Use !^ and !$ to exclude these matches.
+      enabled: Enabled
+      toggle: Enable the shortcut for {{name}}
+      overlap: "Overlapping shortcuts ({{count}})"
+      overlapTitle: Shortcuts overlapping {{key}}
+      overlapHelp: Identical shortcuts run all matching commands. If one is a prefix of another, the shorter one runs first.
+      resetAll: Reset all shortcuts
+      resetAllConfirm: Restore all keys and their enabled states to the defaults?
+      resetKeys: Reset keys only
+      resetKeysConfirm: Restore default keys and keep their current enabled states?
+      resetEnabled: Reset enabled states
+      resetEnabledConfirm: Restore default enabled states and keep the current keys?
+      restart: Restart the app to use {{key}}
+      close: Close
+    quickMenu:
+      title: Board quick actions
+      help: Choose actions and set a trigger key. On the board, hold the key, move the pointer toward an action, then release the key to run it.
+      new: New menu
+      defaultName: Quick actions {{number}}
+      name: Menu name
+      enabled: Enabled
+      disabledHint: The trigger key is ignored when disabled.
+      trigger: Trigger key
+      unassigned: No trigger key
+      missingKey: Record a trigger key.
+      invalidKey: End with a key or mouse button that you can release.
+      duplicateKey: Another menu already uses this trigger.
+      shortcutConflict: A shortcut already uses this trigger.
+      delete: Delete menu
+      confirmDelete: Delete quick actions menu?
+      deleteHelp: "“{{name}}” and its configuration will be deleted permanently."
+      preview: Menu preview
+      previewHelp: Drag to reorder, or hover and click × to remove.
+      addHint: Choose an action from the list
+      add: Add actions
+      search: Search actions
+      empty: No matching actions
+      remove: Remove {{name}}
+      unavailable: "{{name}} (unavailable)"
     close: Close (Esc)
     searchPlaceholder: Search settings
     clearSearch: Clear search
@@ -4635,7 +4824,6 @@ research:
     localAgents:
       intro: Use AI apps you have installed and signed in to on this computer. Claude Code usage counts toward your subscription under Anthropic's terms.
       adapterNote: Codex and Claude Code connect through an adapter, which already comes with LabWeave. Install the app itself on this computer and sign in; it shows as "Found" when you come back to this page.
-      untested: Untested
       state:
         found: Found
         custom: Set manually

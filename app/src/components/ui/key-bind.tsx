@@ -46,7 +46,7 @@ export default function KeyBind({
         setValue((prev) => `${prev} ${formatEmacsKey(event)}`);
       }
     },
-    [isContinuous, onChange], // eslint-disable-line react-hooks/exhaustive-deps
+    [isContinuous, onChange],
   );
 
   const handleMouseDown = useCallback((event: MouseEvent) => {
@@ -113,12 +113,17 @@ export default function KeyBind({
           </TooltipContent>
         </Tooltip>
       )}
-      <Button onClick={startInput} variant={choosing ? "outline" : "default"} className="gap-0">
+      <Button
+        onClick={startInput}
+        variant={choosing ? "secondary" : "outline"}
+        size="sm"
+        className="h-auto min-h-7 max-w-full flex-wrap gap-0 rounded-md px-2 py-1 text-xs shadow-none"
+      >
         {value
           ? formatKeyBindSequence(value.trim()).map((item, index) => (
-              <span key={index} className="not-first:before:content-[',_'] flex gap-1 font-bold">
+              <span key={index} className="flex items-center gap-1 font-medium not-first:before:content-[',_']">
                 {item.modifiers.map((modifier, modIndex) => (
-                  <span className="bg-card text-foreground rounded-sm px-1 font-semibold" key={modIndex}>
+                  <span className="bg-muted text-foreground rounded-sm px-1 font-medium" key={modIndex}>
                     {modifier}
                   </span>
                 ))}
@@ -153,7 +158,7 @@ export function RenderKey({ data }: { data: ReturnType<typeof import("@/utils/em
   const modifiers = getModifierDisplayTexts(data);
   const keyShow = formatSigalKeyForDisplay(data.key);
   return (
-    <span className="not-first:before:content-[',_'] flex gap-1 font-bold">
+    <span className="flex gap-1 font-bold not-first:before:content-[',_']">
       {modifiers.map((modifier, index) => (
         <span className="bg-card text-foreground rounded-sm px-1 font-semibold" key={index}>
           {modifier}

@@ -36,6 +36,7 @@ export type LocalAgentSessionControls = {
   currentMode: string | null;
   models: LocalAgentChoice[];
   currentModel: string | null;
+  modelReadOnly?: boolean;
   thoughtLevel?: { configId: string; current: string; options: LocalAgentChoice[] };
   commands: LocalAgentCommand[];
 };
@@ -287,6 +288,8 @@ export function buildLocalAgentMcpServers(launch: ExternalAiMcpLaunch): McpServe
 
 export type LocalAgentConnectionOptions = {
   agent: LocalAgentInfo;
+  /** 后台汇报没有人确认工具请求，也不能套用聊天的白板自动授权。 */
+  denyPermissions?: boolean;
   onStatus: (status: LocalAgentStatus) => void;
   onControls: (controls: LocalAgentSessionControls) => void;
   onPermissionRequest: (request: LocalAgentPermissionRequest | null) => void;
@@ -309,6 +312,7 @@ export class LocalAgentConnection {
   private supportsLoad = false;
   /** 能连程序在本机开的 HTTP 地址拿白板工具（codex-acp、claude-agent-acp 都能） */
   supportsHttpMcp = false;
+  supportsImages = false;
   private sessionId?: string;
   private loading = false;
   private cancelling = false;
@@ -395,6 +399,7 @@ export class LocalAgentConnection {
       if (response.protocolVersion !== PROTOCOL_VERSION) throw new LocalAgentError("protocol");
       instance.supportsLoad = response.agentCapabilities?.loadSession === true;
       instance.supportsHttpMcp = response.agentCapabilities?.mcpCapabilities?.http === true;
+      instance.supportsImages = response.agentCapabilities?.promptCapabilities?.image === true;
       return instance;
     } catch (error) {
       if (instance.disposed) throw error;
@@ -510,6 +515,7 @@ export class LocalAgentConnection {
             description: model.description ?? undefined,
           })),
           currentModel: models.currentModelId,
+          modelReadOnly: true,
           thoughtLevel: undefined,
         };
       }
@@ -705,7 +711,13 @@ export class LocalAgentConnection {
     signal: AbortSignal,
   ): Promise<RequestPermissionResponse> {
     const cancelled: RequestPermissionResponse = { outcome: { outcome: "cancelled" } };
-    if (this.disposed || this.cancelling || signal.aborted || request.sessionId !== this.sessionId)
+    if (
+      this.options.denyPermissions ||
+      this.disposed ||
+      this.cancelling ||
+      signal.aborted ||
+      request.sessionId !== this.sessionId
+    )
       return Promise.resolve(cancelled);
     const whiteboard =
       isWhiteboardToolCall(request.toolCall) || this.whiteboardToolCalls.has(request.toolCall.toolCallId);

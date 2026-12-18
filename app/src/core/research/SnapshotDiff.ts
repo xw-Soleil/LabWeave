@@ -48,6 +48,7 @@ export interface ReviewMarks {
 }
 
 interface Overlay {
+  board?: ResearchSidecar;
   /** 和哪份快照比 */
   name: string;
   base: ResearchSidecar | undefined;
@@ -75,7 +76,7 @@ function current(project: Project): ResearchSidecar {
 
 function compare(project: Project, base: ResearchSidecar | undefined) {
   const now = current(project);
-  return { diff: compareBoards(base, now), items: sidecarItems(now) };
+  return { diff: compareBoards(base, now), items: sidecarItems(now), board: now };
 }
 
 /**
@@ -143,9 +144,9 @@ export function sinceLastCounts(
 /** 开着的话：现在比出来的差别和白板上的卡片；白板每改一次、重新比过，computedAt 就换一个 */
 export function sinceLastLive(
   project: Project,
-): { diff: BoardDiff; items: ActivityItems; computedAt: number } | undefined {
+): { diff: BoardDiff; items: ActivityItems; computedAt: number; board?: ResearchSidecar } | undefined {
   const overlay = overlays.get(project);
-  return overlay && { diff: overlay.diff, items: overlay.items, computedAt: overlay.computedAt };
+  return overlay && { diff: overlay.diff, items: overlay.items, computedAt: overlay.computedAt, board: overlay.board };
 }
 
 const ADDED = new Color(34, 160, 90);

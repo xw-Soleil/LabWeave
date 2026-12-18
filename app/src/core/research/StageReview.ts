@@ -8,6 +8,7 @@ import { buildAiSidecar, type ResearchSidecar } from "./AiSidecarBuilder";
 import {
   baselineOf,
   fingerprint,
+  isNode,
   listSnapshots,
   localTime,
   nodeOnDay,
@@ -33,7 +34,7 @@ import {
 } from "./NodeRecord";
 import { compareSnapshots, readActivityLog, recordLink, type ReportSource } from "./ReportTools";
 import { ResearchFolder } from "./ResearchFolder";
-import { nodeTitle, snapshotFiles, takeNode, type NodeInput } from "./Snapshot";
+import { nodeTitle, snapshotFiles, takeNode, takeSnapshot, type NodeInput } from "./Snapshot";
 import { nodesOf, previousOf } from "./SnapshotBoard";
 import { compareBoards, hideSinceLast, setSinceLastDropped, showSinceLast, type BoardDiff } from "./SnapshotDiff";
 
@@ -264,6 +265,8 @@ export interface StageReviewState {
   type: NodeType;
   /** 和哪份快照比；项目里一份快照都没有时没有，这时白板上的卡片全算新加 */
   base?: Snapshot;
+  snapshots?: readonly Snapshot[];
+  pastRecords?: readonly ReviewItem[];
   /** 用户敲的原话 */
   note: string;
   /** 去掉不讲的 */
@@ -311,8 +314,13 @@ async function entriesBetween(
  * 今天已经定格过同一种类型的节点时，是接着改那一次：基准和它一样，上次去掉的、敲的原话都带回来。
  * 没选项目抛 stageSummary.noProject；白板不在项目里抛 stageReview.outside。
  */
-export async function enterStageReview(project: Project, type: NodeType = "meeting", note?: string): Promise<void> {
-  const { state, baseBoard } = await readStageReview(project, type, note);
+export async function enterStageReview(
+  project: Project,
+  type: NodeType = "meeting",
+  note?: string,
+  from?: Snapshot,
+): Promise<void> {
+  const { state, baseBoard } = await readStageReview(project, type, note, { from });
   showSinceLast(project, state.base?.name ?? "", baseBoard, {
     dropped: state.dropped,
     lit: new Set(Object.keys(state.marks)),
@@ -371,9 +379,18 @@ export async function readStageReview(
   }
   const until = to?.snapshot.manifest.at;
   // 过去的那一段：整理时去掉的、敲的原话，照那次定格记下的
-  const frozen = to ? to.snapshot.manifest.node : again?.manifest.node;
-
+  const cutoff = snapshots.findIndex(isNode);
   const board = ResearchFolder.toRelative(project.uri.fsPath, root);
+  const draft = snapshots
+    .slice(0, cutoff < 0 ? snapshots.length : cutoff)
+    .find(
+      ({ manifest }) =>
+        manifest.review?.type === type && manifest.review.board === board && manifest.review.since === base?.name,
+    );
+  const frozen = to
+    ? (to.snapshot.manifest.node ?? to.snapshot.manifest.review)
+    : (draft?.manifest.review ?? again?.manifest.node);
+
   const source: ReportSource = { root, reader: recordFiles };
   const { papers, notes, marks } = logItems(root, await entriesBetween(source, base?.manifest.at, until, now));
   let compared: ComparedBoard[] = [];
@@ -394,16 +411,13 @@ export async function readStageReview(
     compared = result.boards as unknown as ComparedBoard[];
   }
   const boards = boardItems(root, board, compared);
-  const records =
-    from || to
-      ? uniqueItems([
-          ...(await sealedRecords(root, snapshots, base, to?.snapshot)),
-          ...(to ? [] : await reviewRecords(root, type)),
-        ])
-      : await reviewRecords(root, type);
+  const pastRecords = from || to ? await sealedRecords(root, snapshots, base, to?.snapshot) : [];
+  const records = uniqueItems([...pastRecords, ...(to ? [] : await reviewRecords(root, type, snapshots))]);
   return {
     state: {
       project: to?.board ?? project,
+      snapshots,
+      pastRecords,
       root,
       board,
       type,
@@ -468,9 +482,15 @@ async function sealedRecords(
   return lists.flat();
 }
 
-/** 这个节点现在定格的话会封存进去的手记：「进行中」里的，加上今天同一个节点已经封存过的 */
-async function reviewRecords(root: string, type: NodeType): Promise<ReviewItem[]> {
-  const title = nodeTitle(type);
+function reviewTitle(type: NodeType, snapshots: readonly Snapshot[] = []) {
+  const first = nodeTitle(type);
+  const closed = new Set(snapshots.flatMap((s) => (s.manifest.node?.finished ? [s.manifest.node.title] : [])));
+  let title = first;
+  for (let n = 2; closed.has(title); n++) title = `${first} (${n})`;
+  return title;
+}
+async function reviewRecords(root: string, type: NodeType, snapshots?: readonly Snapshot[]): Promise<ReviewItem[]> {
+  const title = reviewTitle(type, snapshots);
   const [current, before] = await Promise.all([loadNodeRecord(root), loadNodeRecord(root, title)]);
   // 点了打开的是东西主要在的那一份：今天封存过就是封存的那份，没有就是「进行中」
   return recordItems(root, previewSealed(current, before, title), recordPath(before ? title : CURRENT_RECORD));
@@ -480,7 +500,10 @@ async function reviewRecords(root: string, type: NodeType): Promise<ReviewItem[]
 export async function refreshReviewRecords(): Promise<void> {
   const state = store.get(stageReviewAtom);
   if (!state) return;
-  const records = await reviewRecords(state.root, state.type);
+  const records = uniqueItems([
+    ...(state.pastRecords ?? []),
+    ...(await reviewRecords(state.root, state.type, state.snapshots)),
+  ]);
   // 读的这会儿可能已经退出、或者换了一次整理
   if (store.get(stageReviewAtom) === state) store.set(stageReviewAtom, { ...state, records });
 }
@@ -512,7 +535,7 @@ export function reviewNode(state: StageReviewState, cards: readonly ReviewItem[]
   const ids = [...cards, ...state.records, ...state.others].map((item) => item.id);
   return {
     type: state.type,
-    title: nodeTitle(state.type),
+    title: reviewTitle(state.type, state.snapshots),
     note: state.note,
     picked: ids.filter((id) => !state.dropped.has(id)),
     dropped: ids.filter((id) => state.dropped.has(id)),
@@ -524,8 +547,10 @@ export function reviewNode(state: StageReviewState, cards: readonly ReviewItem[]
  * 快照拍好了、记录却没封存成（比如那份记录正开着没保存）时抛 nodeRecord.sealFailed，原因在 cause 里；
  * 这时节点已经在了，处理好以后再定格一次（算同一个节点）就会补上。
  */
-export async function freezeNode(state: StageReviewState, cards: readonly ReviewItem[]) {
-  const node = reviewNode(state, cards);
+export async function freezeNode(state: StageReviewState, cards: readonly ReviewItem[], finish = true) {
+  const node = { ...reviewNode(state, cards), ...(state.base && { since: state.base.name }) };
+  if (!finish) return { node, snapshot: await takeSnapshot("manual", { node: { ...node, board: state.board } }) };
+  node.finished = true;
   const snapshot = await takeNode(node);
   try {
     await sealNodeRecord(state.root, node.title);
@@ -536,11 +561,11 @@ export async function freezeNode(state: StageReviewState, cards: readonly Review
 }
 
 /** 只定格：拍一份节点快照，退出整理。之后的对比从这个节点算起 */
-export async function freezeStageReview(cards: readonly ReviewItem[]): Promise<Snapshot | undefined> {
+export async function freezeStageReview(cards: readonly ReviewItem[], finish = true): Promise<Snapshot | undefined> {
   const state = store.get(stageReviewAtom);
   if (!state) return undefined;
   await flushActivityLog();
-  const { snapshot } = await freezeNode(state, cards);
+  const { snapshot } = await freezeNode(state, cards, finish);
   leaveStageReview();
   return snapshot;
 }

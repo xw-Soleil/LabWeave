@@ -285,7 +285,7 @@ describe("the report as slides", () => {
     expect(cover).toContain(">试了 B 方法，边界条件有问题。<");
     expect(cover).toContain(">- 原话说下周换损失函数，这张卡片上写的是已经换过了（S1、S4）<");
     // 目录页没有要讲的，不带备注
-    expect(names).not.toContain("ppt/notesSlides/notesSlide2.xml");
+    expect(names).toContain("ppt/notesSlides/notesSlide2.xml");
     const notes = files.get("ppt/notesSlides/notesSlide3.xml")!;
     expect(notes).toContain(">在小数据上跑了三次。<");
     expect(notes).toContain(">出处：[S2] 【进展】B 方法的结果 [第一版]；[S3] 想法.md<");

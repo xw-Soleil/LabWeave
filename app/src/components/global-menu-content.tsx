@@ -56,6 +56,7 @@ function resolveIcon(itemId: string, iconName?: string): ReactNode {
 // ----------------- 特殊节点 -----------------
 
 function RecentFilesSection() {
+  const { t } = useTranslation("research");
   const [recentFiles, setRecentFiles] = useState<RecentFileManager.RecentFile[]>([]);
   const refresh = async () => {
     await RecentFileManager.sortTimeRecentFiles();
@@ -81,7 +82,7 @@ function RecentFilesSection() {
       {recentFiles.length > 12 && (
         <>
           <Separator />
-          <span className="p-2 text-sm opacity-50">注：此处仅显示12个</span>
+          <span className="text-muted-foreground p-2 text-xs">{t("menu.recentLimit", { count: 12 })}</span>
         </>
       )}
     </>
@@ -105,8 +106,12 @@ export default function GlobalMenuContent() {
     return true;
   };
 
-  const titleOf = (item: GlobalMenuConfigItem): string =>
-    t(researchMenu ? researchMenuTitleKey(item.id) : `${item.id}.title`, item.label ?? item.id);
+  const titleOf = (item: GlobalMenuConfigItem): string => {
+    if (researchMenu && !isMac && item.id === "openCurrentProjectFileFolder") {
+      return t("research:menu.showInFolder");
+    }
+    return t(researchMenu ? researchMenuTitleKey(item.id) : `${item.id}.title`, item.label ?? item.id);
+  };
 
   const renderItem = (item: GlobalMenuConfigItem): ReactNode => {
     if (!isVisible(item)) return null;
@@ -119,7 +124,7 @@ export default function GlobalMenuContent() {
       return <RecentFilesSection key={item.id} />;
     }
 
-    if (item.type === "sub") {
+    if (item.type === "sub" || item.type === "topMenu") {
       const uiKb = KeyBindsUI.getUIKeyBind(item.id);
       const staticKb = allKeyBinds.find((k) => k.id === item.id);
       const whenFn = uiKb?.when ?? staticKb?.when;
@@ -131,7 +136,9 @@ export default function GlobalMenuContent() {
             {resolveIcon(item.id, item.icon)}
             {titleOf(item)}
           </SubTrigger>
-          <SubContent>{(item.children || []).map(renderItem)}</SubContent>
+          <SubContent className="max-h-[var(--radix-menubar-content-available-height)] overflow-y-auto">
+            {item.children?.map(renderItem)}
+          </SubContent>
         </Sub>
       );
     }
@@ -157,33 +164,38 @@ export default function GlobalMenuContent() {
     return null;
   };
 
-  const renderTopMenu = (top: GlobalMenuConfigItem): ReactNode => {
-    if (top.type !== "topMenu") return null;
-    if (isMac && nativeMenuReady && nativeMacosMenuIds.has(top.id)) return null;
-    if (!isVisible(top)) return null;
-    const uiKb = KeyBindsUI.getUIKeyBind(top.id);
-    const staticKb = allKeyBinds.find((k) => k.id === top.id);
-    const whenFn = uiKb?.when ?? staticKb?.when;
-    const whenOk = whenFn ? whenFn(activeProject) : true;
-    const enabled = whenOk !== false;
-    return (
-      <Menu key={top.id}>
-        <Trigger disabled={!enabled}>
-          {resolveIcon(top.id, top.icon)}
-          <span className="hidden sm:inline">{titleOf(top)}</span>
-        </Trigger>
-        <Content>{(top.children || []).map(renderItem)}</Content>
-      </Menu>
-    );
-  };
-
-  const topMenus = menuConfig.map(renderTopMenu).filter(Boolean);
+  const topMenus = menuConfig.filter(
+    (item) =>
+      item.type === "topMenu" && isVisible(item) && !(isMac && nativeMenuReady && nativeMacosMenuIds.has(item.id)),
+  );
+  const menuTitle = t("research:menu.title");
   return (
     <>
       {isMac && <NativeMacosMenu onReady={setNativeMenuReady} />}
       {topMenus.length > 0 && (
-        <Menubar className="bg-background shrink-0 rounded-full px-2 sm:rounded-full sm:px-2 [&_[data-slot=menubar-trigger]]:rounded-full">
-          {topMenus}
+        <Menubar className="pg-board-bar h-[34px] shrink-0 self-start p-[3px] sm:rounded-xl sm:p-[3px]">
+          <Menu>
+            <Trigger
+              aria-label={menuTitle}
+              title={menuTitle}
+              className="text-muted-foreground size-7 justify-center rounded-lg sm:px-0 sm:[&_svg]:mr-0"
+            >
+              <LucideIcons.Menu aria-hidden="true" />
+            </Trigger>
+            <Content
+              alignOffset={-3}
+              sideOffset={6}
+              className="max-h-[var(--radix-menubar-content-available-height)] overflow-y-auto"
+            >
+              {topMenus.map((top) => {
+                // 科研菜单中设置和关于只有一个命令，直接打开对应页面。保留用户自定义菜单的层级。
+                if (researchMenu && top.children?.length === 1 && top.children[0].type === "item") {
+                  return renderItem(top.children[0]);
+                }
+                return renderItem(top);
+              })}
+            </Content>
+          </Menu>
         </Menubar>
       )}
     </>
