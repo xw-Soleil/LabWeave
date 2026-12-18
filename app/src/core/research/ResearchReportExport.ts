@@ -33,6 +33,8 @@ export interface ReportEvidence {
   link?: string;
   /** 用户自己手填的记录（进展记录里的事项）；别的是程序自动记下的 */
   byHand?: boolean;
+  /** 收集时自动附上的白板背景，与用户选择的材料区分开。 */
+  background?: boolean;
 }
 
 /** 两边对不上的一处：手填的记录和别的材料说法不一样，或者手记里关联的东西已经不在了 */

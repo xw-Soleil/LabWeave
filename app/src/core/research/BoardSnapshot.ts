@@ -8,6 +8,10 @@ import { Rectangle } from "@graphif/shapes";
 export type BoardSnapshotOptions = {
   /** 只画这些对象（连它们的连线要自己放进来）；不给就画整块白板 */
   objects?: StageObject[];
+  /** 按白板坐标取景，已包含需要的留白 */
+  region?: Rectangle;
+  /** 公式图片导致浏览器拒绝导出时，重试可改用公式源码 */
+  mathAsText?: boolean;
   /** 一个白板单位画成几个像素，默认 2：放大一倍，贴到别处不糊 */
   pixelsPerUnit?: number;
   /** 图片最长边不超过多少像素，超了就整体缩小，默认 4096 */
@@ -47,10 +51,12 @@ async function waitForImages(project: Project, objects: StageObject[]) {
 function layout(project: Project, options: BoardSnapshotOptions) {
   const objects = options.objects ?? project.stage;
   if (objects.length === 0) return null;
-  const bounds = Rectangle.getBoundingRectangle(
-    objects.map((object) => object.collisionBox.getRectangle()),
-    MARGIN,
-  );
+  const bounds =
+    options.region ??
+    Rectangle.getBoundingRectangle(
+      objects.map((object) => object.collisionBox.getRectangle()),
+      MARGIN,
+    );
   const maxSide = options.maxSide ?? 4096;
   const scale = Math.min(options.pixelsPerUnit ?? 2, maxSide / bounds.width, maxSide / bounds.height);
   return {
@@ -82,7 +88,10 @@ function drawBoard(project: Project, options: BoardSnapshotOptions): HTMLCanvasE
   canvas.width = plan.width;
   canvas.height = plan.height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
+  if (!ctx) {
+    if (options.region) throw new Error("screenshot.context");
+    return null;
+  }
 
   const { camera, renderer } = project;
   const saved = {
@@ -107,6 +116,7 @@ function drawBoard(project: Project, options: BoardSnapshotOptions): HTMLCanvasE
     renderer.renderStageForSnapshot(
       options.objects ? new Set(options.objects) : null,
       options.transparent ? null : project.stageStyleManager.currentStyle.Background.toNewAlpha(1),
+      options.mathAsText,
     );
   } finally {
     for (const object of selected) object.isSelected = true;
@@ -123,8 +133,18 @@ function drawBoard(project: Project, options: BoardSnapshotOptions): HTMLCanvasE
 
 /** 把白板或其中一部分对象画成一张 PNG。没有东西可画时返回 null */
 export async function renderBoardImage(project: Project, options: BoardSnapshotOptions = {}): Promise<Blob | null> {
-  await waitForImages(project, options.objects ?? project.stage);
+  const objects = options.objects ?? project.stage;
+  const region = options.region;
+  await waitForImages(
+    project,
+    region ? objects.filter((object) => region.isCollideWith(object.collisionBox.getRectangle())) : objects,
+  );
   const canvas = drawBoard(project, options);
   if (!canvas) return null;
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  try {
+    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  } finally {
+    // 连续截多组大图时及时释放离屏画布的像素缓冲区。
+    canvas.width = canvas.height = 0;
+  }
 }

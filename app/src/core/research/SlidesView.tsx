@@ -24,11 +24,13 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type WheelEvent,
 } from "react";
 import { toast } from "sonner";
 import { documentError, documentText, openDocumentFile, type DocumentTab } from "./DocumentTab";
 import { SlideEditor, canEditShape, changeBoxText, type EditableShape } from "./SlideEditor";
 import { SlideHandles, SlideInspector, placeShape } from "./SlideInspector";
+import { wheelSourceEvidence } from "./WheelGesture";
 import {
   pointsToPx,
   readSlideDeck,
@@ -284,6 +286,8 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
   const [, render] = useReducer((v: number) => v + 1, 0);
   const stage = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const scroll = useRef({ time: -Infinity, distance: 0, turned: false });
 
   useEffect(() => {
     let disposed = false;
@@ -349,6 +353,36 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
     tab.slidesPage = value;
     select(-1);
     setPage(value);
+  };
+  const onStageWheel = (event: WheelEvent<HTMLDivElement>) => {
+    const { deltaX, deltaY, timeStamp } = event;
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.buttons ||
+      dragging.current ||
+      Math.abs(deltaY) <= Math.abs(deltaX) ||
+      document.activeElement?.matches("input, textarea, select, [contenteditable=true]")
+    )
+      return;
+    event.stopPropagation();
+    const gesture = scroll.current;
+    // 鼠标每次拨轮翻一页；触控板累计有效位移，直到惯性停止或反向滑动才重新计数。
+    const mouse = wheelSourceEvidence(event.nativeEvent) === "mouse";
+    if (mouse || timeStamp - gesture.time > 160 || gesture.distance * deltaY < 0) {
+      gesture.distance = 0;
+      gesture.turned = false;
+    }
+    gesture.time = timeStamp;
+    if (gesture.turned) return;
+    gesture.distance += deltaY;
+    if (!mouse && Math.abs(gesture.distance) < 28) return;
+    gesture.turned = true;
+    const next = current + Math.sign(deltaY);
+    if (next >= 0 && next < total) go(next);
   };
 
   useLayoutEffect(() => {
@@ -657,7 +691,12 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
         <div className="flex min-w-0 flex-1 flex-col">
           <div
             ref={stage}
+            role="region"
+            aria-label={t("slide", { page: current + 1 })}
             className="bg-muted/40 relative flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+            onWheel={onStageWheel}
+            onGotPointerCapture={() => (dragging.current = true)}
+            onLostPointerCapture={() => (dragging.current = false)}
             onPointerDown={(event) => {
               if (event.target === event.currentTarget) select(-1);
             }}

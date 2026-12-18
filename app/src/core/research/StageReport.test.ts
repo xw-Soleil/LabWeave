@@ -62,6 +62,7 @@ vi.mock("./StageReview", async () => ({
 
 import { store } from "@/state";
 import type { ResearchSidecar } from "./AiSidecarBuilder";
+import type { ReportProgress } from "./ResearchReport";
 import { collectStageMaterials, freezeAndReport, type StageReportInput, type StageReportIO } from "./StageReport";
 import { stageReviewAtom, type ReviewItem } from "./StageReview";
 
@@ -271,7 +272,36 @@ describe("turning what was ticked into numbered materials", () => {
     });
     const { images, warnings } = await collectStageMaterials(input([card("c1"), card("c2")], { dropped: ["img"] }), io);
     expect(images).toEqual([]);
-    expect(warnings).toEqual(["分组的截图没有截成：分组「实验」"]);
+    expect(warnings).toEqual(["分组「实验」的截图重试后仍未生成（图片导出失败），已保留文字材料。"]);
+  });
+
+  it("retries a restricted canvas with a smaller size and plain formulas, while keeping the image", async () => {
+    const sectionImage = vi.fn().mockRejectedValueOnce({ name: "SecurityError" }).mockResolvedValueOnce(png());
+    const { io } = fakeIo({ sectionImage });
+    const { images, warnings } = await collectStageMaterials(input([card("c1"), card("c2")], { dropped: ["img"] }), io);
+    expect(sectionImage.mock.calls).toEqual([
+      ["s1", 1600, false],
+      ["s1", 960, true],
+    ]);
+    expect(images).toHaveLength(1);
+    expect(warnings).toEqual([expect.stringContaining("公式")]);
+  });
+
+  it("reports empty group images and does not retry after cancellation", async () => {
+    const sectionImage = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(new Uint8Array());
+    const { io } = fakeIo({ sectionImage });
+    const sample = input([card("c1"), card("c2")], { dropped: ["img"] });
+    const { images, warnings } = await collectStageMaterials(sample, io);
+    expect(sectionImage).toHaveBeenCalledTimes(2);
+    expect(images).toHaveLength(0);
+    expect(warnings[0]).toContain("图片为空");
+    const controller = new AbortController();
+    sectionImage.mockClear().mockImplementationOnce(() => {
+      controller.abort();
+      return undefined;
+    });
+    await expect(collectStageMaterials(sample, io, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(sectionImage).toHaveBeenCalledOnce();
   });
 
   it("adds other boards, the annotations made since the last node, and the notes that changed", async () => {
@@ -519,7 +549,8 @@ describe("freezing and starting the report", () => {
     expect(await task.run(new AbortController().signal, ({ stage }: { stage: string }) => stages.push(stage))).toBe(
       result,
     );
-    expect(stages).toEqual(["collecting"]);
+    expect(stages[0]).toBe("collecting");
+    expect(stages.every((stage) => stage === "collecting")).toBe(true);
     const [request, materials] = mocks.generated.mock.calls[0];
     expect(request).toMatchObject({
       model: { backend: "api", model: "stage-test" },
@@ -553,6 +584,42 @@ describe("freezing and starting the report", () => {
       result.markdownPath,
       expect.objectContaining({ since: "2026-11-14T10:00:00+08:00", snapshot: "2026-11-21 1030" }),
     );
+  });
+
+  it("lets the user inspect exactly the prepared evidence and abort without sending it", async () => {
+    reviewing();
+    await freezeAndReport(cards, "template", true);
+    const [task] = mocks.started.mock.calls[0];
+    let last: ReportProgress | undefined;
+    const controller = new AbortController();
+    const running = task.run(controller.signal, (event: ReportProgress) => {
+      last = event;
+    });
+    await vi.waitFor(() => expect(last?.review).toBeDefined());
+    expect(last?.summary?.entries).toHaveLength(8);
+    expect(last?.summary?.background).toBe(5);
+    expect(last?.review?.excludedTitles).toEqual(["随手试的废卡"]);
+    expect(mocks.generated).not.toHaveBeenCalled();
+    controller.abort();
+    await expect(running).rejects.toMatchObject({ name: "AbortError" });
+    last?.review?.send();
+    expect(mocks.generated).not.toHaveBeenCalled();
+  });
+
+  it("sends the reviewed payload once, without recollecting the board", async () => {
+    reviewing();
+    await freezeAndReport(cards, "guided", true);
+    const [task] = mocks.started.mock.calls[0];
+    let reviewed;
+    await task.run(new AbortController().signal, (event: ReportProgress) => {
+      if (event.review) {
+        reviewed = event.review.materials;
+        event.review.send();
+        event.review.send();
+      }
+    });
+    expect(mocks.generated).toHaveBeenCalledOnce();
+    expect(mocks.generated.mock.calls[0][1]).toBe(reviewed);
   });
 
   it("puts a picture in the report the way it was turned on the board when the report was started", async () => {

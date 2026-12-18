@@ -200,6 +200,7 @@ export class Renderer {
   private only: ReadonlySet<StageObject> | null = null;
   /** 正在出图（renderStageForSnapshot）：操作时才有的标记不画 */
   private forSnapshot = false;
+  snapshotMathAsText = false;
 
   // 是否超出了视野之外
   isOverView(viewRectangle: Rectangle, entity: StageObject): boolean {
@@ -211,7 +212,7 @@ export class Renderer {
    * 把舞台内容往当前画布上画一遍：只有底色和舞台对象，没有网格、鼠标提示、调试信息这些操作时才有的东西。
    * 导出图片、复制为图片用（core/research/BoardSnapshot.ts）。only 不为空时只画其中的对象；background 为空时底是透明的。
    */
-  renderStageForSnapshot(only: ReadonlySet<StageObject> | null, background: Color | null) {
+  renderStageForSnapshot(only: ReadonlySet<StageObject> | null, background: Color | null, mathAsText = false) {
     const viewRectangle = this.getCoverWorldRectangle();
     this.project.canvas.ctx.clearRect(0, 0, this.w, this.h);
     if (background) {
@@ -219,11 +220,13 @@ export class Renderer {
     }
     this.only = only;
     this.forSnapshot = true;
+    this.snapshotMathAsText = mathAsText;
     try {
       this.renderStageElementsWithoutReactions(viewRectangle);
     } finally {
       this.only = null;
       this.forSnapshot = false;
+      this.snapshotMathAsText = false;
     }
   }
 

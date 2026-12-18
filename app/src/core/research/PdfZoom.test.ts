@@ -10,6 +10,8 @@ import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/Key
 import { bindPdfZoom, pdfPanelMotion, zoomPdf } from "./PdfZoom";
 
 let container: HTMLDivElement;
+let surface: HTMLDivElement;
+let manipulate: ReturnType<typeof vi.fn<() => void>>;
 let controller: AbortController;
 let active: boolean;
 let viewer: Parameters<typeof zoomPdf>[0];
@@ -19,6 +21,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   container = document.createElement("div");
   container.tabIndex = 0;
+  surface = document.createElement("div");
+  surface.dataset.pdfZoomSurface = "";
+  container.append(surface);
+  manipulate = vi.fn();
   document.body.append(container);
   vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
     left: 240,
@@ -43,6 +49,7 @@ beforeEach(() => {
     () => viewer,
     () => active,
     controller.signal,
+    manipulate,
   );
 });
 afterEach(() => {
@@ -62,6 +69,18 @@ function wheel(options: WheelEventInit) {
 function key(options: KeyboardEventInit, target: EventTarget = container) {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options });
   target.dispatchEvent(event);
+  return event;
+}
+function gesture(type: string, scale: number, clientX = 400, clientY = 300, target: Element = surface) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.assign(event, { scale, clientX, clientY });
+  target.dispatchEvent(event);
+  return event;
+}
+function pointer(type: string, clientX: number, clientY: number) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY });
+  Object.assign(event, { pointerId: 12 });
+  surface.dispatchEvent(event);
   return event;
 }
 
@@ -211,23 +230,83 @@ describe("PDF zoom input", () => {
     expect(viewer.requestZoom).toHaveBeenLastCalledWith(1, { vx: 300, vy: 400 });
   });
 
-  it("handles WebKit pinch scale without counting synthetic ctrl-wheel a second time", () => {
-    const gesture = (type: string, scale: number) => {
-      const event = new Event(type, { bubbles: true, cancelable: true });
-      Object.assign(event, { scale, clientX: 400, clientY: 300 });
-      container.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
-    };
-    gesture("gesturestart", 1);
-    gesture("gesturechange", 1.5);
-    wheel({ ctrlKey: true, deltaY: -30 });
+  it("previews the whole scrolled sheet around one anchor and commits once, ignoring duplicate ctrl-wheel", () => {
+    vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({ left: 160, top: -900 } as DOMRect);
+    expect(gesture("gesturestart", 1).defaultPrevented).toBe(true);
+    expect(gesture("gesturechange", 1.5, 0, 0).defaultPrevented).toBe(true);
+    expect(wheel({ ctrlKey: true, deltaY: -30 }).defaultPrevented).toBe(true);
     vi.advanceTimersByTime(20);
-    expect(viewer.currentScale).toBe(1.5);
-    gesture("gestureend", 2);
+    expect(viewer.requestZoom).not.toHaveBeenCalled();
+    expect(surface.style.transformOrigin).toBe("240px 1200px");
+    expect(surface.style.transform).toBe("scale(1.5)");
+    expect(gesture("gestureend", 2, 580, 500).defaultPrevented).toBe(true);
     vi.advanceTimersByTime(20);
-    expect(viewer.currentScale).toBe(2);
+    expect(manipulate).toHaveBeenCalledOnce();
+    expect(viewer.requestZoom).toHaveBeenCalledExactlyOnceWith(2, { vx: 160, vy: 180 });
+    expect(surface.style.transform).toBe("");
+    expect(surface.style.transformOrigin).toBe("");
     wheel({ ctrlKey: true, deltaY: -10 });
     vi.advanceTimersByTime(20);
     expect(viewer.currentScale).toBeGreaterThan(2);
+  });
+
+  it("uses the last valid pointer or viewport center for missing WebKit coordinates, even on release at scale 1", () => {
+    pointer("pointermove", 490, 500);
+    gesture("gesturestart", 1, 0, 0);
+    gesture("gesturechange", 0.1);
+    gesture("gestureend", 1);
+    expect(viewer.requestZoom).toHaveBeenLastCalledWith(0.25, { vx: 250, vy: 380 });
+    container.dispatchEvent(new MouseEvent("pointerleave"));
+    gesture("gesturestart", 1, -40, 0);
+    gesture("gesturechange", 20);
+    vi.advanceTimersByTime(2000);
+    expect(viewer.requestZoom).toHaveBeenLastCalledWith(4, { vx: 300, vy: 400 });
+  });
+
+  it("keeps the original gesture scale after a long pause with fingers on the trackpad", () => {
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.5);
+    vi.advanceTimersByTime(2000);
+    expect(viewer.currentScale).toBe(1.5);
+    gesture("gesturechange", 1.8, 0, 0);
+    expect(surface.style.transform).toBe("scale(1.2)");
+    gesture("gestureend", 1.8);
+    expect(viewer.requestZoom).toHaveBeenLastCalledWith(1.8, { vx: 160, vy: 180 });
+  });
+
+  it.each(["gesturecancel", "blur", "abort", "hidden"])("drops a preview on %s without saving a zoom", (reason) => {
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.6);
+    if (reason === "abort") controller.abort();
+    else if (reason === "blur") window.dispatchEvent(new Event("blur"));
+    else if (reason === "hidden") container.setAttribute("inert", "");
+    else gesture("gesturecancel", 1);
+    vi.advanceTimersByTime(2000);
+    expect(surface.style.transform).toBe("");
+    expect(viewer.requestZoom).not.toHaveBeenCalled();
+  });
+
+  it("keeps diagonal trackpad scrolling native and only pans on space-drag, releasing on keyup", () => {
+    expect(wheel({ deltaX: 10.75, deltaY: -3.125 }).defaultPrevented).toBe(false);
+    expect(pointer("pointerdown", 400, 300).defaultPrevented).toBe(false);
+    expect(key({ code: "Space", key: " " }).defaultPrevented).toBe(true);
+    expect(pointer("pointerdown", 400, 300).defaultPrevented).toBe(true);
+    expect(container.dataset.pan).toBe("dragging");
+    pointer("pointermove", 362, 236);
+    expect([container.scrollLeft, container.scrollTop]).toEqual([38, 64]);
+    container.dispatchEvent(new KeyboardEvent("keyup", { code: "Space" }));
+    pointer("pointermove", 305, 220);
+    expect(container.dataset.pan).toBeUndefined();
+    expect([container.scrollLeft, container.scrollTop]).toEqual([38, 64]);
+    expect(viewer.requestZoom).not.toHaveBeenCalled();
+    expect(manipulate).toHaveBeenCalledOnce();
+  });
+
+  it("does not start a pan or pinch in text fields", () => {
+    const field = document.createElement("textarea");
+    surface.append(field);
+    expect(key({ code: "Space", key: " " }, field).defaultPrevented).toBe(false);
+    expect(gesture("gesturestart", 1, 340, 440, field).defaultPrevented).toBe(false);
+    expect(manipulate).not.toHaveBeenCalled();
   });
 });

@@ -106,7 +106,7 @@ export async function resolveReportLink(link: ReportLink): Promise<string> {
 const laidOut = (project: Project) => project.renderer.w > 0 && project.renderer.h > 0;
 
 /** 把白板的视野对准一张卡片；卡片不在了就提示一句。灵感库「已上白板」点回节点也用它 */
-export async function focusCard(project: Project, target: string) {
+export async function focusCard(project: Project, target: string, maxScale?: number) {
   const entity = project.stageManager.getEntities().find((candidate) => candidate.uuid === target);
   if (!entity) {
     toast.warning(i18next.t("reportLink.cardGone", { ns: "research" }));
@@ -117,7 +117,7 @@ export async function focusCard(project: Project, target: string) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   if (!laidOut(project)) return;
-  project.camera.resetByRectangle(entity.collisionBox.getRectangle());
+  project.camera.resetByRectangle(entity.collisionBox.getRectangle(), maxScale);
   // 刚打开的白板几帧后会自动「适配全部内容」，把这次定位盖掉；按恢复视野的办法定住
   project.camera.applySavedView(project.camera.location, project.camera.currentScale);
 }

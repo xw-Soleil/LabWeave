@@ -683,6 +683,35 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(tab.pdfLocation.scale).toBe(mode);
   });
 
+  it("keeps a WebKit pinch on the page layer until the zoom is committed to the document", async () => {
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    tab.pdfLocation.scale = 1;
+    await show(tab);
+    const sheet = container.querySelector<HTMLElement>("[data-pdf-zoom-surface]")!;
+    const page = sheet.querySelector('[data-pdf-page="0"]')!;
+    tab.pdfTarget = { page: 5, annotationId: "pending" };
+    const pinch = (type: string, scale: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { scale, clientX: 220, clientY: 280 });
+      page.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    };
+    await act(async () => {
+      pinch("gesturestart", 1);
+      pinch("gesturechange", 1.2);
+      pinch("gesturechange", 1.4);
+    });
+    expect(sheet.style.transform).toBe("scale(1.4)");
+    expect(tab.pdfTarget).toBeUndefined();
+    expect(tab.pdfLocation.scale).toBe(1);
+    await act(async () => {
+      pinch("gestureend", 1);
+    });
+    expect(sheet.style.transform).toBe("");
+    expect(button("pdf.zoom").textContent).toBe("140%");
+    expect(tab.pdfLocation.scale).toBe(1.4);
+  });
+
   it("navigates by thumbnail, highlights the current page and resets to actual size", async () => {
     const tab = new DocumentTab("/r/a.pdf", "pdf");
     await show(tab);
@@ -1058,6 +1087,40 @@ describe("PDF annotation tools and persistence", () => {
     });
     expect(mocks.annotationSave).toHaveBeenCalledOnce();
     expect(tab.annotations!.annotations).toHaveLength(1);
+  });
+
+  it("temporarily pans with space without drawing an ink annotation or changing tools", async () => {
+    const tab = new DocumentTab("/r/a.pdf", "pdf");
+    tab.pdfLocation.scale = 2;
+    await show(tab);
+    await click("annotation.ink");
+    const viewport = container.querySelector<HTMLElement>(".pg-document-pdf")!;
+    const layer = container.querySelector<SVGSVGElement>('[data-pdf-annotations="0"]')!;
+    layer.setPointerCapture = vi.fn();
+    viewport.focus();
+    // 放大后初始位置会随阅读器的居中和滚动条宽度变化。
+    const before = viewport.scrollLeft;
+    await act(async () => {
+      viewport.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "Space", key: " ", bubbles: true, cancelable: true }),
+      );
+      for (const [type, clientX] of [
+        ["pointerdown", 200],
+        ["pointermove", 150],
+        ["pointerup", 130],
+      ] as const) {
+        layer.dispatchEvent(
+          Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 140 }), {
+            pointerId: 12,
+          }),
+        );
+      }
+      viewport.dispatchEvent(new KeyboardEvent("keyup", { code: "Space", key: " ", bubbles: true }));
+    });
+    expect(viewport.scrollLeft - before).toBe(50);
+    expect(layer.setPointerCapture).not.toHaveBeenCalled();
+    expect(pressed("ink")).toBe("true");
+    expect(tab.annotations!.annotations).toHaveLength(0);
   });
 
   it.each(["note", "text", "image", "ink"])(

@@ -4,14 +4,27 @@ import { cn } from "@/utils/cn";
 import { open as openWithSystem } from "@tauri-apps/plugin-shell";
 import i18next from "i18next";
 import { atom, useAtomValue } from "jotai";
-import { Check, FileText, FolderOpen, LoaderCircle, Presentation, RefreshCw, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  FileText,
+  FolderOpen,
+  ImageIcon,
+  LoaderCircle,
+  Presentation,
+  RefreshCw,
+  X,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import type { ReportModel } from "./ReportModel";
 import { retryResearchReportExport, type ReportProgress, type ResearchReportResult } from "./ResearchReport";
 
 /*
- * 汇报在后台生成：任务的状态，和窗口左下角的小条（进度、取消、打开报告和 PPT、导出失败后重新导出）。
+ * 汇报在后台生成，任务面板跟随实际生成阶段，允许在发送前查看材料。
  * 报告和 PPT 都在标签页里打开。
  * 任务状态和小条出自同伴 cleverfool-rnh 的 PR（xw-Soleil/LabWeave 第 1 号）里的 ResearchProgressDialog.tsx；
  * 他那个选周、填重点的对话框没有搬，材料在阶段小结整理时就挑好了（StageReviewTray.tsx）。
@@ -24,6 +37,8 @@ export interface ReportTask {
   title: string;
   state: "running" | "done" | "failed" | "cancelled";
   progress: ReportProgress;
+  startedAt: number;
+  summary?: ReportProgress["summary"];
   result?: ResearchReportResult;
   error?: string;
   /** 草稿已经存好、只是导出没成时有：凭它重新导出，不用再调 AI */
@@ -103,11 +118,12 @@ export function startReportTask(options: {
     model: options.model,
     title: options.title,
     state: "running",
+    startedAt: Date.now(),
     progress: { stage: "collecting" },
     cancel,
   });
   void options
-    .run(controller.signal, (progress) => update({ progress }))
+    .run(controller.signal, (progress) => update({ progress, ...(progress.summary && { summary: progress.summary }) }))
     .then(finish(update, controller.signal, options.onDone))
     .catch((cause: unknown) =>
       update(
@@ -115,7 +131,11 @@ export function startReportTask(options: {
           ? { state: "cancelled" }
           : { state: "failed", error: reportErrorText(cause), retryJobId: (cause as { jobId?: string })?.jobId },
       ),
-    );
+    )
+    .finally(() => {
+      const task = store.get(reportTaskAtom);
+      if (task?.cancel === cancel && task.progress.review) update({ progress: { stage: "reviewing" } });
+    });
   return true;
 }
 
@@ -128,7 +148,14 @@ export function retryReportTask(task: ReportTask): boolean {
     const current = store.get(reportTaskAtom);
     if (current?.cancel === cancel) store.set(reportTaskAtom, { ...current, ...patch });
   };
-  store.set(reportTaskAtom, { ...task, state: "running", error: undefined, progress: { stage: "exporting" }, cancel });
+  store.set(reportTaskAtom, {
+    ...task,
+    startedAt: Date.now(),
+    state: "running",
+    error: undefined,
+    progress: { stage: "exporting" },
+    cancel,
+  });
   void retryResearchReportExport(task.root, task.retryJobId, controller.signal)
     .then(finish(update, controller.signal))
     .catch((cause: unknown) =>
@@ -139,97 +166,263 @@ export function retryReportTask(task: ReportTask): boolean {
 
 const openOutside = (path: string) => void openWithSystem(path).catch(fail);
 
-/** 窗口左下角的小条，在白板状态条的上面一行（Zotero 同步的小条在底部正中，两个互不挡着） */
-export function ReportTaskBar() {
-  const task = useAtomValue(reportTaskAtom, { store });
+function ElapsedTime({ start }: { start: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  return (
+    <span className="text-muted-foreground text-[11px] tabular-nums">
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </span>
+  );
+}
+
+function ImagePreview({ bytes, label }: { bytes: Uint8Array; label: string }) {
+  const [src, setSrc] = useState<string>();
+  useEffect(() => {
+    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)]));
+    setSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [bytes]);
+  return src && <img alt={label} src={src} className="max-h-52 w-full rounded border object-contain" />;
+}
+
+function ReportPanel({ task }: { task: ReportTask }) {
   const { t: translate } = useTranslation("research");
-  if (!task) return null;
   const t = (key: string, options?: Record<string, unknown>) =>
     translate(`report.${key}`, { ...options, interpolation: { escapeValue: false } });
-  const running = task.state === "running";
-  const text = running
-    ? [
-        t(`stage.${task.progress.stage}`),
-        task.model?.backend === "localAgent"
-          ? task.model.modelName || task.model.agentName || task.model.agentId
-          : task.model?.model,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : task.state === "failed"
+  const { state, progress, model, summary, result } = task;
+  const running = state === "running";
+  const review = running ? progress.review : undefined;
+  const [collapsed, setCollapsed] = useState(false);
+  const [showMaterials, setShowMaterials] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  useEffect(() => {
+    if (review || !running) setCollapsed(false);
+    if (!review) setShowMaterials(false);
+  }, [review, running]);
+  const warnings = result?.warnings ?? summary?.warnings ?? [];
+  const step = progress.stage === "exporting" ? 3 : progress.stage === "analyzing" ? 2 : 1;
+  const status = running
+    ? cancelling
+      ? t("cancelling")
+      : progress.detail
+        ? t(`detail.${progress.detail}`, { section: progress.section })
+        : t(`stage.${progress.stage}`)
+    : state === "failed"
       ? t("task.failed", { error: task.error ?? "" })
-      : t(`task.${task.state}`, { title: task.title });
-  const warnings = task.result?.warnings.length ?? 0;
-  const small = "h-6 gap-1 rounded-full px-2 text-xs [&_svg]:size-3.5";
+      : t(`task.${state}`, { title: task.title });
+  const modelName =
+    model?.backend === "localAgent"
+      ? [model.agentName || model.agentId, model.modelName || model.model].filter(Boolean).join(" · ")
+      : model?.model;
+  const small = "h-7 rounded-lg px-2 text-xs [&_svg]:size-3.5";
+  const expandLabel = collapsed ? t("expand") : t("collapse");
   return (
-    <div
-      role="status"
+    <section
+      aria-label={t("progress")}
       className={cn(
-        // 靠左、在白板状态条的上面一行：正中会压住状态条的缩放按钮，窗口窄时还会伸到右边的 AI 面板上
-        "bg-popover text-popover-foreground fixed bottom-12 left-16 z-50 flex min-h-8 max-w-[min(44rem,calc(100%-5rem))] items-center gap-1.5 rounded-full border py-0.5 pr-1 pl-3 text-xs shadow-md",
+        "bg-popover text-popover-foreground fixed bottom-12 left-16 z-50 flex max-h-[calc(100dvh-7rem)] w-[23rem] max-w-[calc(100vw-5rem)] flex-col gap-2 overflow-auto rounded-2xl border p-3 text-xs shadow-lg",
+        collapsed && "w-fit flex-row items-center rounded-full px-3 py-1",
       )}
     >
-      {running ? (
-        <LoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-      ) : (
-        task.state === "done" && <Check className="size-3.5 shrink-0" aria-hidden="true" />
-      )}
-      <span className="min-w-0 truncate" title={text}>
-        {text}
-      </span>
-      {running && (
-        <Button size="sm" variant="ghost" className={small} onClick={task.cancel}>
-          {t("cancel")}
-        </Button>
-      )}
-      {task.state === "done" && task.result && (
+      <div className="flex min-w-0 items-center gap-2">
+        {running && !review ? (
+          <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin" />
+        ) : state === "done" ? (
+          <Check aria-hidden className="size-4" />
+        ) : (
+          <CircleAlert aria-hidden className="size-4 shrink-0" />
+        )}
+        <span role="status" className={cn("min-w-0 flex-1 font-medium break-words", collapsed && "truncate")}>
+          {status}
+        </span>
+        {running && !review && <ElapsedTime start={task.startedAt} />}
+        {!review && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-6 shrink-0 rounded-full"
+            title={expandLabel}
+            aria-label={expandLabel}
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            {collapsed ? <ChevronUp /> : <ChevronDown />}
+          </Button>
+        )}
+        {!running && (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="size-6 shrink-0 rounded-full"
+            aria-label={t("close")}
+            onClick={() => store.set(reportTaskAtom, null)}
+          >
+            <X />
+          </Button>
+        )}
+      </div>
+      {!collapsed && (
         <>
-          {warnings > 0 && (
-            <span className="text-muted-foreground shrink-0" title={task.result.warnings.join("\n")}>
-              {t("warnings", { count: warnings })}
-            </span>
+          {running && (
+            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+              {(["materials", "draft", "export"] as const).map((key, index) => (
+                <div
+                  key={key}
+                  className={cn("border-t-2 pt-1", index < step ? "border-foreground" : "text-muted-foreground")}
+                  aria-current={index === step - 1 ? "step" : undefined}
+                >
+                  {index < step - 1 && "✓ "}
+                  {t(`steps.${key}`)}
+                </div>
+              ))}
+            </div>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className={small}
-            onClick={() => void openReport(task.result!.markdownPath).catch(fail)}
-          >
-            <FileText />
-            {t("openReport")}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className={small}
-            onClick={() => void openReport(task.result!.pptxPath).catch(fail)}
-          >
-            <Presentation />
-            {t("openSlides")}
-          </Button>
-          <Button size="sm" variant="ghost" className={small} onClick={() => openOutside(task.result!.directory)}>
-            <FolderOpen />
-            {t("openFolder")}
-          </Button>
+          {modelName && (
+            <div className="text-muted-foreground truncate" title={modelName}>
+              {modelName}
+            </div>
+          )}
+          {summary && (
+            <div className="bg-muted/60 rounded-lg px-2 py-1.5">
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center gap-1 text-left"
+                aria-expanded={showMaterials}
+                onClick={() => setShowMaterials(!showMaterials)}
+              >
+                <span className="flex-1">
+                  {t("materialCount", {
+                    total: summary.entries.length,
+                    background: summary.background,
+                    images: summary.images,
+                  })}
+                </span>
+                {showMaterials ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+              </button>
+              {summary.images < summary.availableImages && (
+                <p className="text-muted-foreground mt-1">{t("imagesSkipped", { count: summary.availableImages })}</p>
+              )}
+              {showMaterials && (
+                <div className="mt-2 max-h-[32vh] space-y-1 overflow-y-auto overscroll-contain border-t pt-1 select-text">
+                  {summary.entries.map((entry, index) => {
+                    const attachments = review?.materials.images.filter((image) => image.sourceId === entry.id);
+                    const heading = (
+                      <span className="break-all">
+                        {entry.id} · {entry.label}
+                        {!!attachments?.length && (
+                          <span className="text-muted-foreground ml-1 inline-flex items-center gap-1 align-middle text-[11px]">
+                            <ImageIcon aria-hidden className="size-3" />
+                            {attachments.map(({ id }) => id).join(", ")}
+                          </span>
+                        )}
+                      </span>
+                    );
+                    return review ? (
+                      <details key={entry.id}>
+                        <summary className="cursor-pointer">{heading}</summary>
+                        <p className="text-muted-foreground py-1 break-words whitespace-pre-wrap">
+                          {review.materials.evidence[index].text}
+                        </p>
+                        {attachments?.map((image) => (
+                          <ImagePreview key={image.id} bytes={image.bytes} label={entry.label} />
+                        ))}
+                      </details>
+                    ) : (
+                      <p key={entry.id}>{heading}</p>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+          {review && <p className="text-muted-foreground">{t("reviewHint")}</p>}
+          {!!review?.excludedTitles.length && (
+            <details>
+              <summary className="cursor-pointer">
+                {t("excludedTitles", { count: review.excludedTitles.length })}
+              </summary>
+              <p className="text-muted-foreground max-h-24 overflow-y-auto break-words">
+                {review.excludedTitles.join(" · ")}
+              </p>
+            </details>
+          )}
+          {warnings.length > 0 && (
+            <details key={warnings.length} open={!!review || !running}>
+              <summary className="cursor-pointer font-medium text-amber-700 dark:text-amber-400">
+                {t("warnings", { count: warnings.length })}
+              </summary>
+              <ul className="text-muted-foreground max-h-28 list-disc overflow-y-auto overscroll-contain pl-4 break-words select-text">
+                {warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+          <div className="flex flex-wrap items-center justify-end gap-1">
+            {running && (
+              <Button
+                size="sm"
+                disabled={cancelling}
+                variant="outline"
+                className={small}
+                onClick={() => {
+                  setCancelling(true);
+                  task.cancel();
+                }}
+              >
+                {t("cancel")}
+              </Button>
+            )}
+            {review && (
+              <Button size="sm" disabled={cancelling} className={small} onClick={review.send}>
+                {t("send")}
+              </Button>
+            )}
+            {result && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={small}
+                  onClick={() => void openReport(result.markdownPath).catch(fail)}
+                >
+                  <FileText />
+                  {t("openReport")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={small}
+                  onClick={() => void openReport(result.pptxPath).catch(fail)}
+                >
+                  <Presentation />
+                  {t("openSlides")}
+                </Button>
+                <Button size="sm" variant="ghost" className={small} onClick={() => openOutside(result.directory)}>
+                  <FolderOpen />
+                  {t("openFolder")}
+                </Button>
+              </>
+            )}
+            {state === "failed" && task.retryJobId && (
+              <Button size="sm" variant="outline" className={small} onClick={() => retryReportTask(task)}>
+                <RefreshCw />
+                {t("retryExport")}
+              </Button>
+            )}
+          </div>
         </>
       )}
-      {task.state === "failed" && task.retryJobId && (
-        <Button size="sm" variant="ghost" className={small} onClick={() => retryReportTask(task)}>
-          <RefreshCw />
-          {t("retryExport")}
-        </Button>
-      )}
-      {!running && (
-        <Button
-          size="icon"
-          variant="ghost"
-          className="size-6 shrink-0 rounded-full"
-          aria-label={t("close")}
-          onClick={() => store.set(reportTaskAtom, null)}
-        >
-          <X />
-        </Button>
-      )}
-    </div>
+    </section>
   );
+}
+
+export function ReportTaskBar() {
+  const task = useAtomValue(reportTaskAtom, { store });
+  return task && <ReportPanel key={task.startedAt} task={task} />;
 }

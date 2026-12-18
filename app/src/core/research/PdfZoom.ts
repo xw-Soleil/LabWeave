@@ -55,96 +55,209 @@ export function zoomPdf(viewer: PdfZoomTarget, scale: number, point?: [number, n
   });
 }
 
+type Point = [number, number];
+
+const editable = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
+
+function pinchAnchor(
+  container: HTMLElement,
+  event: Event & { clientX?: number; clientY?: number },
+  last?: Point,
+): Point {
+  const { left, top, width, height } = container.getBoundingClientRect();
+  const inside = (x?: number, y?: number) =>
+    x !== undefined && y !== undefined && x >= left && x < left + width && y >= top && y < top + height;
+  const { clientX: x, clientY: y } = event;
+  if ((x || y) && inside(x, y)) return [x!, y!];
+  if (last && inside(...last)) return last;
+  return [left + width / 2, top + height / 2];
+}
+
 export function bindPdfZoom(
   container: HTMLDivElement,
   getViewer: () => PdfZoomTarget | null,
   isActive: () => boolean,
   signal: AbortSignal,
+  onManipulate?: () => void,
 ) {
   let frame = 0;
   let targetScale: number | undefined;
   let appliedScale: number | undefined;
-  let point: [number, number] | undefined;
-  let gestureScale: number | undefined;
+  let point: Point | undefined;
+  let pinch:
+    | { base: number; start: number; scale: number; anchor: Point; surface: HTMLElement | null; changed: boolean }
+    | undefined;
+  let paused: { base: number; anchor: Point } | undefined;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  const visible = () => !container.closest("[inert]");
   const reset = () => {
+    clearTimeout(idle);
     cancelAnimationFrame(frame);
     frame = 0;
+    if (pinch?.surface) {
+      pinch.surface.style.removeProperty("transform");
+      pinch.surface.style.removeProperty("transform-origin");
+    }
+    pinch = undefined;
+    paused = undefined;
     targetScale = appliedScale = undefined;
   };
-  const schedule = (viewer: PdfZoomTarget) => {
-    if (frame) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      zoomPdf(viewer, targetScale!, point);
-      appliedScale = viewer.currentScale;
-    });
+  const commitPinch = (allowResume = false) => {
+    const current = pinch;
+    if (!current) return;
+    reset();
+    const viewer = getViewer();
+    if (!viewer || !visible() || viewer.currentScale !== current.start) return;
+    if (allowResume) paused = { base: current.base, anchor: current.anchor };
+    if (current.scale !== current.start) zoomPdf(viewer, current.scale, current.anchor);
   };
   container.addEventListener("pointermove", (event) => (point = [event.clientX, event.clientY]), { signal });
   container.addEventListener("pointerleave", () => (point = undefined), { signal });
   container.addEventListener(
     "wheel",
     (event) => {
+      if (!visible()) return;
+      paused = undefined;
+      // 原生双指滚动保留两个轴、惯性和边界处理，不换算成鼠标滚轮格数。
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       event.stopPropagation();
-      if (gestureScale !== undefined) return;
+      if (pinch) return;
       const viewer = getViewer();
       if (!viewer || !Number.isFinite(event.deltaY)) return;
       const mode = event.deltaMode;
       const delta = mode === 0 ? event.deltaY : Math.sign(event.deltaY) * Math.min(1, Math.abs(event.deltaY)) * 30;
       if (targetScale === undefined || viewer.currentScale !== appliedScale) targetScale = viewer.currentScale;
-      // Accumulate small pinch deltas instead of losing them to per-event rounding.
       targetScale = clampScale(targetScale * Math.exp(-Math.max(-30, Math.min(30, delta)) / 100));
       appliedScale = viewer.currentScale;
       point = [event.clientX, event.clientY];
-      schedule(viewer);
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!visible() || targetScale === undefined) return;
+        zoomPdf(viewer, targetScale, point);
+        appliedScale = viewer.currentScale;
+      });
     },
     { passive: false, signal },
   );
-  // WKWebView trackpads emit GestureEvents instead of ctrl+wheel.
+
+  // WKWebView 手势坐标可能在后续帧变成 (0,0)。起手时固定纸面上的一点，
+  // 同步缩放图片、选区和批注，收手后才让阅读器重排页面、渲染高清图块并记录位置。
   const gesture = (event: Event) => {
-    const viewer = getViewer();
-    if (!viewer) return;
+    if (!visible()) {
+      reset();
+      return;
+    }
+    const native = event as Event & { scale: number; clientX?: number; clientY?: number };
+    const resume = event.type === "gesturechange" ? paused : undefined;
+    if (event.type === "gesturestart" || resume) {
+      const viewer = getViewer();
+      if (!viewer || editable(event.target)) return;
+      reset();
+      onManipulate?.();
+      const anchor = resume?.anchor ?? pinchAnchor(container, native, point);
+      const surface = container.querySelector<HTMLElement>("[data-pdf-zoom-surface]");
+      const start = viewer.currentScale;
+      pinch = { base: resume?.base ?? start, start, scale: start, anchor, surface, changed: false };
+      if (surface) {
+        const rect = surface.getBoundingClientRect();
+        surface.style.transformOrigin = `${anchor[0] - rect.left}px ${anchor[1] - rect.top}px`;
+      }
+    }
+    if (!pinch) {
+      paused = undefined;
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
-    const native = event as Event & { scale: number; clientX?: number; clientY?: number };
-    if (event.type === "gesturestart") {
-      reset();
-      gestureScale = viewer.currentScale;
+    if (event.type === "gesturecancel") return reset();
+    const ending = event.type === "gestureend";
+    // 某些触控板抬手时上报默认比例 1，不能用它覆盖最后一帧。
+    if (Number.isFinite(native.scale) && native.scale > 0 && !(ending && pinch.changed && native.scale === 1)) {
+      pinch.scale = clampScale(pinch.base * native.scale);
+      if (event.type === "gesturechange") pinch.changed = true;
     }
-    if (gestureScale !== undefined && Number.isFinite(native.scale) && native.scale > 0) {
-      if (Number.isFinite(native.clientX) && Number.isFinite(native.clientY))
-        point = [native.clientX!, native.clientY!];
-      targetScale = clampScale(gestureScale * native.scale);
-      schedule(viewer);
-    }
-    if (event.type === "gestureend") gestureScale = undefined;
+    if (ending) return commitPinch();
+    if (pinch.surface) pinch.surface.style.transform = `scale(${pinch.scale / pinch.start})`;
+    clearTimeout(idle);
+    // 系统可能漏发 gestureend。停顿后先重绘，继续捏合时仍按同一次手势的起始比例计算。
+    idle = setTimeout(() => commitPinch(true), 1500);
   };
-  for (const name of ["gesturestart", "gesturechange", "gestureend"]) {
-    container.addEventListener(name, gesture, { passive: false, signal });
+  for (const name of ["gesturestart", "gesturechange", "gestureend", "gesturecancel"]) {
+    container.addEventListener(name, gesture, { passive: false, capture: true, signal });
   }
+
+  let space = false;
+  let drag: { id: number; x: number; y: number } | undefined;
+  const release = () => {
+    const id = drag?.id;
+    drag = undefined;
+    if (id !== undefined && container.hasPointerCapture?.(id)) container.releasePointerCapture(id);
+    if (space) container.dataset.pan = "ready";
+    else delete container.dataset.pan;
+  };
+  const clear = () => {
+    space = false;
+    release();
+    reset();
+    point = undefined;
+  };
   container.addEventListener(
     "pointerdown",
     (event) => {
       const target = event.target;
-      if (target instanceof Element && !target.closest("input, textarea, select, button, a, [contenteditable]"))
-        container.focus({ preventScroll: true });
+      paused = undefined;
+      if (!(target instanceof Element) || editable(target) || target.closest("button, a")) return;
+      container.focus({ preventScroll: true });
+      if (!space || event.button !== 0 || drag || !visible()) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      commitPinch();
+      onManipulate?.();
+      drag = { id: event.pointerId, x: event.clientX + container.scrollLeft, y: event.clientY + container.scrollTop };
+      container.dataset.pan = "dragging";
+      container.setPointerCapture?.(event.pointerId);
     },
-    { signal },
+    { signal, capture: true },
   );
+  container.addEventListener(
+    "pointermove",
+    (event) => {
+      if (event.pointerId !== drag?.id || !drag) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      container.scrollLeft = drag.x - event.clientX;
+      container.scrollTop = drag.y - event.clientY;
+    },
+    { signal, capture: true },
+  );
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+    container.addEventListener(
+      name,
+      (event) => {
+        if (!drag || drag.id !== event.pointerId) return;
+        event.stopImmediatePropagation();
+        release();
+      },
+      { signal, capture: true },
+    );
+  }
   container.addEventListener(
     "keydown",
     (event) => {
-      if (!isActive() || (!event.ctrlKey && !event.metaKey) || event.altKey || event.isComposing) return;
-      if (!["+", "=", "-", "0"].includes(event.key)) return;
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")
-      )
+      if (!isActive() || event.altKey || event.isComposing || editable(event.target)) return;
+      if (event.code === "Space" && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target === container) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        space = true;
+        if (!drag) container.dataset.pan = "ready";
         return;
+      }
+      if ((!event.ctrlKey && !event.metaKey) || !["+", "=", "-", "0"].includes(event.key)) return;
       event.preventDefault();
-      // Consume inside the reader before KeyBindsUI's window listener.
       event.stopImmediatePropagation();
       reset();
       const viewer = getViewer();
@@ -153,5 +266,17 @@ export function bindPdfZoom(
     },
     { capture: true, signal },
   );
-  signal.addEventListener("abort", reset, { once: true });
+  container.addEventListener(
+    "keyup",
+    (event) => {
+      if (event.code !== "Space" || !space) return;
+      event.stopImmediatePropagation();
+      space = false;
+      release();
+    },
+    { signal, capture: true },
+  );
+  container.addEventListener("blur", clear, { signal });
+  window.addEventListener("blur", clear, { signal });
+  signal.addEventListener("abort", clear, { once: true });
 }

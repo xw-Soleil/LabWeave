@@ -3135,7 +3135,7 @@ research:
       reload: 重新讀取
       empty: 這份 PPT 裡沒有頁。
       unsupported: 預覽畫不出這一塊
-      hint: 另存新版會保留原文件
+      hint: 滾輪或方向鍵翻頁 · 另存新版會保留原文件
       partial: "預覽差異 · {{count}} 處"
       detail: 部分圖表、組合圖形或特殊效果無法完整預覽。原文件仍保留這些內容，請用 PowerPoint 檢查放映效果。
       save: 另存新版
@@ -4706,12 +4706,21 @@ research:
     compare: 選擇對比起點
     defaultBase: 使用默認起點
     snapshot: 快照
-    strategy: 生成方式
+    strategy: 寫稿方式
     strategies:
-      auto: 自動選擇生成方式
-      guided: 分步引導
-      creative: 自由設計
-      template: 固定模板
+      auto: 自動選擇寫稿方式
+      guided: 按問題組織
+      creative: 自由編排
+      template: 內置組會結構
+    strategyHints:
+      auto: 根據思考強度選擇寫稿方式，未指定時按問題組織。
+      guided: 按問題、實驗、結論和下一步組織內容，一次出稿。
+      creative: 由 AI 選擇敘述順序，在內置版式中搭配圖表和要點。
+      template: 石墨灰配色，按進展、結果、問題、計劃組織。僅支持內置版式。
+    reviewBeforeSending: 發送給 AI 前核對材料
+    materialScope: 另含白板背景、連線和圖片。分組圖可能包含周圍卡片。
+    preparing: 正在準備快照…
+    prepare: 保存快照並核對
     finish: 結束階段…
     cancel: 取消
     finishHint: 結束後將封存當前記錄，未完成的任務帶到下一階段。之後的變更從這裡起算。
@@ -4736,7 +4745,7 @@ research:
     empty: 本階段沒有記錄到變更。可以直接保存快照，也可以先退出整理。
     notePlaceholder: 這次想講什麼？敲幾句大白話就行，可以不填
     type: 這次是
-    picked: "講 {{picked}} / {{total}}"
+    picked: "已選 {{picked}} / {{total}}"
     freeze: 保存快照
     freezeHint: 保存當前選擇和備註，可繼續修改本階段的彙報
     summarize: 生成彙報
@@ -4752,8 +4761,35 @@ research:
     errors:
       noProject: 還沒有選項目文件夾
   report:
+    connection:
+      ready: 連接檢測通過
+      checking: 正在檢測連接
+      unknown: 未檢測
+      configured: 已配置，連接未驗證
+      failed: 連接失敗
+      timeout: 連接檢測超時，請重試
+    progress: 彙報製作進度
+    expand: 展開彙報進度
+    collapse: 收起彙報進度
+    cancelling: 正在取消…
+    materialCount: "文字 {{total}} 條（含背景 {{background}} 條） · 圖片 {{images}} 張"
+    imagesSkipped: "模型未接收圖片，已改用純文字。排版仍可使用 {{count}} 張圖。"
+    reviewHint: 快照已保存。展開清單查看文字和配圖，確認發送後才會請 AI 寫稿。
+    excludedTitles: "僅用於提醒 AI 跳過的標題 · {{count}}"
+    send: 確認發送並生成
+    steps:
+      materials: 收集材料
+      draft: AI 寫稿
+      export: 導出文件
+    detail:
+      screenshot: "正在截取 {{section}}"
+      retryScreenshot: "正在降低分辨率重試 · {{section}}"
+      textOnly: 圖片未被接收，正在用文字重試…
+      retryDraft: 正在重新核對內容和引用…
+      repairLayout: 正在調整超出版面的內容…
     stage:
       collecting: 正在收集彙報材料…
+      reviewing: 核對材料 · 尚未發送
       analyzing: AI 正在寫彙報…
       exporting: 正在導出報告和 PPT…
     task:

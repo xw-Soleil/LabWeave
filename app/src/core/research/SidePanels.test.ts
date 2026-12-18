@@ -2,7 +2,9 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { activeTabAtom, store, tabGroupRootAtom } from "@/state";
+import type { Project } from "../Project";
 import type { Tab } from "../Tab";
+import { getViewInsets } from "./ViewInsets";
 import { createTabGroup, FIXED_SIDE_GROUP_IDS } from "../TabGroup";
 import { subWindowOpenModesSchema } from "../subWindowOpenModes";
 
@@ -185,6 +187,27 @@ describe("revealing a collapsed side when one of its panels gets focus", () => {
 describe("how much of a canvas the floating panels cover", () => {
   const rect = (left: number, top: number, width: number, height: number) => new DOMRect(left, top, width, height);
   const canvas = rect(0, 0, 1200, 800);
+
+  it("avoids the review tray without treating it as a dockable panel", () => {
+    const element = document.createElement("canvas");
+    element.getBoundingClientRect = () => canvas;
+    Object.defineProperty(element, "clientWidth", { value: canvas.width });
+    const project = { canvas: { element } } as unknown as Project;
+    const tray = document.createElement("div");
+    tray.dataset.pgViewInset = "right";
+    tray.getBoundingClientRect = () => rect(840, 52, 352, 680);
+    const unregister = registerSidePanels();
+    document.body.append(element, tray);
+    try {
+      expect(getViewInsets(project)).toEqual({ left: 0, right: 368 });
+      tray.remove();
+      expect(getViewInsets(project)).toEqual({ left: 0, right: 0 });
+    } finally {
+      element.remove();
+      tray.remove();
+      unregister();
+    }
+  });
 
   it("measures from the canvas edge to the far side of each panel plus a gap", () => {
     expect(

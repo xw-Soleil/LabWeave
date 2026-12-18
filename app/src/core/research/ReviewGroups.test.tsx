@@ -70,6 +70,7 @@ const records: ReviewItem[] = [
 
 let root: Root;
 let host: HTMLDivElement;
+const locateCard = vi.fn();
 const button = (name: string) =>
   host.querySelector<HTMLButtonElement>(`[aria-label="stageReview.reviewGroups.${name}"]`)!;
 const render = async (dropped: string[], map?: ResearchSidecar) => {
@@ -79,6 +80,7 @@ const render = async (dropped: string[], map?: ResearchSidecar) => {
         board={map}
         cards={cards}
         records={records}
+        locateCard={locateCard}
         dropped={new Set(dropped)}
         row={(item) => <li key={item.id}>{item.title}</li>}
       />,
@@ -98,24 +100,44 @@ describe("ReviewGroups", () => {
   });
   it("draws in-group connections and unchanged context, and locates the section rather than a child", async () => {
     await render([], board);
-    const preview = button("locate 对比实验");
+    const preview = button("details 对比实验");
     expect(preview.querySelectorAll("rect")).toHaveLength(3);
     const lines = preview.querySelectorAll("line");
     expect(lines).toHaveLength(1);
     expect(Number(lines[0].getAttribute("x1"))).toBeLessThan(Number(lines[0].getAttribute("x2")));
     await act(async () => preview.click());
-    expect(followReportLink).toHaveBeenCalledWith("rwb://open?project=test&path=study.prg&target=G");
-    await act(async () => button("details 对比实验").click());
+    expect(locateCard).not.toHaveBeenCalled();
+    expect(followReportLink).not.toHaveBeenCalled();
+    await act(async () => button("locate 对比实验").click());
+    expect(locateCard).toHaveBeenCalledWith("G");
+    expect(setReviewDropped).not.toHaveBeenCalled();
     expect([...host.querySelectorAll("li")].map((row) => row.textContent)).toEqual([
       "模型收敛",
       "误差偏高",
       "分组改名",
     ]);
   });
+  it("expands and collapses ungrouped materials without jumping to the first card", async () => {
+    await render([], board);
+    const preview = button("details stageReview.reviewGroups.ungrouped");
+    expect(button("locate stageReview.reviewGroups.ungrouped")).toBeNull();
+    await act(
+      async () => void preview.querySelector("rect")!.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    expect(preview.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector("li")?.textContent).toBe("增大样本");
+    await act(async () => preview.click());
+    expect(host.querySelector("li")).toBeNull();
+    expect(locateCard).not.toHaveBeenCalled();
+    expect(followReportLink).not.toHaveBeenCalled();
+    expect(setReviewDropped).not.toHaveBeenCalled();
+  });
   it("toggles a mixed group without changing unrelated cards or records", async () => {
     await render(["a", "c", "note"], board);
     expect(button("include 对比实验").getAttribute("aria-checked")).toBe("mixed");
     await act(async () => button("include 对比实验").click());
+    expect(locateCard).not.toHaveBeenCalled();
+    expect(button("details 对比实验").getAttribute("aria-expanded")).toBe("false");
     expect(setReviewDropped).toHaveBeenLastCalledWith(new Set(["c", "note"]));
     await render(["c", "note"], board);
     await act(async () => button("include 对比实验").click());

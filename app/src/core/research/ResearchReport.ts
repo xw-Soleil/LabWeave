@@ -59,7 +59,11 @@ const aborted = (signal?: AbortSignal) => {
 const trimRoot = (root: string) => root.replace(/[\\/]+$/, "");
 
 export interface ReportProgress {
-  stage: "collecting" | "analyzing" | "exporting";
+  stage: "collecting" | "reviewing" | "analyzing" | "exporting";
+  detail?: "screenshot" | "retryScreenshot" | "textOnly" | "retryDraft" | "repairLayout";
+  section?: string;
+  summary?: ReturnType<typeof reportMaterialSummary>;
+  review?: { materials: ReportMaterials; excludedTitles: string[]; send: () => void };
 }
 
 export type ReportStrategy = "auto" | "guided" | "creative" | "template";
@@ -777,7 +781,7 @@ export function collectReportMaterials(signal?: AbortSignal) {
       if (included.length < text.length) warnings.push(`材料已截取前 ${included.length} 字：${source.label}`);
       remaining -= included.length;
       const id = `S${evidence.length + 1}`;
-      evidence.push({ ...source, id, text: included });
+      evidence.push({ ...source, id, text: included, ...(options?.background && { background: true }) });
       return id;
     },
     /**
@@ -859,6 +863,24 @@ export interface ReportRequest extends ReportGeneration {
 
 const MAX_SKIPPED = 40;
 
+export function reportExcludedTitles(skip: readonly string[] = []) {
+  return skip
+    .map((title) => title.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, MAX_SKIPPED);
+}
+
+/** 只保留清单和计数，避免在任务结束后仍然持有全部图片。 */
+export function reportMaterialSummary(materials: ReportMaterials, imageCount = materials.images.length) {
+  return {
+    entries: materials.evidence.map(({ id, label, background }) => ({ id, label, background })),
+    background: materials.evidence.filter((entry) => entry.background).length,
+    images: imageCount,
+    availableImages: materials.images.length,
+    warnings: materials.warnings,
+  };
+}
+
 /** 稿子的 JSON 格式：程序照这个收 */
 const DRAFT_SHAPE = [
   `{title:string,summary:string,palette:${PALETTE_IDS.map((id) => `"${id}"`).join("|")},chapters:string[],`,
@@ -935,7 +957,7 @@ function promptRules(
   images: string,
 ): string[] {
   const { meta } = request;
-  const skip = (request.skip ?? []).map((title) => title.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const skip = reportExcludedTitles(request.skip);
   const range = meta.since
     ? `${meta.since.slice(0, 10)} 到 ${meta.until.slice(0, 10)}`
     : `到 ${meta.until.slice(0, 10)}`;
@@ -945,6 +967,7 @@ function promptRules(
     format,
     "材料标签里带【进展】的进讲进展、结果的章节，带【问题】的进讲问题的章节，带【想法】的进讲下一步的章节。标签是「这次想讲的」的那一条是用户的原话：照它定重点，可以引用。",
     "标签以【白板】开头的是这块白板上没勾选的内容，是背景：可以用来补全上下文、找配图，但重点讲勾选的条目和用户的原话，不要为了用上它们多做页。",
+    "勾选只决定讲什么。新增或修改卡片的时间不等于完成实验的时间。只有原话、记录或材料明确支持时，才把结果归入本阶段进展。时间不明的旧结果只作背景或对照。",
     images,
     "只写材料里有的：材料里没有、用户的原话里也没提的事不编；下一步的打算、还没做完的事不能写成已经完成。把卡片挪了位置、改了排版不算成果。",
     ...(materials.evidence.some((item) => item.byHand)
@@ -958,7 +981,7 @@ function promptRules(
       : ["这次没有手填的记录，conflicts 给空数组。"]),
     ...(skip.length > 0
       ? [
-          `用户整理时去掉了这些，不要写进汇报：${skip.slice(0, MAX_SKIPPED).join("、")}${skip.length > MAX_SKIPPED ? " 等" : ""}`,
+          `用户整理时去掉了这些，不要写进汇报：${skip.join("、")}${(request.skip?.length ?? 0) > MAX_SKIPPED ? " 等" : ""}`,
         ]
       : []),
     `材料范围说明：${JSON.stringify(materials.warnings)}`,
@@ -1121,9 +1144,11 @@ export async function generateResearchReport(
   let model = request.model ?? (supplied ? undefined : (await import("./ReportModel")).getReportModel());
   const strategy = effectiveStrategy({ model, strategy: request.strategy });
   const io = supplied ?? (await outputDependencies(root));
-  request.onProgress?.({ stage: "analyzing" });
   const notices: string[] = [];
   let images: readonly ReportImage[] = materials.images;
+  const analyzing = (detail?: ReportProgress["detail"]) =>
+    request.onProgress?.({ stage: "analyzing", detail, summary: reportMaterialSummary(materials, images.length) });
+  analyzing();
   const ask = async (extra?: string): Promise<ReportDraft> => {
     const send = async () => {
       const prompt = reportPrompt(materials, { ...request, strategy }, images.length > 0);
@@ -1141,6 +1166,7 @@ export async function generateResearchReport(
       aborted(signal);
       if (!(images.length && error instanceof Error && error.message === "researchReport.rejected")) throw error;
       images = [];
+      analyzing("textOnly");
       notices.push("这次用的模型没有接收图片，AI 只读了文字、没有看图；PPT 里的图是照图片配着的文字挑的。");
       reply = await send();
     }
@@ -1154,11 +1180,13 @@ export async function generateResearchReport(
     aborted(signal);
     if (!unchecked(error)) throw error;
     asked++;
+    analyzing("retryDraft");
     draft = await ask("上次输出未通过 JSON 或引用校验。请重新生成，严格使用上述材料编号，勿引入新编号。");
   }
   const problems = layoutProblems(draft);
   if (problems.length && asked === 1) {
     try {
+      analyzing("repairLayout");
       draft = await ask(
         `上次的稿子有几处超出了版面：\n${problems.map((problem) => `- ${problem}`).join("\n")}\n删字、换说法或者拆成两页，其余照旧，重新输出完整的 JSON。`,
       );

@@ -111,6 +111,17 @@ describe("camera with floating side panels over the canvas", () => {
     expect(camera.location).toEqual(new Vector(-100, 0));
   });
 
+  it("respects a tighter zoom cap when locating a review item and still fits wider groups", () => {
+    setViewInsetsProvider(() => ({ left: 0, right: 300 }));
+    const camera = makeCamera();
+    camera.resetByRectangle(new Rectangle(new Vector(-50, -10), new Vector(100, 20)), 0.8);
+    expect(camera.currentScale).toBe(0.8);
+    expect(camera.location).toEqual(new Vector(187.5, 0));
+    camera.resetByRectangle(new Rectangle(new Vector(-700, -10), new Vector(1400, 20)), 0.8);
+    expect(camera.currentScale).toBe(0.5);
+    expect(camera.location).toEqual(new Vector(300, 0));
+  });
+
   it("doesn't dodge when the panels would cover most of a narrow canvas", () => {
     setViewInsetsProvider(() => ({ left: 400, right: 400 }));
     const camera = makeCamera();

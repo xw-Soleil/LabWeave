@@ -303,10 +303,10 @@ export function occludedInsets(
 function visiblePanels(): { edge: FixedSideEdge; rect: DOMRect }[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>(
-      "[data-pg-side-panel][data-pg-side-shown='true'], [data-pg-rail='floating']",
+      "[data-pg-side-panel][data-pg-side-shown='true'], [data-pg-rail='floating'], [data-pg-view-inset]",
     ),
   ).flatMap((element) => {
-    const edge = element.dataset.pgRail ? "left" : element.dataset.pgSidePanel;
+    const edge = element.dataset.pgRail ? "left" : (element.dataset.pgSidePanel ?? element.dataset.pgViewInset);
     return edge === "left" || edge === "right"
       ? [{ edge: edge as FixedSideEdge, rect: element.getBoundingClientRect() }]
       : [];

@@ -125,7 +125,8 @@ export function usePdfAnnotations(
     if (!selected) return;
     const onPointerDown = (event: globalThis.PointerEvent) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (!target?.closest("[data-pdf-page]") || target.closest("[data-annotation-id]")) return;
+      if (!target?.closest("[data-pdf-page]") || target.closest("[data-annotation-id], .pg-document-pdf[data-pan]"))
+        return;
       setSelected("");
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1409,6 +1410,7 @@ export function PdfAnnotationLayer({
       // 用「捕获」阶段接：这样拦得住 EmbedPDF 自己的选字，框选时不会同时选中文字
       onPointerDownCapture={(event) => {
         if (!painting || event.button !== 0 || stroke.current) return;
+        if (event.currentTarget.closest(".pg-document-pdf[data-pan]")) return;
         event.preventDefault();
         event.stopPropagation();
         c.selection?.clear();

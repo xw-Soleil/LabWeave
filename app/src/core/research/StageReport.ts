@@ -13,6 +13,9 @@ import {
   assertReportAiConfigured,
   collectReportMaterials,
   generateResearchReport,
+  reportMaterialSummary,
+  reportExcludedTitles,
+  type ReportProgress,
   type ReportStrategy,
   type ReportMaterials,
 } from "./ResearchReport";
@@ -93,7 +96,7 @@ export interface StageReportIO {
   /** 图片卡片的原图；不是图片卡片给 undefined */
   cardImage(id: string): Promise<Uint8Array | undefined>;
   /** 给一个分组截一张图 */
-  sectionImage(id: string): Promise<Uint8Array | undefined>;
+  sectionImage(id: string, maxDimension?: number, mathAsText?: boolean): Promise<Uint8Array | undefined>;
   /** 项目里的一个文件还在不在，path 相对项目文件夹 */
   exists(path: string): Promise<boolean>;
 }
@@ -119,6 +122,7 @@ export async function collectStageMaterials(
   input: StageReportInput,
   io: StageReportIO,
   signal?: AbortSignal,
+  onProgress?: (progress: ReportProgress) => void,
 ): Promise<ReportMaterials> {
   const { root, board, sidecar, picked } = input;
   const materials = collectReportMaterials(signal);
@@ -259,15 +263,9 @@ export async function collectStageMaterials(
         { background },
       );
     if (!source) continue;
-    let bytes: Uint8Array | undefined;
-    try {
-      bytes = await io.sectionImage(section.id);
-    } catch {
-      // 截图没成不挡着出汇报：在报告的待核对项里说一声
-      materials.warn(`分组的截图没有截成：${label}`);
-    }
-    if (bytes) {
-      await materials.addImage(bytes, source, label);
+    const bytes = await captureSection(io, section.id, label, materials.warn, signal, onProgress);
+    if (bytes?.length) {
+      await materials.addImage(bytes, source, label, { background });
       shots++;
     }
   }
@@ -405,23 +403,61 @@ export async function collectStageMaterials(
 
 // —— 下面是和程序接起来的部分 ——
 
-/** 白板上一个对象（卡片、分组）截一张图；对象已经不在了给 undefined */
-async function regionImage(project: Project, id: string): Promise<Uint8Array | undefined> {
+async function captureSection(
+  io: StageReportIO,
+  id: string,
+  label: string,
+  warn: (text: string) => void,
+  signal?: AbortSignal,
+  onProgress?: (progress: ReportProgress) => void,
+) {
+  let mathAsText = false;
+  for (const retry of [false, true]) {
+    signal?.throwIfAborted();
+    onProgress?.({ stage: "collecting", detail: retry ? "retryScreenshot" : "screenshot", section: label });
+    try {
+      const bytes = await io.sectionImage(id, retry ? 960 : 1600, mathAsText);
+      if (!bytes?.length) throw new Error("screenshot.empty");
+      if (mathAsText) warn(`${label}的截图已重试，部分公式可能以原文显示。`);
+      return bytes;
+    } catch (cause) {
+      signal?.throwIfAborted();
+      // WebKit 可能拒绝导出使用 SVG foreignObject 绘制公式的画布。
+      const restricted =
+        typeof cause === "object" && cause !== null && "name" in cause && cause.name === "SecurityError";
+      mathAsText ||= restricted;
+      if (!retry) continue;
+      const reason = restricted
+        ? "浏览器限制导出"
+        : cause instanceof Error && cause.message === "screenshot.empty"
+          ? "图片为空或分组已移除"
+          : cause instanceof Error && cause.message === "screenshot.bounds"
+            ? "分组尺寸异常"
+            : cause instanceof Error && cause.message === "screenshot.context"
+              ? "画布不可用"
+              : "图片导出失败";
+      warn(`${label}的截图重试后仍未生成（${reason}），已保留文字材料。`);
+    }
+  }
+  return undefined;
+}
+
+async function regionImage(
+  project: Project,
+  id: string,
+  maxDimension = 1600,
+  mathAsText = false,
+): Promise<Uint8Array | undefined> {
   const entity = project.stageManager.getEntities().find((candidate) => candidate.uuid === id);
   if (!entity) return undefined;
   const { GenerateScreenshot } = await import("@/core/service/dataGenerateService/generateScreenshot");
-  const wasLooping = project.looping;
-  const selected = project.stageManager.getSelectedStageObjects();
-  // 选中框不要截进去
-  project.stageManager.clearSelectAll();
-  try {
-    const blob = await GenerateScreenshot.generateFromActiveProject(project, entity.collisionBox.getRectangle(), 1600);
-    return blob && blob.size > 0 ? new Uint8Array(await blob.arrayBuffer()) : undefined;
-  } finally {
-    for (const object of selected) object.isSelected = true;
-    // 截图会把白板的画面循环停掉，原来在跑的要接着跑
-    if (wasLooping) project.loop();
-  }
+  const blob = await GenerateScreenshot.generateFromActiveProject(
+    project,
+    entity.collisionBox.getRectangle(),
+    maxDimension,
+    { mathAsText },
+  );
+  return new Uint8Array(await blob.arrayBuffer());
 }
 
 /**
@@ -518,7 +554,7 @@ export function stageReportSources(
       const image = images.get(id);
       return image && new Uint8Array(await (await rotatedImageBlob(image.blob, image.rotation)).arrayBuffer());
     },
-    sectionImage: (id) => regionImage(project, id),
+    sectionImage: (id, limit, mathAsText) => regionImage(project, id, limit, mathAsText),
     exists: (path) => exists(under(root, path)),
   };
   return { input, io };
@@ -529,7 +565,11 @@ export function stageReportSources(
  * AI 接口没配好抛 researchReport.aiNotConfigured，已经有一份在生成抛 researchReport.busy，
  * 什么都没勾也没敲话抛 researchReport.nothingPicked——这三种都不会定格。
  */
-export async function freezeAndReport(cards: readonly ReviewItem[], strategy: ReportStrategy = "auto"): Promise<void> {
+export async function freezeAndReport(
+  cards: readonly ReviewItem[],
+  strategy: ReportStrategy = "auto",
+  reviewBeforeSending = false,
+): Promise<void> {
   const state = store.get(stageReviewAtom);
   if (!state) return;
   if (reportBusy()) throw new Error("researchReport.busy");
@@ -556,7 +596,24 @@ export async function freezeAndReport(cards: readonly ReviewItem[], strategy: Re
     title: node.title,
     async run(signal, onProgress) {
       onProgress({ stage: "collecting" });
-      const materials = await collectStageMaterials(input, io, signal);
+      const materials = await collectStageMaterials(input, io, signal, onProgress);
+      signal.throwIfAborted();
+      if (reviewBeforeSending) {
+        await new Promise<void>((resolve, reject) => {
+          const cancel = () => reject(signal.reason);
+          const send = () => {
+            signal.removeEventListener("abort", cancel);
+            resolve();
+          };
+          signal.addEventListener("abort", cancel, { once: true });
+          onProgress({
+            stage: "reviewing",
+            summary: reportMaterialSummary(materials),
+            review: { materials, excludedTitles: reportExcludedTitles(skip), send },
+          });
+        });
+        signal.throwIfAborted();
+      }
       return generateResearchReport({ root, meta, skip, signal, onProgress, model, strategy }, materials);
     },
     onDone(result) {

@@ -429,12 +429,13 @@ export class Camera {
     SoundService.play.viewAdjustSoundFile();
   }
 
-  resetByRectangle(viewRectangle: Rectangle) {
+  resetByRectangle(viewRectangle: Rectangle, maxScale = Infinity) {
     const selectedRectangleSize = viewRectangle.size.multiply(Settings.cameraResetViewPaddingRate);
     const insets = this.visibleAreaInsets();
 
     // 再取max是为了防止缩放过大
     this.currentScale = Math.min(
+      maxScale,
       Settings.cameraResetMaxScale,
       Math.min(
         this.project.renderer.h / selectedRectangleSize.y,

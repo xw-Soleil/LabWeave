@@ -6,7 +6,7 @@ import type {
 import { store } from "@/state";
 import { Settings } from "@/core/service/Settings";
 import { askReportModel, assertReportAiConfigured } from "./ResearchReport";
-import { chatSourceAtom, getReportModel, reportSourceAtom, runReportAgent } from "./ReportModel";
+import { chatSourceAtom, getReportModel, reportConnectionsAtom, reportSourceAtom, runReportAgent } from "./ReportModel";
 
 const mock = vi.hoisted(() => ({
   start: vi.fn(),
@@ -31,7 +31,14 @@ vi.mock("@/core/service/Settings", () => ({
 }));
 vi.mock("@/core/service/dataManageService/aiEngine/LocalAgent", () => ({
   LocalAgentConnection: { start: mock.connect },
-  LocalAgentError: class extends Error {},
+  LocalAgentError: class extends Error {
+    constructor(
+      readonly reason: string,
+      detail: string,
+    ) {
+      super(detail);
+    }
+  },
   startLocalAgent: mock.start,
   stopLocalAgent: mock.stop,
   createLocalAgentStream: vi.fn(),
@@ -63,6 +70,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   store.set(chatSourceAtom, { ...local, controls });
   store.set(reportSourceAtom, null);
+  store.set(reportConnectionsAtom, {});
   mock.start.mockResolvedValue({ handle: 12 });
   mock.connect.mockImplementation(async (_stream, options: LocalAgentConnectionOptions) => {
     mock.open.mockImplementation(async () =>
@@ -141,5 +149,29 @@ describe("report model routing", () => {
     await expect(askReportModel(local, "test", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(mock.prompt).not.toHaveBeenCalled();
     expect(mock.stop).toHaveBeenCalledWith(34);
+  });
+
+  it("does not show a successful preflight for a session that cannot be used safely", async () => {
+    mock.connect.mockImplementationOnce(async (_stream, options: LocalAgentConnectionOptions) => ({
+      openSession: async () => options.onControls({ ...controls, currentMode: "full-access" }),
+      dispose: mock.dispose,
+    }));
+    await expect(runReportAgent(local)).rejects.toThrow("researchReport.agentPermissions");
+    expect(store.get(reportConnectionsAtom).antigravity?.problem).toBe("agentPermissions");
+    expect(mock.prompt).not.toHaveBeenCalled();
+  });
+
+  it("replaces a successful probe with a later login failure without exposing private details", async () => {
+    await runReportAgent(local);
+    const check = store.get(reportConnectionsAtom).antigravity;
+    expect(check?.expires).toBeGreaterThan(Date.now());
+    expect(check?.problem).toBeUndefined();
+    const { LocalAgentError } = await import("@/core/service/dataManageService/aiEngine/LocalAgent");
+    mock.start.mockRejectedValueOnce(new LocalAgentError("needs-login", "private-key"));
+    await expect(askReportModel(local, "test", new AbortController().signal)).rejects.toThrow(
+      "researchReport.agentLogin",
+    );
+    expect(store.get(reportConnectionsAtom).antigravity?.problem).toBe("agentLogin");
+    expect(JSON.stringify(store.get(reportConnectionsAtom))).not.toContain("private-key");
   });
 });

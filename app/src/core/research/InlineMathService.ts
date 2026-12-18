@@ -231,6 +231,20 @@ export class InlineMathService {
           ctx.fillStyle = opaque.toString();
           const point = Settings.textIntegerLocationAndSizeRender ? location.toInteger() : location;
           ctx.fillRect(point.x, point.y, fragment.width * scale, fragment.height * scale);
+        } else if (this.project.renderer.snapshotMathAsText) {
+          // 部分 WebView 会拒绝把含 SVG foreignObject 的公式图导出成 PNG。
+          // 仅在截图重试时把源码画在原有公式框内，不修改卡片的布局或图片缓存。
+          ctx.save();
+          try {
+            const height = fragment.height * scale;
+            setCanvasFont(ctx, resolveFont(Math.min(fontSize, height), node.fontFamily, node.fontWeight));
+            ctx.fillStyle = color.toString();
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(fragment.source, location.x, location.y + height / 2, fragment.width * scale);
+          } finally {
+            ctx.restore();
+          }
         } else {
           const request = { source: fragment.source, mode: fragment.type, color: color.toString() };
           const result = this.images.peek(request);

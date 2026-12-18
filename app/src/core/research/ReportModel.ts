@@ -28,10 +28,37 @@ type AgentModel = Extract<ReportModel, { backend: "localAgent" }>;
 type AgentSource = Pick<AgentModel, "backend" | "agentId" | "agentName"> & {
   controls?: LocalAgentSessionControls;
   loading?: boolean;
+  failed?: { problem: AgentProblem; model?: string };
 };
 type Source = { backend: "api" } | AgentSource;
 export const reportSourceAtom = atom<Source | null>(null);
 export const chatSourceAtom = atom<AgentSource | null>(null);
+
+const agentProblems = [
+  "agentLogin",
+  "agentUnavailable",
+  "agentPermissions",
+  "agentFolder",
+  "modelUnavailable",
+  "timeout",
+] as const;
+type AgentProblem = (typeof agentProblems)[number];
+type ConnectionCheck = {
+  folder: string;
+  path?: string;
+  expires?: number;
+  problem?: AgentProblem;
+};
+
+// 独立会话探测结束后即关闭。仅在内存里短时记录握手结果，不把本机路径写进汇报文件。
+export const reportConnectionsAtom = atom<Partial<Record<LocalAgentId, ConnectionCheck>>>({});
+
+export function reportAgentProblem(cause: unknown): AgentProblem {
+  return (
+    agentProblems.find((key) => cause instanceof Error && cause.message === `researchReport.${key}`) ??
+    "agentUnavailable"
+  );
+}
 
 export function resolveReportSource(
   selected: Source | null,
@@ -64,6 +91,7 @@ export function getReportModel(): ReportModel {
   );
   if (source.backend === "api") return { backend: "api", model: Settings.aiModel };
   if (source.loading) throw new Error("researchReport.modelLoading");
+  if (source.failed) throw new Error(`researchReport.${source.failed.problem}`);
   return agentModel(source);
 }
 
@@ -94,6 +122,19 @@ export async function runReportAgent(
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const cwd = Settings.researchFolderPath;
   const path = Settings.aiLocalAgentPaths[model.agentId];
+  let check: ConnectionCheck = { folder: cwd, path };
+  const { agentId } = model;
+  store.set(reportConnectionsAtom, (checks) => ({ ...checks, [agentId]: check }));
+  function finishCheck(result: "ready" | "cancelled" | AgentProblem) {
+    const previous = check;
+    if (result !== "cancelled") {
+      check = { ...previous, expires: Date.now() + 300_000, problem: result === "ready" ? undefined : result };
+    }
+    store.set(reportConnectionsAtom, (checks) => {
+      if (checks[agentId] !== previous) return checks;
+      return { ...checks, [agentId]: result === "cancelled" ? undefined : check };
+    });
+  }
   let controls: LocalAgentSessionControls = {
     models: [],
     currentModel: null,
@@ -148,13 +189,15 @@ export async function runReportAgent(
         (model.effort && controls.thoughtLevel?.current !== model.effort)
       )
         throw new Error("researchReport.modelUnavailable");
-      if (request) {
-        if (
-          ["bypassPermissions", "agent-full-access", "full-access", "yolo", "acceptEdits"].includes(
-            controls.currentMode ?? "",
-          )
+      if (
+        ["bypassPermissions", "agent-full-access", "full-access", "yolo", "acceptEdits"].includes(
+          controls.currentMode ?? "",
         )
-          throw new Error("researchReport.agentPermissions");
+      )
+        throw new Error("researchReport.agentPermissions");
+      combined.throwIfAborted();
+      finishCheck("ready");
+      if (request) {
         if (request.withImages && !connection.supportsImages) throw new Error("researchReport.rejected");
         const result = await connection.prompt(await request.blocks(), combined);
         combined.throwIfAborted();
@@ -173,11 +216,24 @@ export async function runReportAgent(
       }
     }
   } catch (cause) {
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    if (timeout.aborted) throw new Error("researchReport.timeout", { cause });
-    if (cause instanceof Error && cause.message.startsWith("researchReport.")) throw cause;
-    if (cause instanceof LocalAgentError && cause.reason === "needs-login")
-      throw new Error("researchReport.agentLogin", { cause });
-    throw new Error("researchReport.agentUnavailable", { cause });
+    if (signal?.aborted) {
+      finishCheck("cancelled");
+      throw new DOMException("Aborted", "AbortError");
+    }
+    if (timeout.aborted) {
+      finishCheck(request ? "cancelled" : "timeout");
+      throw new Error("researchReport.timeout", { cause });
+    }
+    // 拒收图片或输出不完整不代表连接失败。
+    if (
+      check.expires &&
+      cause instanceof Error &&
+      ["researchReport.rejected", "researchReport.invalidResponse"].includes(cause.message)
+    )
+      throw cause;
+    const problem =
+      cause instanceof LocalAgentError && cause.reason === "needs-login" ? "agentLogin" : reportAgentProblem(cause);
+    finishCheck(problem);
+    throw new Error(`researchReport.${problem}`, { cause });
   }
 }

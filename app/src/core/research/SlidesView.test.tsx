@@ -46,6 +46,11 @@ let tab: DocumentTab;
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 60)));
 const text = () => host.textContent ?? "";
 const thumbnails = () => [...host.querySelectorAll<HTMLButtonElement>("button[data-slide]")];
+const wheel = (options: WheelEventInit, time = 1000, target = host.querySelector("[data-edit-shape]")!) => {
+  const event = new WheelEvent("wheel", { bubbles: true, ...options });
+  Object.defineProperty(event, "timeStamp", { value: time });
+  act(() => void target.dispatchEvent(event));
+};
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,6 +80,62 @@ const render = async () => {
 };
 
 describe("the slide preview", () => {
+  it("turns a page per wheel notch over the slide, including in preview, and stops at either end", async () => {
+    await render();
+    wheel({ deltaMode: 1, deltaY: -3 });
+    expect(tab.slidesPage).toBe(0);
+    wheel({ deltaMode: 1, deltaY: 3 });
+    wheel({ deltaMode: 1, deltaY: 3 }, 1040);
+    expect(tab.slidesPage).toBe(2);
+    expect(thumbnails()[2].getAttribute("aria-current")).toBe("true");
+    act(() => [...host.querySelectorAll("button")].find((el) => el.textContent === "slides.preview")!.click());
+    const preview = host.querySelector('[role="region"][aria-label="slides.slide"]')!;
+    wheel({ deltaMode: 2, deltaY: 1 }, 1080, preview);
+    expect(tab.slidesPage).toBe(3);
+    wheel({ deltaMode: 2, deltaY: 1 }, 1090, preview);
+    expect(tab.slidesPage).toBe(3);
+    wheel({ deltaMode: 2, deltaY: -1 }, 1100, preview);
+    expect(tab.slidesPage).toBe(2);
+  });
+
+  it("ignores trackpad jitter and consumes the entire inertia tail as one turn", async () => {
+    await render();
+    wheel({ deltaY: 8.5 });
+    expect(tab.slidesPage).toBe(0);
+    wheel({ deltaY: 22.5 }, 1020);
+    expect(tab.slidesPage).toBe(1);
+    for (const [i, deltaY] of [50, 40, 35, 29, 25, 19, 5, 1].entries()) wheel({ deltaY }, 1040 + i * 60);
+    expect(tab.slidesPage).toBe(1);
+    wheel({ deltaY: 70 }, 1800);
+    expect(tab.slidesPage).toBe(2);
+    wheel({ deltaY: -60 }, 1850);
+    expect(tab.slidesPage).toBe(1);
+  });
+
+  it("leaves the rail, notes, inspector, editing, drags, horizontal swipes and modifier gestures alone", async () => {
+    tab.slidesPage = 2;
+    await render();
+    const notes = host.querySelector("textarea")!;
+    const down = { deltaY: 120 };
+    wheel(down, 1000, thumbnails()[2]);
+    wheel(down, 1000, notes);
+    wheel(down, 1000, host.querySelector("aside")!);
+    wheel({ ...down, buttons: 1 });
+    wheel({ ...down, deltaX: 150 });
+    for (const key of ["ctrlKey", "shiftKey", "metaKey", "altKey"]) wheel({ ...down, [key]: true });
+    const shape = host.querySelector("[data-edit-shape]")!;
+    act(() => void shape.dispatchEvent(new Event("gotpointercapture", { bubbles: true })));
+    wheel(down);
+    act(() => void shape.dispatchEvent(new Event("lostpointercapture", { bubbles: true })));
+    notes.focus();
+    wheel(down);
+    expect(tab.slidesPage).toBe(2);
+    expect(globalThis.document.activeElement).toBe(notes);
+    notes.blur();
+    wheel(down);
+    expect(tab.slidesPage).toBe(3);
+  });
+
   it("edits text, compares the original, and keeps local changes when PowerPoint updates the file", async () => {
     await render();
     const find = (key: string) =>

@@ -7,8 +7,6 @@ import { Section } from "@/core/stage/stageObject/entity/Section";
 import { URI } from "vscode-uri";
 import { sleep } from "@/utils/sleep";
 import { Rectangle } from "@graphif/shapes";
-import { toast } from "sonner";
-import { Vector } from "@graphif/data-structures";
 
 /**
  * 从一个文件中生成截图
@@ -70,12 +68,12 @@ export namespace GenerateScreenshot {
       project.pause();
 
       // 将Canvas内容转换为Blob
-      const blob = await new Promise<Blob>((resolve) => {
+      const blob = await new Promise<Blob>((resolve, reject) => {
         tempCanvas.toBlob((blob) => {
-          if (blob) {
+          if (blob?.size) {
             resolve(blob);
           } else {
-            resolve(new Blob());
+            reject(new Error("screenshot.empty"));
           }
         }, "image/png");
       });
@@ -113,6 +111,23 @@ export namespace GenerateScreenshot {
     return file?.uri;
   }
 
+  async function renderReference(
+    uri: URI,
+    maxDimension: number,
+    region: (project: Project) => Rectangle | undefined,
+  ): Promise<Blob | undefined> {
+    const project = new Project(uri);
+    try {
+      loadAllServicesBeforeInit(project);
+      await project.init();
+      const rect = region(project);
+      if (rect) return await renderProjectToBlob(project, rect, maxDimension);
+    } finally {
+      // 缺少目标分组或 PNG 编码失败时也要释放临时白板上的资源和监听。
+      await project.dispose();
+    }
+  }
+
   /**
    * 根据文件名和分组框名生成截图
    *
@@ -132,26 +147,11 @@ export namespace GenerateScreenshot {
       const fileUri = await resolveFileUri(fileName, currentProjectPath);
       if (!fileUri) return undefined;
 
-      const project = new Project(fileUri);
-      loadAllServicesBeforeInit(project);
-      await project.init();
-
-      // 查找指定名称的Section
-      const targetSection = project.stage.find((obj) => obj instanceof Section && obj.text === sectionName);
-      if (!targetSection) {
-        console.error(`分组框 【${sectionName}】 没有发现 in file ${fileName}`);
-        return undefined;
-      }
-
-      // 调整相机位置到Section
-      const sectionRect = targetSection.collisionBox.getRectangle();
-      project.camera.location = sectionRect.center;
-
-      // 渲染并获取截图
-      const blob = await renderProjectToBlob(project, sectionRect, maxDimension);
-
-      project.dispose();
-      return blob;
+      return await renderReference(fileUri, maxDimension, (project) => {
+        const section = project.stage.find((obj) => obj instanceof Section && obj.text === sectionName);
+        if (!section) console.error(`分组框 【${sectionName}】 没有发现 in file ${fileName}`);
+        return section?.collisionBox.getRectangle();
+      });
     } catch (error) {
       console.error("根据Section生成截图失败", error);
       return undefined;
@@ -175,23 +175,11 @@ export namespace GenerateScreenshot {
       const fileUri = await resolveFileUri(fileName, currentProjectPath);
       if (!fileUri) return undefined;
 
-      const project = new Project(fileUri);
-      loadAllServicesBeforeInit(project);
-      await project.init();
-
-      // 使用相机的reset方法重置视野，以适应所有内容
-      project.camera.reset();
-
-      // 获取整个舞台的边界矩形
-      const stageSize = project.stageManager.getSize();
-      const stageCenter = project.stageManager.getCenter();
-      const fullRect = new Rectangle(stageCenter.subtract(stageSize.divide(2)), stageSize);
-
-      // 渲染并获取截图
-      const blob = await renderProjectToBlob(project, fullRect, maxDimension);
-
-      project.dispose();
-      return blob;
+      return await renderReference(fileUri, maxDimension, (project) => {
+        project.camera.reset();
+        const size = project.stageManager.getSize();
+        return new Rectangle(project.stageManager.getCenter().subtract(size.divide(2)), size);
+      });
     } catch (error) {
       console.error("生成广视野截图失败", error);
       return undefined;
@@ -199,43 +187,30 @@ export namespace GenerateScreenshot {
   }
 
   /**
-   * 从当前活动项目生成截图
-   * @param project 当前活动项目
-   * @param targetRect 目标矩形区域
-   * @param maxDimension 自定义最大边长度，默认为1920
-   * @returns 截图的Blob对象
+   * 活动白板仍可能接收输入。用同步的单帧离屏绘制，避免等 PNG 编码时占用用户的画布和相机。
+   * maxDimension 限制实际像素数，不随设备像素比放大。
    */
   export async function generateFromActiveProject(
     project: Project,
     targetRect: Rectangle,
     maxDimension: number = 1920,
-  ): Promise<Blob | undefined> {
-    try {
-      // 保存原始相机状态
-      const originalScale = project.camera.currentScale;
-      const originalTargetScale = project.camera.targetScale;
-      const originalLocation = project.camera.location.clone();
-
-      try {
-        // 添加40px的外边距留白
-        const margin = 40;
-        const expandedRect = new Rectangle(
-          targetRect.location.subtract(new Vector(margin, margin)),
-          targetRect.size.add(new Vector(margin * 2, margin * 2)),
-        );
-
-        // 渲染并获取截图
-        const blob = await renderProjectToBlob(project, expandedRect, maxDimension);
-        return blob;
-      } finally {
-        // 恢复原始相机状态
-        project.camera.currentScale = originalScale;
-        project.camera.targetScale = originalTargetScale;
-        project.camera.location = originalLocation;
-      }
-    } catch (error) {
-      toast.error("从当前活动项目生成截图失败" + JSON.stringify(error));
-      return undefined;
+    options: { mathAsText?: boolean } = {},
+  ): Promise<Blob> {
+    if (
+      ![targetRect.left, targetRect.top, targetRect.right, targetRect.bottom, maxDimension].every(Number.isFinite) ||
+      targetRect.width <= 0 ||
+      targetRect.height <= 0 ||
+      maxDimension < 1
+    ) {
+      throw new Error("screenshot.bounds");
     }
+    const { renderBoardImage } = await import("@/core/research/BoardSnapshot");
+    const blob = await renderBoardImage(project, {
+      region: Rectangle.getBoundingRectangle([targetRect], 40),
+      maxSide: maxDimension,
+      mathAsText: options.mathAsText,
+    });
+    if (!blob?.size) throw new Error("screenshot.empty");
+    return blob;
   }
 }

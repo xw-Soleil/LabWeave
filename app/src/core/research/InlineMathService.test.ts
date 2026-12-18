@@ -307,6 +307,27 @@ describe("inline math on text cards", () => {
     expect(node.rectangle.height).toBe(56);
   });
 
+  it("uses bounded formula source only for a snapshot retry, without overriding privacy or changing normal rendering", async () => {
+    const { add, finish, draw, ctx, project } = setup();
+    const node = add("a$x$b");
+    await finish();
+    const before = node.rectangle.clone();
+    Object.assign(project.renderer, { snapshotMathAsText: true });
+    draw(node);
+    expect(ctx.fillText).toHaveBeenCalledWith("x", 32.2, 51, 24);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+    Settings.protectingPrivacy = true;
+    ctx.fillText.mockClear();
+    draw(node);
+    expect(ctx.fillText.mock.calls.map(([text]) => text)).toEqual(["#", "#"]);
+    expect(ctx.fillRect).toHaveBeenCalledOnce();
+    Settings.protectingPrivacy = false;
+    Object.assign(project.renderer, { snapshotMathAsText: false });
+    draw(node);
+    expect(ctx.drawImage).toHaveBeenCalledOnce();
+    expect(node.rectangle).toEqual(before);
+  });
+
   it("keeps the same layout in privacy mode, masks text and paints opaque formula boxes", async () => {
     const { add, finish, draw, ctx } = setup();
     const node = add("a$x$b");

@@ -6,8 +6,24 @@ import { Rectangle } from "@graphif/shapes";
 vi.mock("@/core/stage/stageObject/entity/FileCardNode", () => ({ FileCardNode: class {} }));
 vi.mock("@/core/stage/stageObject/entity/ImageNode", () => ({ ImageNode: class {} }));
 vi.mock("@/core/stage/stageObject/entity/InspirationCardNode", () => ({ InspirationCardNode: class {} }));
+const dispose = vi.hoisted(() => vi.fn());
+vi.mock("@/core/loadAllServices", () => ({ loadAllServicesBeforeInit: vi.fn() }));
+vi.mock("@/core/Project", () => ({
+  Project: class {
+    init = vi.fn();
+    dispose = dispose;
+    stage = [];
+  },
+}));
+vi.mock("@/core/stage/stageObject/entity/Section", () => ({}));
+vi.mock("@/core/service/dataFileService/RecentFileManager", () => ({}));
+vi.mock("@/core/service/dataFileService/ReferenceFileScanner", () => ({
+  ReferenceFileScanner: { findFileInReferenceFolder: () => "/example/board.prg" },
+}));
+vi.mock("@/utils/pathString", () => ({}));
 
 import type { Project } from "@/core/Project";
+import { GenerateScreenshot } from "@/core/service/dataGenerateService/generateScreenshot";
 import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { renderBoardImage } from "./BoardSnapshot";
 
@@ -121,5 +137,88 @@ describe("board snapshot", () => {
     await renderBoardImage(project as unknown as Project);
     expect(looks).toBe(2);
     expect(bitmapWhenDrawn).toEqual({});
+  });
+
+  it("releases the live viewport before encoding and never restores over a later edit", async () => {
+    const section = new Rectangle(new Vector(100, 200), new Vector(1920, 920));
+    const elsewhere = new Rectangle(new Vector(4000, 4000), new Vector(20, 20));
+    const { project, screen, objects, drawn } = fakeBoard([section, elsewhere]);
+    const ensureCover = vi.fn();
+    objects[1] = Object.assign(Object.create(InspirationCardNode.prototype) as object, objects[1], {
+      attachmentId: "far",
+      ensureCover,
+    });
+    project.attachments.set("far", new Blob(["far"]));
+    const encoders: BlobCallback[] = [];
+    const canvases: HTMLCanvasElement[] = [];
+    const encode = function (this: HTMLCanvasElement, done: BlobCallback) {
+      encoders.push(done);
+      canvases.push(this);
+    };
+    vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementationOnce(encode).mockImplementationOnce(encode);
+    const first = GenerateScreenshot.generateFromActiveProject(project as unknown as Project, section, 1600);
+    await vi.waitFor(() => expect(encoders).toHaveLength(1));
+    expect(project.canvas).toEqual(screen);
+    expect(project.camera.currentScale).toBe(0.5);
+    expect(objects[0].isSelected).toBe(true);
+    expect(drawn[0].center).toEqual(section.center);
+    expect(drawn[0].scale).toBe(0.8);
+    expect(canvases[0]).toMatchObject({ width: 1600, height: 800 });
+    const second = GenerateScreenshot.generateFromActiveProject(project as unknown as Project, section, 960);
+    await vi.waitFor(() => expect(encoders).toHaveLength(2));
+    expect(canvases[1]).toMatchObject({ width: 960, height: 480 });
+    expect(ensureCover).not.toHaveBeenCalled();
+    project.camera.currentScale = 0.9;
+    objects[0].isSelected = false;
+    encoders[1](new Blob(["second"]));
+    encoders[0](new Blob(["first"]));
+    expect((await first).size).toBe(5);
+    expect((await second).size).toBe(6);
+    expect(project.canvas).toEqual(screen);
+    expect(project.camera.currentScale).toBe(0.9);
+    expect(objects[0].isSelected).toBe(false);
+    expect(canvases.map((canvas) => canvas.width)).toEqual([0, 0]);
+  });
+
+  it("preserves a PNG security error so a separate retry can request text formulas", async () => {
+    const section = new Rectangle(Vector.getZero(), new Vector(500, 300));
+    const { project, screen } = fakeBoard([section]);
+    const error = new DOMException("Canvas is not origin-clean", "SecurityError");
+    vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementationOnce(() => {
+      throw error;
+    });
+    const board = project as unknown as Project;
+    await expect(GenerateScreenshot.generateFromActiveProject(board, section)).rejects.toBe(error);
+    expect(project.canvas).toEqual(screen);
+    expect(project.camera.targetScale).toBe(0.6);
+    await GenerateScreenshot.generateFromActiveProject(board, section, 960, { mathAsText: true });
+    expect(project.renderer.renderStageForSnapshot).toHaveBeenLastCalledWith(null, expect.anything(), true);
+  });
+
+  it("rejects invalid viewports, missing contexts and empty encodings", async () => {
+    const section = new Rectangle(Vector.getZero(), new Vector(500, 300));
+    const { project, screen } = fakeBoard([section]);
+    const capture = (limit = 1600) =>
+      GenerateScreenshot.generateFromActiveProject(project as unknown as Project, section, limit);
+    await expect(capture(NaN)).rejects.toThrow("screenshot.bounds");
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValueOnce(null);
+    await expect(capture()).rejects.toThrow("screenshot.context");
+    vi.mocked(HTMLCanvasElement.prototype.toBlob)
+      .mockImplementationOnce((done) => done(null))
+      .mockImplementationOnce((done) => done(new Blob()));
+    await expect(capture()).rejects.toThrow("screenshot.empty");
+    await expect(capture()).rejects.toThrow("screenshot.empty");
+    expect(project.canvas).toEqual(screen);
+  });
+
+  it("releases the temporary reference board even if the requested section disappeared", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await GenerateScreenshot.generateSection("board.prg", "missing", 960, "/example")).toBeUndefined();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("missing"));
+      expect(dispose).toHaveBeenCalledOnce();
+    } finally {
+      log.mockRestore();
+    }
   });
 });

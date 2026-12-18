@@ -276,7 +276,7 @@ function PdfPage({
   );
 }
 
-function PdfGestures({ tab }: { tab: DocumentTab }) {
+function PdfGestures({ tab, onManipulate }: { tab: DocumentTab; onManipulate: () => void }) {
   const viewport = useViewportElement();
   const { provides } = useZoomCapability();
   useEffect(() => {
@@ -295,9 +295,10 @@ function PdfGestures({ tab }: { tab: DocumentTab }) {
       }),
       () => store.get(activeTabAtom) === tab,
       controller.signal,
+      onManipulate,
     );
     return () => controller.abort();
-  }, [viewport, provides, tab]);
+  }, [viewport, provides, tab, onManipulate]);
   return null;
 }
 
@@ -797,10 +798,15 @@ export function PdfReaderContent({
     });
   };
 
-  const takeOver = () => {
+  const takeOver = useCallback(() => {
     resume.current = undefined;
     landed.current = undefined;
-  };
+  }, []);
+  const onManipulate = useCallback(() => {
+    takeOver();
+    tab.pdfTarget = undefined;
+    motion.current?.cancel();
+  }, [takeOver, tab]);
 
   const toolsOpen = annotationTools || annotations.tool !== "select";
   const showSidebar = (value: string) => {
@@ -1191,34 +1197,36 @@ export function PdfReaderContent({
           data-reader-panel={sidebarPage ?? "closed"}
           className="relative min-h-0 min-w-0 flex-1 overflow-y-clip"
           onPointerDownCapture={() => motion.current?.cancel()}
-          onWheelCapture={() => motion.current?.cancel()}
+          onWheelCapture={onManipulate}
           onKeyDownCapture={() => motion.current?.cancel()}
         >
           <Viewport
             documentId={tab.id}
             tabIndex={0}
-            className="pg-document-pdf outline-none"
+            className="pg-document-pdf overscroll-contain outline-none data-[pan=dragging]:[&_*]:cursor-grabbing! data-[pan=ready]:[&_*]:cursor-grab!"
             aria-label={t("pdf.readingArea")}
             onScrollCapture={() => annotations.setMenu(false)}
           >
-            <PdfGestures tab={tab} />
-            <GlobalPointerProvider documentId={tab.id}>
-              <Scroller
-                documentId={tab.id}
-                renderPage={({ pageIndex }) => (
-                  <PdfPage
-                    document={pdf}
-                    engine={engine}
-                    page={pdf.pages[pageIndex]}
-                    scale={zoomState.currentZoomLevel}
-                    onPaint={onPaint}
-                    onError={onError}
-                    onNavigate={navigate}
-                    annotations={annotations}
-                  />
-                )}
-              />
-            </GlobalPointerProvider>
+            <PdfGestures tab={tab} onManipulate={onManipulate} />
+            <div data-pdf-zoom-surface="" className="size-full">
+              <GlobalPointerProvider documentId={tab.id}>
+                <Scroller
+                  documentId={tab.id}
+                  renderPage={({ pageIndex }) => (
+                    <PdfPage
+                      document={pdf}
+                      engine={engine}
+                      page={pdf.pages[pageIndex]}
+                      scale={zoomState.currentZoomLevel}
+                      onPaint={onPaint}
+                      onError={onError}
+                      onNavigate={navigate}
+                      annotations={annotations}
+                    />
+                  )}
+                />
+              </GlobalPointerProvider>
+            </div>
           </Viewport>
           <PdfSelectionMenu
             controller={annotations}

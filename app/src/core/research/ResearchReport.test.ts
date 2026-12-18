@@ -15,6 +15,7 @@ import {
   settleConflicts,
   slideBrief,
   type ReportOutputDependencies,
+  type ReportProgress,
   type ReportRequest,
 } from "./ResearchReport";
 import type { ReportImage } from "./ResearchReportExport";
@@ -408,6 +409,7 @@ describe("what the AI is told", () => {
     expect(prompt).toContain("画出来的关系必须是材料里有的");
     // 白板上没勾的是背景
     expect(prompt).toContain("标签以【白板】开头的是这块白板上没勾选的内容");
+    expect(prompt).toContain("新增或修改卡片的时间不等于完成实验的时间");
   });
 
   it("tells the AI whether it can see the pictures", async () => {
@@ -573,7 +575,14 @@ describe("generating a report", () => {
       new Error("researchReport.rejected"),
       draft([{ sourceIds: ["S2"], imageIds: ["I1"] }]),
     ]);
-    const result = await generateResearchReport(request, await someMaterials(), io);
+    const events: ReportProgress[] = [];
+    const result = await generateResearchReport(
+      { ...request, onProgress: (event) => events.push(event) },
+      await someMaterials(),
+      io,
+    );
+    expect(events[0].summary).toMatchObject({ images: 1, availableImages: 1 });
+    expect(events[1]).toMatchObject({ detail: "textOnly", summary: { images: 0, availableImages: 1 } });
     expect(shown).toEqual([["I1"], []]);
     expect(prompts[1]).toContain("这次 AI 看不到图片");
     expect(result.warnings).toEqual([

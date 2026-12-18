@@ -6,6 +6,7 @@ import {
   CircleHelp,
   Lightbulb,
   ListTodo,
+  LocateFixed,
   Minus,
   NotebookPen,
   PanelsTopLeft,
@@ -124,48 +125,43 @@ type Props = {
   cards: readonly ReviewItem[];
   records: readonly ReviewItem[];
   dropped: ReadonlySet<string>;
+  locateCard: (id: string) => void;
   row: (item: ReviewItem) => ReactNode;
 };
 
 function GroupRow({
   group,
   dropped,
+  locateCard,
   row,
   showCaption,
-}: Pick<Props, "dropped" | "row"> & { group: ReviewGroup; showCaption: boolean }) {
+}: Pick<Props, "dropped" | "locateCard" | "row"> & { group: ReviewGroup; showCaption: boolean }) {
   const { t } = useTranslation("research");
   const [expanded, setExpanded] = useState(false);
   const { section, items } = group;
   const included = items.filter((item) => !dropped.has(item.id));
   const checked = included.length === items.length;
   const title = section ? section.title || t("stageReview.untitled") : t("stageReview.reviewGroups.ungrouped");
-  const first = included[0] ?? items[0];
   const caption = included.find((item) => item.id !== section?.id && item.title);
-  const locate = () => {
-    if (!first.link) return;
-    if (!section) return void followReportLink(first.link);
-    const link = new URL(first.link);
-    link.searchParams.set("target", section.id);
-    void followReportLink(link.toString());
-  };
+  const locateLabel = t("stageReview.reviewGroups.locate", { title, interpolation: { escapeValue: false } });
   return (
     <div className="bg-background overflow-hidden rounded-xl border">
       <div className="flex items-center gap-1.5 p-2">
         <button
           type="button"
-          disabled={!first.link}
           className={cn(
-            "hover:bg-foreground/[0.04] flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left disabled:cursor-default",
+            "hover:bg-foreground/[0.04] flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left",
             !included.length && "opacity-55",
           )}
-          onClick={locate}
-          aria-label={t("stageReview.reviewGroups.locate", { title, interpolation: { escapeValue: false } })}
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          aria-label={t("stageReview.reviewGroups.details", { title, interpolation: { escapeValue: false } })}
           title={title}
         >
           <span className="bg-foreground/[0.035] flex h-[52px] w-20 shrink-0 items-center justify-center rounded-md">
             <Thumbnail group={group} dropped={dropped} />
           </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="line-clamp-2 text-[12.5px] font-medium break-words">{title}</span>
             {showCaption && caption && (
               <span className="text-muted-foreground line-clamp-2 text-[11px] break-words">{caption.title}</span>
@@ -174,7 +170,21 @@ function GroupRow({
               {t("stageReview.reviewGroups.count", { picked: included.length, total: items.length })}
             </span>
           </span>
+          <ChevronDown
+            className={cn("text-muted-foreground size-3.5 shrink-0 transition-transform", expanded && "rotate-180")}
+          />
         </button>
+        {section && (
+          <button
+            type="button"
+            aria-label={locateLabel}
+            title={locateLabel}
+            onClick={() => locateCard(section.id)}
+            className="text-muted-foreground hover:bg-foreground/[0.05] flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
+          >
+            <LocateFixed className="size-3.5" />
+          </button>
+        )}
         <button
           type="button"
           role="checkbox"
@@ -191,15 +201,6 @@ function GroupRow({
           ) : (
             included.length > 0 && <Minus className="size-3" />
           )}
-        </button>
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-label={t("stageReview.reviewGroups.details", { title, interpolation: { escapeValue: false } })}
-          onClick={() => setExpanded(!expanded)}
-          className="text-muted-foreground hover:bg-foreground/[0.05] flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
-        >
-          <ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} />
         </button>
       </div>
       {expanded && <ul className="mx-2 border-t px-1 py-1.5">{items.map(row)}</ul>}
@@ -237,7 +238,7 @@ function highlights(cards: readonly ReviewItem[], records: readonly ReviewItem[]
   return choices.filter((choice) => choice.item).slice(0, 3);
 }
 
-export function ReviewGroups({ board, cards, records, dropped, row }: Props) {
+export function ReviewGroups({ board, cards, records, dropped, row, locateCard }: Props) {
   const { t } = useTranslation("research");
   const [brief, setBrief] = useState(true);
   const groups = useMemo(() => groupBySection(board, cards), [board, cards]);
@@ -263,8 +264,10 @@ export function ReviewGroups({ board, cards, records, dropped, row }: Props) {
                   <button
                     key={key}
                     type="button"
-                    disabled={!item.link}
-                    onClick={() => item.link && void followReportLink(item.link)}
+                    disabled={item.kind !== "card" && !item.link}
+                    onClick={() =>
+                      item.kind === "card" ? locateCard(item.id) : item.link && void followReportLink(item.link)
+                    }
                     title={item.text || item.title}
                     className="flex w-full cursor-pointer items-start gap-2 py-1 text-left leading-5 hover:underline disabled:cursor-default"
                   >
@@ -298,6 +301,7 @@ export function ReviewGroups({ board, cards, records, dropped, row }: Props) {
                 key={group.section?.id ?? ""}
                 group={group}
                 dropped={dropped}
+                locateCard={locateCard}
                 row={row}
                 showCaption={!brief || points.length === 0}
               />

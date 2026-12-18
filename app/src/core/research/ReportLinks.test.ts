@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Project } from "@/core/Project";
 
 const mocks = vi.hoisted(() => ({
   root: "/research/课题",
@@ -47,7 +48,7 @@ vi.mock("@/core/service/GlobalMenu", () => ({ onOpenFile: mocks.openBoard }));
 vi.mock("@/core/service/dataFileService/DeepLinkHandler", () => ({ handleDeepLink: mocks.oldLinks }));
 
 import { recordLink } from "./ReportTools";
-import { followReportLink, openReportLink, parseReportLink, resolveReportLink } from "./ReportLinks";
+import { focusCard, followReportLink, openReportLink, parseReportLink, resolveReportLink } from "./ReportLinks";
 
 function board(cards: string[]) {
   const camera = {
@@ -146,13 +147,20 @@ describe("resolveReportLink", () => {
   });
 });
 
+it("在当前白板定位阶段回顾分组，直接使用分组范围和指定缩放上限", async () => {
+  const project = board(["card", "group"]);
+  await focusCard(project as unknown as Project, "group", 1);
+  expect(project.camera.resetByRectangle).toHaveBeenCalledWith("group 的位置", 1);
+  expect(mocks.openBoard).not.toHaveBeenCalled();
+});
+
 describe("openReportLink", () => {
   it("卡片：打开白板，把镜头对过去并定住", async () => {
     const project = board(["c1"]);
     mocks.openBoard.mockResolvedValue(project);
     expect(await openReportLink("rwb://open?project=课题&path=白板.prg&target=c1")).toBe(true);
     expect(mocks.openBoard.mock.calls[0][0].path).toBe("/research/课题/白板.prg");
-    expect(project.camera.resetByRectangle).toHaveBeenCalledWith("c1 的位置");
+    expect(project.camera.resetByRectangle).toHaveBeenCalledWith("c1 的位置", undefined);
     expect(project.camera.applySavedView).toHaveBeenCalledWith("视野中心", 2);
   });
 
@@ -168,7 +176,7 @@ describe("openReportLink", () => {
       project.renderer = { w: 1200, h: 800 };
       await vi.advanceTimersByTimeAsync(100);
       expect(await opened).toBe(true);
-      expect(project.camera.resetByRectangle).toHaveBeenCalledWith("c1 的位置");
+      expect(project.camera.resetByRectangle).toHaveBeenCalledWith("c1 的位置", undefined);
 
       // 一直没排好（比如窗口最小化着）就不动镜头，也不报错
       const hidden = board(["c1"]);

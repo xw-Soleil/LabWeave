@@ -2920,7 +2920,7 @@ research:
       reload: Reload
       empty: This deck has no slides.
       unsupported: Not shown in the preview
-      hint: Saving a new version keeps the original file
+      hint: Scroll or use arrow keys to turn pages · Save a new version to keep the original
       partial: "Preview differences ({{count}})"
       detail: Some charts, groups or effects are approximated or hidden. They remain in the file. Check the presentation in PowerPoint before presenting.
       save: Save as new version
@@ -4491,12 +4491,21 @@ research:
     compare: Compare from
     defaultBase: Use default starting point
     snapshot: Snapshot
-    strategy: Generation style
+    strategy: Writing style
     strategies:
       auto: Automatic
-      guided: Guided
-      creative: Creative
-      template: Fixed template
+      guided: Question-led
+      creative: Flexible outline
+      template: Built-in meeting outline
+    strategyHints:
+      auto: Uses thinking effort to choose a style. Defaults to a question-led outline.
+      guided: Covers questions, experiments, findings and next steps in one draft.
+      creative: AI chooses the narrative and combines built-in chart and text layouts.
+      template: Graphite theme with built-in layouts for progress, results, issues and plans.
+    reviewBeforeSending: Review materials before sending to AI
+    materialScope: Includes board context, connections and images. Group images may show nearby cards.
+    preparing: Preparing snapshot…
+    prepare: Save and review
     finish: End stage…
     cancel: Cancel
     finishHint: This archives the current records and starts counting changes from here. Unfinished tasks carry over to the next stage.
@@ -4537,8 +4546,35 @@ research:
     errors:
       noProject: No project folder is chosen yet
   report:
+    connection:
+      ready: Connection verified
+      checking: Checking connection…
+      unknown: Not checked
+      configured: Configured, connection unverified
+      failed: Connection failed
+      timeout: Connection check timed out. Try again.
+    progress: Report progress
+    expand: Expand report progress
+    collapse: Collapse report progress
+    cancelling: Cancelling…
+    materialCount: "{{total}} texts ({{background}} background) · {{images}} images"
+    imagesSkipped: "The model declined images. Writing from text only. {{count}} images remain available for layout."
+    reviewHint: Snapshot saved. Expand the list to inspect text and pictures. AI writing starts after you confirm.
+    excludedTitles: "Titles sent only to tell AI what to skip · {{count}}"
+    send: Send and generate
+    steps:
+      materials: Materials
+      draft: AI draft
+      export: Export
+    detail:
+      screenshot: "Capturing {{section}}"
+      retryScreenshot: "Retrying at a smaller size · {{section}}"
+      textOnly: Retrying with text only…
+      retryDraft: Rechecking content and references…
+      repairLayout: Adjusting overflowing content…
     stage:
       collecting: Collecting report materials…
+      reviewing: Review materials · Not yet sent
       analyzing: The AI is writing the report…
       exporting: Exporting the report and slides…
     task:

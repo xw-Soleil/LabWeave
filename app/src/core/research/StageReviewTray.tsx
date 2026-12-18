@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { NODE_RECORD_CHANGED_EVENT } from "./NodeRecord";
 import { recordErrorText } from "./NodeRecordText";
 import { NODE_TYPES, isNode, type NodeType } from "./ProjectRecord";
-import { followReportLink } from "./ReportLinks";
+import { focusCard, followReportLink } from "./ReportLinks";
 import type { ReportStrategy } from "./ResearchReport";
 import { ReviewGroups } from "./ReviewGroups";
 import { reportErrorText, reportTaskAtom } from "./ReportTask";
@@ -78,6 +78,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
   const [busy, setBusy] = useState<"freeze" | "summarize" | "type">();
   const [ending, setEnding] = useState(false);
   const [strategy, setStrategy] = useState<ReportStrategy>("auto");
+  const [reviewBeforeSending, setReviewBeforeSending] = useState(false);
   const [from, setFrom] = useState<string>("");
   // 同一时间只生成一份汇报：上一份还在跑的时候只能先「只定格」
   const reporting = useAtomValue(reportTaskAtom)?.state === "running";
@@ -159,7 +160,9 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
           dropped.has(item.id) && "text-muted-foreground line-through",
         )}
         title={item.text || item.title}
-        onClick={() => item.link && void followReportLink(item.link)}
+        onClick={() =>
+          item.kind === "card" ? void focusCard(project, item.id, 1) : item.link && void followReportLink(item.link)
+        }
       >
         <span className="line-clamp-2 break-words">
           {item.mark && (
@@ -199,6 +202,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
     <div
       className="bg-background border-border/70 text-foreground absolute top-13 bottom-15 z-20 flex w-[22rem] max-w-[calc(100%-24px)] flex-col overflow-y-auto rounded-2xl border text-[12px] shadow-lg select-none"
       style={{ right }}
+      data-pg-view-inset="right"
     >
       <div className="border-border/60 flex items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
@@ -258,7 +262,14 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
             </div>
           </>
         )}
-        <ReviewGroups board={boardMap} cards={cards} records={records} dropped={dropped} row={row} />
+        <ReviewGroups
+          board={boardMap}
+          cards={cards}
+          records={records}
+          dropped={dropped}
+          row={row}
+          locateCard={(id) => void focusCard(project, id, 1)}
+        />
         {removed > 0 && (
           <div className="text-muted-foreground py-1 text-[11px]">{t("stageReview.removed", { count: removed })}</div>
         )}
@@ -313,7 +324,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
         </Suspense>
         <div className="text-muted-foreground flex items-center justify-between text-[11px]">
           <select
-            className="bg-background cursor-pointer"
+            className="bg-muted/60 text-foreground max-w-[65%] cursor-pointer rounded-md px-1.5 py-1"
             aria-label={t("stageReview.strategy")}
             disabled={!!busy}
             value={strategy}
@@ -329,6 +340,21 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
             {t(ending ? "stageReview.cancel" : "stageReview.finish")}
           </Button>
         </div>
+        {!ending && (
+          <div className="text-muted-foreground space-y-1 text-[11px] leading-relaxed">
+            <p>{t(`stageReview.strategyHints.${strategy}`)}</p>
+            <label className="text-foreground flex cursor-pointer items-center gap-1.5">
+              <Checkbox
+                className="size-3.5 rounded-[3px]"
+                checked={reviewBeforeSending}
+                disabled={!!busy || reporting}
+                onCheckedChange={(value) => setReviewBeforeSending(value === true)}
+              />
+              {t("stageReview.reviewBeforeSending")}
+            </label>
+            <p>{t("stageReview.materialScope")}</p>
+          </div>
+        )}
         {ending ? (
           <div className="bg-muted flex flex-col gap-2 rounded-lg p-2">
             <span>{t("stageReview.finishHint")}</span>
@@ -369,10 +395,16 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
               className="bg-foreground text-background hover:bg-foreground/90 h-7 flex-1 rounded-[6px] text-[12px]"
               disabled={!!busy || reporting}
               title={reporting ? t("report.errors.busy") : t("stageReview.summarizeHint")}
-              onClick={() => run("summarize", () => freezeAndReport(cards, strategy))}
+              onClick={() => run("summarize", () => freezeAndReport(cards, strategy, reviewBeforeSending))}
             >
               {busy === "summarize" && <LoaderCircle className="animate-spin" />}
-              {t("stageReview.summarize")}
+              {t(
+                busy === "summarize"
+                  ? "stageReview.preparing"
+                  : reviewBeforeSending
+                    ? "stageReview.prepare"
+                    : "stageReview.summarize",
+              )}
             </Button>
           </div>
         )}
