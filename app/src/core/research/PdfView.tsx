@@ -183,6 +183,7 @@ function PdfPage({
   engine,
   page,
   scale,
+  pinching,
   onPaint,
   onError,
   onNavigate,
@@ -192,6 +193,7 @@ function PdfPage({
   engine: PdfReaderEngine;
   page: PdfDocumentObject["pages"][number];
   scale: number;
+  pinching: boolean;
   onPaint: () => void;
   onError: (error: unknown) => void;
   onNavigate: (target: PdfLinkTarget | undefined) => void;
@@ -242,7 +244,14 @@ function PdfPage({
           dpr={1}
           className="pointer-events-none absolute inset-0"
         />
-        <TilingLayer documentId={documentId} pageIndex={page.index} className="pointer-events-none absolute inset-0" />
+        {/* 捏合时沿用整页底图，避免每个中间倍率都请求一批高清图块。 */}
+        {!pinching && (
+          <TilingLayer
+            documentId={documentId}
+            pageIndex={page.index}
+            className="pointer-events-none absolute inset-0"
+          />
+        )}
         <SearchLayer documentId={documentId} pageIndex={page.index} className="absolute inset-0" />
         {/* 选区插件这一层只留着接鼠标（按下、拖动选字），它自己画的框设成透明，蓝块由 SelectionBlocks 画 */}
         <SelectionLayer documentId={documentId} pageIndex={page.index} textStyle={{ background: "transparent" }} />
@@ -276,7 +285,15 @@ function PdfPage({
   );
 }
 
-function PdfGestures({ tab, onManipulate }: { tab: DocumentTab; onManipulate: () => void }) {
+function PdfGestures({
+  tab,
+  onManipulate,
+  onPinchingChange,
+}: {
+  tab: DocumentTab;
+  onManipulate: () => void;
+  onPinchingChange: (active: boolean) => void;
+}) {
   const viewport = useViewportElement();
   const { provides } = useZoomCapability();
   useEffect(() => {
@@ -296,9 +313,10 @@ function PdfGestures({ tab, onManipulate }: { tab: DocumentTab; onManipulate: ()
       () => store.get(activeTabAtom) === tab,
       controller.signal,
       onManipulate,
+      onPinchingChange,
     );
     return () => controller.abort();
-  }, [viewport, provides, tab, onManipulate]);
+  }, [viewport, provides, tab, onManipulate, onPinchingChange]);
   return null;
 }
 
@@ -383,6 +401,25 @@ export function PdfReaderContent({
   const selection = useMemo(() => selectionApi?.forDocument(tab.id), [selectionApi, tab.id]);
   const { state: scrollState } = useScroll(tab.id);
   const { state: zoomState } = useZoom(tab.id);
+  const [pinching, setPinching] = useState(false);
+  const pinch = useRef<{ scale?: number } | null>(null);
+  const pinchScroll = useRef<{ left: number; top: number } | null>(null);
+  const onPinchingChange = useCallback(
+    (active: boolean) => {
+      // 只在松手或短暂停顿时保存进度，避免每帧都读写最近阅读列表。
+      if (!active && pinch.current?.scale !== undefined) tab.setPdfLocation({ scale: pinch.current.scale });
+      pinch.current = active ? {} : null;
+      setPinching(active);
+    },
+    [tab],
+  );
+  useLayoutEffect(() => {
+    // 阅读器会在下一帧滚动。先在页面尺寸更新的同一帧对齐锚点，避免正文跟着手指抖动。
+    const offset = pinchScroll.current;
+    if (!offset) return;
+    pinchScroll.current = null;
+    readingArea.current?.querySelector<HTMLElement>(".pg-document-pdf")?.scrollTo({ ...offset, behavior: "instant" });
+  }, [zoomState.currentZoomLevel]);
   const { state: searchState } = useSearch(tab.id);
   const { canCopyContents } = useDocumentPermissions(tab.id);
   const [sidebarPage, setSidebarPage] = useState<string>();
@@ -468,7 +505,13 @@ export function PdfReaderContent({
       });
     });
     const offZoom = zoom.onZoomChange((event) => {
-      tab.setPdfLocation({ scale: event.level });
+      if (pinch.current && typeof event.level === "number") {
+        pinch.current.scale = event.newZoom;
+        pinchScroll.current = { left: event.desiredScrollLeft, top: event.desiredScrollTop };
+      } else {
+        pinchScroll.current = null;
+        tab.setPdfLocation({ scale: event.level });
+      }
       const held = landed.current;
       if (!held || tab.pdfTarget || scroll.getCurrentPage() === held.page) return;
       landed.current = undefined;
@@ -1207,8 +1250,8 @@ export function PdfReaderContent({
             aria-label={t("pdf.readingArea")}
             onScrollCapture={() => annotations.setMenu(false)}
           >
-            <PdfGestures tab={tab} onManipulate={onManipulate} />
-            <div data-pdf-zoom-surface="" className="size-full">
+            <PdfGestures tab={tab} onManipulate={onManipulate} onPinchingChange={onPinchingChange} />
+            <div className="size-full">
               <GlobalPointerProvider documentId={tab.id}>
                 <Scroller
                   documentId={tab.id}
@@ -1218,6 +1261,7 @@ export function PdfReaderContent({
                       engine={engine}
                       page={pdf.pages[pageIndex]}
                       scale={zoomState.currentZoomLevel}
+                      pinching={pinching}
                       onPaint={onPaint}
                       onError={onError}
                       onNavigate={navigate}

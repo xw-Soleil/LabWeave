@@ -683,12 +683,18 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     expect(tab.pdfLocation.scale).toBe(mode);
   });
 
-  it("keeps a WebKit pinch on the page layer until the zoom is committed to the document", async () => {
+  it("keeps the live WebKit pinch scale and scroll position when the detailed tiles return", async () => {
     const tab = new DocumentTab("/r/a.pdf", "pdf");
-    tab.pdfLocation.scale = 1;
+    tab.pdfLocation.scale = 1.24;
     await show(tab);
-    const sheet = container.querySelector<HTMLElement>("[data-pdf-zoom-surface]")!;
-    const page = sheet.querySelector('[data-pdf-page="0"]')!;
+    const viewport = container.querySelector<HTMLElement>(".pg-document-pdf")!;
+    const page = viewport.querySelector<HTMLElement>('[data-pdf-page="0"]')!;
+    const tiles = () => page.querySelectorAll("img:not([class])");
+    const nextFrame = () => new Promise(requestAnimationFrame);
+    await act(async () => {
+      await nextFrame();
+    });
+    expect(tiles().length).toBeGreaterThan(0);
     tab.pdfTarget = { page: 5, annotationId: "pending" };
     const pinch = (type: string, scale: number) => {
       const event = new Event(type, { bubbles: true, cancelable: true });
@@ -699,17 +705,26 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     await act(async () => {
       pinch("gesturestart", 1);
       pinch("gesturechange", 1.2);
-      pinch("gesturechange", 1.4);
+      pinch("gesturechange", 2.5);
+      await nextFrame();
     });
-    expect(sheet.style.transform).toBe("scale(1.4)");
+    expect(button("pdf.zoom").textContent).toBe("310%");
+    expect(tiles()).toHaveLength(0);
+    expect(page.querySelector("img")).not.toBeNull();
     expect(tab.pdfTarget).toBeUndefined();
-    expect(tab.pdfLocation.scale).toBe(1);
+    expect(tab.pdfLocation.scale).toBe(1.24);
+    const before = [viewport.scrollLeft, viewport.scrollTop];
+    expect(before[0]).toBeGreaterThan(0);
+    expect(before[1]).toBeGreaterThan(0);
     await act(async () => {
-      pinch("gestureend", 1);
+      pinch("gestureend", 1.000001);
+      await nextFrame();
+      await nextFrame();
     });
-    expect(sheet.style.transform).toBe("");
-    expect(button("pdf.zoom").textContent).toBe("140%");
-    expect(tab.pdfLocation.scale).toBe(1.4);
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual(before);
+    expect(button("pdf.zoom").textContent).toBe("310%");
+    expect(tab.pdfLocation.scale).toBe(3.1);
+    expect(tiles().length).toBeGreaterThan(0);
   });
 
   it("navigates by thumbnail, highlights the current page and resets to actual size", async () => {

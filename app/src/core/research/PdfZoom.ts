@@ -81,37 +81,49 @@ export function bindPdfZoom(
   isActive: () => boolean,
   signal: AbortSignal,
   onManipulate?: () => void,
+  onPinchingChange?: (active: boolean) => void,
 ) {
   let frame = 0;
   let targetScale: number | undefined;
   let appliedScale: number | undefined;
   let point: Point | undefined;
-  let pinch:
-    | { base: number; start: number; scale: number; anchor: Point; surface: HTMLElement | null; changed: boolean }
-    | undefined;
-  let paused: { base: number; anchor: Point } | undefined;
+  let pinch: { base: number; applied: number; scale: number; anchor: Point; changed: boolean } | undefined;
+  let pinching = false;
   let idle: ReturnType<typeof setTimeout> | undefined;
   const visible = () => !container.closest("[inert]");
-  const reset = () => {
+  const settle = () => {
     clearTimeout(idle);
+    idle = undefined;
+    if (pinching) onPinchingChange?.(false);
+    pinching = false;
+  };
+  const reset = () => {
+    settle();
     cancelAnimationFrame(frame);
     frame = 0;
-    if (pinch?.surface) {
-      pinch.surface.style.removeProperty("transform");
-      pinch.surface.style.removeProperty("transform-origin");
-    }
     pinch = undefined;
-    paused = undefined;
     targetScale = appliedScale = undefined;
   };
-  const commitPinch = (allowResume = false) => {
+  const applyPinch = () => {
+    frame = 0;
     const current = pinch;
     if (!current) return;
-    reset();
     const viewer = getViewer();
-    if (!viewer || !visible() || viewer.currentScale !== current.start) return;
-    if (allowResume) paused = { base: current.base, anchor: current.anchor };
-    if (current.scale !== current.start) zoomPdf(viewer, current.scale, current.anchor);
+    if (!viewer || !visible() || viewer.currentScale !== current.applied) return reset();
+    if (current.scale === current.applied) return;
+    if (!pinching) onPinchingChange?.(true);
+    pinching = true;
+    zoomPdf(viewer, current.scale, current.anchor);
+    current.applied = viewer.currentScale;
+  };
+  const finishPinch = (pause = false) => {
+    if (!pinch) return;
+    if (frame) {
+      cancelAnimationFrame(frame);
+      applyPinch();
+    }
+    if (pause) settle();
+    else reset();
   };
   container.addEventListener("pointermove", (event) => (point = [event.clientX, event.clientY]), { signal });
   container.addEventListener("pointerleave", () => (point = undefined), { signal });
@@ -119,12 +131,12 @@ export function bindPdfZoom(
     "wheel",
     (event) => {
       if (!visible()) return;
-      paused = undefined;
       // 原生双指滚动保留两个轴、惯性和边界处理，不换算成鼠标滚轮格数。
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
       event.stopPropagation();
-      if (pinch) return;
+      if (pinch && idle !== undefined) return;
+      pinch = undefined;
       const viewer = getViewer();
       if (!viewer || !Number.isFinite(event.deltaY)) return;
       const mode = event.deltaMode;
@@ -144,47 +156,42 @@ export function bindPdfZoom(
     { passive: false, signal },
   );
 
-  // WKWebView 手势坐标可能在后续帧变成 (0,0)。起手时固定纸面上的一点，
-  // 同步缩放图片、选区和批注，收手后才让阅读器重排页面、渲染高清图块并记录位置。
+  // WebKit 的 scale 是相对起手时的累计倍率，后续坐标可能变成 (0,0)。
+  // 固定起手点，每帧直接更新阅读器的真实倍率，松手时没有临时图层需要撤掉。
   const gesture = (event: Event) => {
     if (!visible()) {
       reset();
       return;
     }
     const native = event as Event & { scale: number; clientX?: number; clientY?: number };
-    const resume = event.type === "gesturechange" ? paused : undefined;
-    if (event.type === "gesturestart" || resume) {
+    if (event.type === "gesturestart") {
+      finishPinch();
       const viewer = getViewer();
       if (!viewer || editable(event.target)) return;
       reset();
       onManipulate?.();
-      const anchor = resume?.anchor ?? pinchAnchor(container, native, point);
-      const surface = container.querySelector<HTMLElement>("[data-pdf-zoom-surface]");
-      const start = viewer.currentScale;
-      pinch = { base: resume?.base ?? start, start, scale: start, anchor, surface, changed: false };
-      if (surface) {
-        const rect = surface.getBoundingClientRect();
-        surface.style.transformOrigin = `${anchor[0] - rect.left}px ${anchor[1] - rect.top}px`;
-      }
+      const base = viewer.currentScale;
+      pinch = { base, applied: base, scale: base, anchor: pinchAnchor(container, native, point), changed: false };
     }
-    if (!pinch) {
-      paused = undefined;
-      return;
-    }
+    if (!pinch) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.type === "gesturecancel") return reset();
     const ending = event.type === "gestureend";
-    // 某些触控板抬手时上报默认比例 1，不能用它覆盖最后一帧。
-    if (Number.isFinite(native.scale) && native.scale > 0 && !(ending && pinch.changed && native.scale === 1)) {
-      pinch.scale = clampScale(pinch.base * native.scale);
-      if (event.type === "gesturechange") pinch.changed = true;
+    // 抬手时可能上报初始值或过期值。已有连续变化时只提交最后一帧。
+    if (ending && pinch.changed) return finishPinch();
+    if (event.type !== "gesturestart" && Number.isFinite(native.scale) && native.scale > 0) {
+      const scale = clampScale(pinch.base * native.scale);
+      pinch.changed = true;
+      if (scale !== pinch.scale) {
+        pinch.scale = scale;
+        if (!frame) frame = requestAnimationFrame(applyPinch);
+      }
     }
-    if (ending) return commitPinch();
-    if (pinch.surface) pinch.surface.style.transform = `scale(${pinch.scale / pinch.start})`;
+    if (ending) return finishPinch();
     clearTimeout(idle);
-    // 系统可能漏发 gestureend。停顿后先重绘，继续捏合时仍按同一次手势的起始比例计算。
-    idle = setTimeout(() => commitPinch(true), 1500);
+    // 停住手指或系统漏发结束事件时也能看清文字，继续捏合仍沿用原始倍率。
+    idle = setTimeout(() => finishPinch(true), 160);
   };
   for (const name of ["gesturestart", "gesturechange", "gestureend", "gesturecancel"]) {
     container.addEventListener(name, gesture, { passive: false, capture: true, signal });
@@ -209,13 +216,12 @@ export function bindPdfZoom(
     "pointerdown",
     (event) => {
       const target = event.target;
-      paused = undefined;
+      finishPinch();
       if (!(target instanceof Element) || editable(target) || target.closest("button, a")) return;
       container.focus({ preventScroll: true });
       if (!space || event.button !== 0 || drag || !visible()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      commitPinch();
       onManipulate?.();
       drag = { id: event.pointerId, x: event.clientX + container.scrollLeft, y: event.clientY + container.scrollTop };
       container.dataset.pan = "dragging";

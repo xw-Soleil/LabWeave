@@ -12,6 +12,7 @@ import { bindPdfZoom, pdfPanelMotion, zoomPdf } from "./PdfZoom";
 let container: HTMLDivElement;
 let surface: HTMLDivElement;
 let manipulate: ReturnType<typeof vi.fn<() => void>>;
+let pinching: ReturnType<typeof vi.fn<(active: boolean) => void>>;
 let controller: AbortController;
 let active: boolean;
 let viewer: Parameters<typeof zoomPdf>[0];
@@ -22,9 +23,9 @@ beforeEach(() => {
   container = document.createElement("div");
   container.tabIndex = 0;
   surface = document.createElement("div");
-  surface.dataset.pdfZoomSurface = "";
   container.append(surface);
   manipulate = vi.fn();
+  pinching = vi.fn();
   document.body.append(container);
   vi.spyOn(container, "getBoundingClientRect").mockReturnValue({
     left: 240,
@@ -50,6 +51,7 @@ beforeEach(() => {
     () => active,
     controller.signal,
     manipulate,
+    pinching,
   );
 });
 afterEach(() => {
@@ -230,24 +232,49 @@ describe("PDF zoom input", () => {
     expect(viewer.requestZoom).toHaveBeenLastCalledWith(1, { vx: 300, vy: 400 });
   });
 
-  it("previews the whole scrolled sheet around one anchor and commits once, ignoring duplicate ctrl-wheel", () => {
-    vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({ left: 160, top: -900 } as DOMRect);
+  it("updates real zoom once per frame at the initial anchor, ignoring duplicate ctrl-wheel", () => {
     expect(gesture("gesturestart", 1).defaultPrevented).toBe(true);
+    gesture("gesturechange", 1.2);
     expect(gesture("gesturechange", 1.5, 0, 0).defaultPrevented).toBe(true);
     expect(wheel({ ctrlKey: true, deltaY: -30 }).defaultPrevented).toBe(true);
-    vi.advanceTimersByTime(20);
     expect(viewer.requestZoom).not.toHaveBeenCalled();
-    expect(surface.style.transformOrigin).toBe("240px 1200px");
-    expect(surface.style.transform).toBe("scale(1.5)");
-    expect(gesture("gestureend", 2, 580, 500).defaultPrevented).toBe(true);
+    vi.advanceTimersByTime(20);
+    expect(viewer.requestZoom).toHaveBeenCalledExactlyOnceWith(1.5, { vx: 160, vy: 180 });
+    expect(pinching).toHaveBeenCalledExactlyOnceWith(true);
+    gesture("gesturechange", 2, 580, 500);
+    expect(gesture("gestureend", 1, 580, 500).defaultPrevented).toBe(true);
     vi.advanceTimersByTime(20);
     expect(manipulate).toHaveBeenCalledOnce();
-    expect(viewer.requestZoom).toHaveBeenCalledExactlyOnceWith(2, { vx: 160, vy: 180 });
-    expect(surface.style.transform).toBe("");
-    expect(surface.style.transformOrigin).toBe("");
+    expect(viewer.requestZoom).toHaveBeenCalledTimes(2);
+    expect(viewer.requestZoom).toHaveBeenLastCalledWith(2, { vx: 160, vy: 180 });
+    expect(pinching.mock.calls).toEqual([[true], [false]]);
     wheel({ ctrlKey: true, deltaY: -10 });
     vi.advanceTimersByTime(20);
     expect(viewer.currentScale).toBeGreaterThan(2);
+  });
+
+  it.each([1, 1.000001, 0.96, NaN, 2.2])("keeps the last displayed scale when release reports %s", (end) => {
+    viewer.currentScale = 1.24;
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 2.5);
+    vi.advanceTimersByTime(20);
+    expect(viewer.currentScale).toBe(3.1);
+    gesture("gestureend", end);
+    vi.advanceTimersByTime(1800);
+    expect(viewer.currentScale).toBe(3.1);
+    expect(viewer.requestZoom).toHaveBeenCalledOnce();
+    expect(pinching.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("handles end-only gestures and bases the next gesture on the current zoom", () => {
+    gesture("gesturestart", 1);
+    gesture("gestureend", 1.5);
+    expect(viewer.currentScale).toBe(1.5);
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 0.6);
+    vi.advanceTimersByTime(20);
+    gesture("gestureend", 1);
+    expect(viewer.currentScale).toBe(0.9);
   });
 
   it("uses the last valid pointer or viewport center for missing WebKit coordinates, even on release at scale 1", () => {
@@ -266,15 +293,18 @@ describe("PDF zoom input", () => {
   it("keeps the original gesture scale after a long pause with fingers on the trackpad", () => {
     gesture("gesturestart", 1);
     gesture("gesturechange", 1.5);
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(200);
     expect(viewer.currentScale).toBe(1.5);
+    expect(pinching.mock.calls).toEqual([[true], [false]]);
     gesture("gesturechange", 1.8, 0, 0);
-    expect(surface.style.transform).toBe("scale(1.2)");
+    vi.advanceTimersByTime(20);
+    expect(viewer.currentScale).toBe(1.8);
     gesture("gestureend", 1.8);
     expect(viewer.requestZoom).toHaveBeenLastCalledWith(1.8, { vx: 160, vy: 180 });
+    expect(pinching.mock.calls).toEqual([[true], [false], [true], [false]]);
   });
 
-  it.each(["gesturecancel", "blur", "abort", "hidden"])("drops a preview on %s without saving a zoom", (reason) => {
+  it.each(["gesturecancel", "blur", "abort", "hidden"])("discards an unpainted frame on %s", (reason) => {
     gesture("gesturestart", 1);
     gesture("gesturechange", 1.6);
     if (reason === "abort") controller.abort();
@@ -282,8 +312,19 @@ describe("PDF zoom input", () => {
     else if (reason === "hidden") container.setAttribute("inert", "");
     else gesture("gesturecancel", 1);
     vi.advanceTimersByTime(2000);
-    expect(surface.style.transform).toBe("");
+    expect(pinching).not.toHaveBeenCalled();
     expect(viewer.requestZoom).not.toHaveBeenCalled();
+  });
+
+  it("keeps the displayed zoom on cancellation and discards only the pending frame", () => {
+    gesture("gesturestart", 1);
+    gesture("gesturechange", 1.6);
+    vi.advanceTimersByTime(20);
+    gesture("gesturechange", 1.8);
+    gesture("gesturecancel", 1);
+    vi.advanceTimersByTime(200);
+    expect(viewer.currentScale).toBe(1.6);
+    expect(pinching.mock.calls).toEqual([[true], [false]]);
   });
 
   it("keeps diagonal trackpad scrolling native and only pans on space-drag, releasing on keyup", () => {
