@@ -18,6 +18,7 @@ import {
   compareBoards,
   hideSinceLast,
   renderSinceLast,
+  setReviewFocus,
   setSinceLastDropped,
   showSinceLast,
   showSnapshotDiff,
@@ -209,6 +210,43 @@ describe("the marks on the canvas", () => {
     board.shapeRenderer.renderRect.mockClear();
     renderSinceLast(board as never, everything);
     expect(board.shapeRenderer.renderRect).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws review focus once per item, switches groups and keeps it off exported snapshots", () => {
+    const board = fakeBoard([text("a", "新卡"), text("b", "已改", 0, 100), text("c", "别组", 0, 200)]);
+    const project = board as never;
+    const base = sidecar([text("b", "旧", 0, 100)]);
+    showSinceLast(project, "s", base, { dropped: new Set(), lit: new Set() });
+    const strokes = (snapshot = false) => {
+      board.shapeRenderer.renderRect.mockClear();
+      renderSinceLast(project, everything, snapshot);
+      return board.shapeRenderer.renderRect.mock.calls.map(([rect, , stroke]) => [rect.top, stroke.a]);
+    };
+    setReviewFocus(project, ["a", "b", "missing"]);
+    expect(strokes()).toEqual([
+      [195, 0.28],
+      [-5, 1],
+      [95, 1],
+    ]);
+    expect(board.shapeRenderer.renderCircle).toHaveBeenCalledOnce();
+    expect(strokes(true)).toEqual([
+      [-5, 1],
+      [195, 1],
+    ]);
+    setReviewFocus(project, ["c"]);
+    expect(strokes()).toEqual([
+      [-5, 0.28],
+      [195, 1],
+    ]);
+    expect(sinceLastCounts(project)).toMatchObject({ added: 2, edited: 1 });
+    hideSinceLast(project);
+    expect(strokes()).toEqual([]);
+    showSinceLast(project, "s", base);
+    setReviewFocus(project, ["b"]);
+    expect(strokes()).toEqual([
+      [-5, 1],
+      [195, 1],
+    ]);
   });
 
   it("compares again after the board was edited, at most twice a second", () => {

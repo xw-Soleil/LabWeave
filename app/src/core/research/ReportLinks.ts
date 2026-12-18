@@ -1,5 +1,6 @@
 import type { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
+import { Rectangle } from "@graphif/shapes";
 import { exists } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
 import { toast } from "sonner";
@@ -105,10 +106,11 @@ export async function resolveReportLink(link: ReportLink): Promise<string> {
 
 const laidOut = (project: Project) => project.renderer.w > 0 && project.renderer.h > 0;
 
-/** 把白板的视野对准一张卡片；卡片不在了就提示一句。灵感库「已上白板」点回节点也用它 */
-export async function focusCard(project: Project, target: string, maxScale?: number) {
-  const entity = project.stageManager.getEntities().find((candidate) => candidate.uuid === target);
-  if (!entity) {
+/** 单卡或分组按实体定位。未分组没有外框，取当前还在白板上的整批卡片的范围。 */
+export async function focusCard(project: Project, target: string | readonly string[], maxScale?: number) {
+  const targets = new Set(typeof target === "string" ? [target] : target);
+  const entities = project.stageManager.getEntities().filter((candidate) => targets.has(candidate.uuid));
+  if (!entities.length) {
     toast.warning(i18next.t("reportLink.cardGone", { ns: "research" }));
     return;
   }
@@ -117,7 +119,8 @@ export async function focusCard(project: Project, target: string, maxScale?: num
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   if (!laidOut(project)) return;
-  project.camera.resetByRectangle(entity.collisionBox.getRectangle(), maxScale);
+  const rects = entities.map((entity) => entity.collisionBox.getRectangle());
+  project.camera.resetByRectangle(rects.length === 1 ? rects[0] : Rectangle.getBoundingRectangle(rects), maxScale);
   // 刚打开的白板几帧后会自动「适配全部内容」，把这次定位盖掉；按恢复视野的办法定住
   project.camera.applySavedView(project.camera.location, project.camera.currentScale);
 }

@@ -16,7 +16,7 @@ import { focusCard, followReportLink } from "./ReportLinks";
 import type { ReportStrategy } from "./ResearchReport";
 import { ReviewGroups } from "./ReviewGroups";
 import { reportErrorText, reportTaskAtom } from "./ReportTask";
-import { sinceLastLive } from "./SnapshotDiff";
+import { setReviewFocus, sinceLastLive } from "./SnapshotDiff";
 import { freezeAndReport } from "./StageReport";
 import {
   cardItems,
@@ -145,6 +145,11 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
         })
       : t("stageReview.sinceFirst", { time: shortTime(base.name) });
 
+  const locate = (target: string | readonly string[]) => {
+    setReviewFocus(project, typeof target === "string" ? [target] : target);
+    void focusCard(project, target, 1);
+    project.loop();
+  };
   const row = (item: ReviewItem) => (
     <li key={item.id} className="flex items-start gap-2 py-1">
       <Checkbox
@@ -160,9 +165,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
           dropped.has(item.id) && "text-muted-foreground line-through",
         )}
         title={item.text || item.title}
-        onClick={() =>
-          item.kind === "card" ? void focusCard(project, item.id, 1) : item.link && void followReportLink(item.link)
-        }
+        onClick={() => (item.kind === "card" ? locate(item.id) : item.link && void followReportLink(item.link))}
       >
         <span className="line-clamp-2 break-words">
           {item.mark && (
@@ -268,7 +271,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
           records={records}
           dropped={dropped}
           row={row}
-          locateCard={(id) => void focusCard(project, id, 1)}
+          locateCard={locate}
         />
         {removed > 0 && (
           <div className="text-muted-foreground py-1 text-[11px]">{t("stageReview.removed", { count: removed })}</div>

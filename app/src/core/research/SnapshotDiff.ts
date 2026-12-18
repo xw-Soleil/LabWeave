@@ -45,6 +45,7 @@ export function compareBoards(before: ResearchSidecar | undefined, after: Resear
 export interface ReviewMarks {
   dropped: ReadonlySet<string>;
   lit: ReadonlySet<string>;
+  focus?: ReadonlySet<string>;
 }
 
 interface Overlay {
@@ -125,6 +126,12 @@ export function setSinceLastDropped(project: Project, dropped: ReadonlySet<strin
   if (overlay?.review) overlay.review = { ...overlay.review, dropped };
 }
 
+/** 临时定位随本次回顾消失，不改变勾选、快照差异或白板的选中对象。 */
+export function setReviewFocus(project: Project, ids: readonly string[]) {
+  const overlay = overlays.get(project);
+  if (overlay?.review) overlay.review = { ...overlay.review, focus: new Set(ids) };
+}
+
 /** 开着的话：和哪份快照比、三种各多少、是不是在整理；没开给 undefined */
 export function sinceLastCounts(
   project: Project,
@@ -158,7 +165,7 @@ const VEIL_ALPHA = 0.62;
 const DROPPED_ALPHA = 0.45;
 
 /** 画完卡片以后调。没开对比时什么都不做 */
-export function renderSinceLast(project: Project, view: Rectangle) {
+export function renderSinceLast(project: Project, view: Rectangle, forSnapshot = false) {
   const overlay = overlays.get(project);
   if (!overlay) return;
   // 白板改过了就重新比；连着改的时候隔一会儿比一次，不是每帧都比
@@ -222,17 +229,23 @@ export function renderSinceLast(project: Project, view: Rectangle) {
       );
     }
   }
-  for (const id of overlay.diff.added) {
-    const rect = dropped(id) ? undefined : rectOf(id);
-    if (!rect) continue;
+  const focus = forSnapshot ? undefined : review?.focus;
+  const outline = (id: string, color: Color, width: number) => {
+    const rect = rectOf(id);
+    if (!rect) return;
     project.shapeRenderer.renderRect(
       toView(rect.expandFromCenter(OUTLINE_GAP)),
       Color.Transparent,
-      ADDED,
-      line,
+      color,
+      width,
       (10 + OUTLINE_GAP) * scale,
     );
+  };
+  const addedColor = focus?.size ? ADDED.toNewAlpha(0.28) : ADDED;
+  for (const id of overlay.diff.added) {
+    if (!dropped(id) && !focus?.has(id)) outline(id, addedColor, line);
   }
+  if (focus) for (const id of focus) outline(id, ADDED, Math.max(2, line));
   for (const id of overlay.diff.edited) {
     const rect = dropped(id) ? undefined : rectOf(id);
     if (!rect) continue;

@@ -100,16 +100,19 @@ describe("ReviewGroups", () => {
   });
   it("draws in-group connections and unchanged context, and locates the section rather than a child", async () => {
     await render([], board);
-    const preview = button("details 对比实验");
+    const preview = button("locate 对比实验");
     expect(preview.querySelectorAll("rect")).toHaveLength(3);
     const lines = preview.querySelectorAll("line");
     expect(lines).toHaveLength(1);
     expect(Number(lines[0].getAttribute("x1"))).toBeLessThan(Number(lines[0].getAttribute("x2")));
     await act(async () => preview.click());
-    expect(locateCard).not.toHaveBeenCalled();
+    expect(host.querySelector("li")).toBeNull();
     expect(followReportLink).not.toHaveBeenCalled();
-    await act(async () => button("locate 对比实验").click());
-    expect(locateCard).toHaveBeenCalledWith("G");
+    const expand = button("details 对比实验");
+    expect(expand.previousElementSibling).toBe(button("include 对比实验"));
+    expect(expand.nextElementSibling).toBeNull();
+    await act(async () => expand.click());
+    expect(locateCard).toHaveBeenCalledExactlyOnceWith("G");
     expect(setReviewDropped).not.toHaveBeenCalled();
     expect([...host.querySelectorAll("li")].map((row) => row.textContent)).toEqual([
       "模型收敛",
@@ -117,19 +120,28 @@ describe("ReviewGroups", () => {
       "分组改名",
     ]);
   });
-  it("expands and collapses ungrouped materials without jumping to the first card", async () => {
+  it("frames the whole ungrouped set from the thumbnail, and keeps expansion independent", async () => {
     await render([], board);
-    const preview = button("details stageReview.reviewGroups.ungrouped");
-    expect(button("locate stageReview.reviewGroups.ungrouped")).toBeNull();
+    const preview = button("locate stageReview.reviewGroups.ungrouped");
+    const expand = button("details stageReview.reviewGroups.ungrouped");
     await act(
       async () => void preview.querySelector("rect")!.dispatchEvent(new MouseEvent("click", { bubbles: true })),
     );
-    expect(preview.getAttribute("aria-expanded")).toBe("true");
+    expect(locateCard).toHaveBeenCalledExactlyOnceWith(["c"]);
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => expand.click());
+    expect(expand.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector("li")?.textContent).toBe("增大样本");
-    await act(async () => preview.click());
+    await act(async () => expand.click());
     expect(host.querySelector("li")).toBeNull();
-    expect(locateCard).not.toHaveBeenCalled();
+    expect(locateCard).toHaveBeenCalledOnce();
     expect(followReportLink).not.toHaveBeenCalled();
+    expect(setReviewDropped).not.toHaveBeenCalled();
+  });
+  it("locates all listed ungrouped items even when some are unchecked and ignores thumbnail-only context", async () => {
+    await render(["b"], { ...board, sections: [] });
+    await act(async () => button("locate stageReview.reviewGroups.ungrouped").click());
+    expect(locateCard).toHaveBeenCalledExactlyOnceWith(["a", "b", "G", "c"]);
     expect(setReviewDropped).not.toHaveBeenCalled();
   });
   it("toggles a mixed group without changing unrelated cards or records", async () => {

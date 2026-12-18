@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "@/core/Project";
+import { Vector } from "@graphif/data-structures";
+import { Rectangle } from "@graphif/shapes";
 
 const mocks = vi.hoisted(() => ({
   root: "/research/课题",
@@ -152,6 +154,21 @@ it("在当前白板定位阶段回顾分组，直接使用分组范围和指定�
   await focusCard(project as unknown as Project, "group", 1);
   expect(project.camera.resetByRectangle).toHaveBeenCalledWith("group 的位置", 1);
   expect(mocks.openBoard).not.toHaveBeenCalled();
+});
+
+it("取仍存在的未分组卡片并集，忽略已删除的卡片和旁边的参照物", async () => {
+  const project = board([]);
+  const getEntities = () =>
+    ["a", "b", "other"].map((uuid, i) => ({
+      uuid,
+      collisionBox: { getRectangle: () => new Rectangle(new Vector(i * 200 - 80, 70 - i * 100), new Vector(30, 20)) },
+    }));
+  await focusCard({ ...project, stageManager: { getEntities } } as unknown as Project, ["b", "deleted", "a"], 1);
+  expect(project.camera.resetByRectangle).toHaveBeenCalledExactlyOnceWith(
+    new Rectangle(new Vector(-80, -30), new Vector(230, 120)),
+    1,
+  );
+  expect(project.camera.applySavedView).toHaveBeenCalledOnce();
 });
 
 describe("openReportLink", () => {

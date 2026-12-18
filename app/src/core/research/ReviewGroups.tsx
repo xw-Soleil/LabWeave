@@ -6,7 +6,6 @@ import {
   CircleHelp,
   Lightbulb,
   ListTodo,
-  LocateFixed,
   Minus,
   NotebookPen,
   PanelsTopLeft,
@@ -125,7 +124,7 @@ type Props = {
   cards: readonly ReviewItem[];
   records: readonly ReviewItem[];
   dropped: ReadonlySet<string>;
-  locateCard: (id: string) => void;
+  locateCard: (target: string | readonly string[]) => void;
   row: (item: ReviewItem) => ReactNode;
 };
 
@@ -144,19 +143,19 @@ function GroupRow({
   const title = section ? section.title || t("stageReview.untitled") : t("stageReview.reviewGroups.ungrouped");
   const caption = included.find((item) => item.id !== section?.id && item.title);
   const locateLabel = t("stageReview.reviewGroups.locate", { title, interpolation: { escapeValue: false } });
+  const detailsLabel = t("stageReview.reviewGroups.details", { title, interpolation: { escapeValue: false } });
   return (
     <div className="bg-background overflow-hidden rounded-xl border">
-      <div className="flex items-center gap-1.5 p-2">
+      <div className="relative flex items-center gap-1.5 p-2">
         <button
           type="button"
           className={cn(
-            "hover:bg-foreground/[0.04] flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left",
+            "hover:after:bg-foreground/[0.04] flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left after:absolute after:inset-0",
             !included.length && "opacity-55",
           )}
-          onClick={() => setExpanded(!expanded)}
-          aria-expanded={expanded}
-          aria-label={t("stageReview.reviewGroups.details", { title, interpolation: { escapeValue: false } })}
-          title={title}
+          onClick={() => locateCard(section?.id ?? items.map(({ id }) => id))}
+          aria-label={locateLabel}
+          title={locateLabel}
         >
           <span className="bg-foreground/[0.035] flex h-[52px] w-20 shrink-0 items-center justify-center rounded-md">
             <Thumbnail group={group} dropped={dropped} />
@@ -170,21 +169,7 @@ function GroupRow({
               {t("stageReview.reviewGroups.count", { picked: included.length, total: items.length })}
             </span>
           </span>
-          <ChevronDown
-            className={cn("text-muted-foreground size-3.5 shrink-0 transition-transform", expanded && "rotate-180")}
-          />
         </button>
-        {section && (
-          <button
-            type="button"
-            aria-label={locateLabel}
-            title={locateLabel}
-            onClick={() => locateCard(section.id)}
-            className="text-muted-foreground hover:bg-foreground/[0.05] flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md"
-          >
-            <LocateFixed className="size-3.5" />
-          </button>
-        )}
         <button
           type="button"
           role="checkbox"
@@ -192,7 +177,7 @@ function GroupRow({
           aria-label={t("stageReview.reviewGroups.include", { title, interpolation: { escapeValue: false } })}
           onClick={() => setIncluded(items, dropped, !checked)}
           className={cn(
-            "flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border",
+            "relative flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border after:absolute after:-inset-1",
             included.length ? "bg-foreground text-background border-foreground" : "border-foreground/30",
           )}
         >
@@ -201,6 +186,16 @@ function GroupRow({
           ) : (
             included.length > 0 && <Minus className="size-3" />
           )}
+        </button>
+        <button
+          type="button"
+          aria-label={detailsLabel}
+          title={detailsLabel}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md"
+        >
+          <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} />
         </button>
       </div>
       {expanded && <ul className="mx-2 border-t px-1 py-1.5">{items.map(row)}</ul>}

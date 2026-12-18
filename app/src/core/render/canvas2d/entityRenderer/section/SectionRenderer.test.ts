@@ -21,21 +21,25 @@ describe("section overview title detail", () => {
     const scale = 0.14;
     const draw = vi.fn();
     const backdrop = vi.fn();
-    const fit = vi.fn((text: string) => text);
+    const wrap = vi.fn((text: string) => [text]);
     const renderer = new SectionRenderer({
       camera: { currentScale: scale },
-      renderer: { transformWorld2View: (point: Vector) => point.multiply(scale) },
+      renderer: {
+        w: 800,
+        h: 600,
+        transformWorld2View: (box: Rectangle) => new Rectangle(box.location.multiply(scale), box.size.multiply(scale)),
+      },
       sectionMethods: { isSectionBigTitleActive: () => true },
       stageStyleManager: { currentStyle: { Background: canvas, StageObjectBorder: ink } },
-      textRenderer: { renderText: draw, fitTextToWidth: fit },
+      textRenderer: { renderText: draw, layoutClampedLines: wrap },
       shapeRenderer: { renderRect: backdrop },
     } as unknown as Project);
     const section = {
       text: "通用扩散加速器",
       color: tint,
-      rectangle: new Rectangle(new Vector(100, 200), new Vector(1000, 500)),
+      rectangle: new Rectangle(new Vector(100, 300), new Vector(1000, 500)),
     } as Section;
-    renderer.renderTopTitle(section);
+    renderer.renderOverviewTitles([section], [], false);
     const [text, position, size, color] = draw.mock.calls[0];
     const [box] = backdrop.mock.calls[0];
     expect(text).toBe(section.text);
@@ -44,12 +48,53 @@ describe("section overview title detail", () => {
     expect(box.bottom).toBeLessThan(section.rectangle.top * scale);
     expect(box.left).toBeCloseTo(section.rectangle.left * scale);
     expect(box.right).toBeLessThanOrEqual(section.rectangle.right * scale);
-    expect(fit).toHaveBeenCalledWith(section.text, size, section.rectangle.size.x * scale - 4);
+    expect(size).toBe(12);
+    expect(wrap).toHaveBeenCalledWith(section.text, 12, expect.any(Number), 3);
 
     section.isEditingTitle = true;
-    renderer.renderTopTitle(section);
+    renderer.renderOverviewTitles([section], [], false);
     expect(draw).toHaveBeenCalledOnce();
     expect(backdrop).toHaveBeenCalledOnce();
+  });
+
+  it.each([0.1, 0.42])("uses the same screen size for small and large frames at %s", (scale) => {
+    const draw = vi.fn();
+    const renderer = new SectionRenderer({
+      camera: { currentScale: scale },
+      renderer: {
+        w: 850,
+        h: 600,
+        transformWorld2View: (value: Rectangle | Vector) =>
+          value instanceof Rectangle
+            ? new Rectangle(value.location.multiply(scale), value.size.multiply(scale))
+            : value.multiply(scale),
+      },
+      sectionMethods: { isSectionBigTitleActive: (item: Section) => item.text === "small" },
+      stageStyleManager: { currentStyle: { Background: Color.White, StageObjectBorder: Color.Black } },
+      textRenderer: { renderText: draw, layoutClampedLines: (text: string) => [text] },
+      shapeRenderer: { renderRect: vi.fn() },
+    } as unknown as Project);
+    const section = (text: string, x: number, w: number) =>
+      ({
+        text,
+        borderStyle: "solid",
+        color: Color.Transparent,
+        rectangle: new Rectangle(new Vector(x, 800), new Vector(w, 1000)),
+      }) as Section;
+    const items = [section("small", 200, 800), section("large", 1800, 5000)];
+    const previous = { ...Settings };
+    try {
+      Object.assign(Settings, { sectionBitTitleRenderType: "top", sectionBigTitleCameraScaleThreshold: 0.45 });
+      items.forEach((item) => renderer["renderNoCollapse"](item));
+      renderer.renderOverviewTitles(items, [], false);
+      expect(draw.mock.calls.map(([text, , size]) => [text, size])).toEqual([
+        ["small", 12],
+        ["large", 12],
+      ]);
+    } finally {
+      Settings.sectionBitTitleRenderType = previous.sectionBitTitleRenderType;
+      Settings.sectionBigTitleCameraScaleThreshold = previous.sectionBigTitleCameraScaleThreshold;
+    }
   });
 
   it("clips the title strip from the full section outline", () => {

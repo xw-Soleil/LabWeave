@@ -1,5 +1,8 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { OVERVIEW_FONT, OVERVIEW_LINE, placeSectionTitles } from "@/core/research/SectionOverview";
+import { getViewInsets, NO_VIEW_INSETS } from "@/core/research/ViewInsets";
+import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { getTextSize } from "@/utils/font";
@@ -98,7 +101,7 @@ export class SectionRenderer {
       );
     }
 
-    if (!isBigTitleActive && !section.isEditingTitle) {
+    if (!isBigTitleActive && !section.isEditingTitle && !this.useOverviewFont(section)) {
       // 正常显示标题
       this.project.textRenderer.renderText(
         section.text,
@@ -185,36 +188,54 @@ export class SectionRenderer {
     );
   }
 
-  /** 缩略标题放在分组上方，连同底色一起避开框内的节点。 */
-  renderTopTitle(section: Section) {
-    if (section.isEditingTitle || !section.text.trim() || !this.project.sectionMethods.isSectionBigTitleActive(section))
-      return;
-    const rectangle = section.rectangle;
+  /** 大框里的普通标题缩得太小时也加入统一排版，不改变框内卡片的点击和遮挡判定。 */
+  private useOverviewFont(section: Section) {
     const scale = this.project.camera.currentScale;
-    const sectionViewSize = rectangle.size.multiply(scale);
-    if (Math.max(sectionViewSize.x, sectionViewSize.y) < 20) return;
-
-    const fontSize = 10 * (1 + scale);
-    const padding = 2;
-    const text = this.project.textRenderer.fitTextToWidth(section.text, fontSize, sectionViewSize.x - padding * 2);
-    if (!text) return;
-    const top = this.project.renderer.transformWorld2View(rectangle.location);
-    const location = top.add(new Vector(padding, -fontSize - padding * 2));
-    const style = this.project.stageStyleManager.currentStyle;
-    const bgColor = (section.color.a === 0 ? style.Background : section.color).toNewAlpha(
-      Settings.sectionBigTitleOpacity,
+    return (
+      Settings.sectionBitTitleRenderType === "top" &&
+      scale <= Settings.sectionBigTitleCameraScaleThreshold &&
+      section.borderStyle === "solid"
     );
-    // 小标题的底色是半透明的，按与画布叠加后的实际颜色选字色。
-    const textColor = colorInvert(mixColors(style.Background, bgColor, bgColor.a));
-    this.project.shapeRenderer.renderRect(
-      new Rectangle(location, getTextSize(text, fontSize)).expandFromCenter(padding),
-      bgColor,
-      style.StageObjectBorder,
-      2 * scale,
-      2,
-    );
+  }
 
-    this.project.textRenderer.renderText(text, location, fontSize, textColor);
+  renderOverviewTitles(sections: Section[], cards: Iterable<Rectangle>, interactive: boolean) {
+    const { renderer, textRenderer, sectionMethods, shapeRenderer, stageStyleManager } = this.project;
+    const frames = sections.map((section) => ({
+      rect: renderer.transformWorld2View(section.rectangle),
+      title:
+        !section.isEditingTitle &&
+        !section.isCollapsed &&
+        (sectionMethods.isSectionBigTitleActive(section) || this.useOverviewFont(section))
+          ? section.text.trim()
+          : "",
+      selected: interactive && section.isSelected,
+    }));
+    if (!frames.some((frame) => frame.title)) return;
+    const { left, right } = interactive ? getViewInsets(this.project) : NO_VIEW_INSETS;
+    // 避开悬浮标签栏与下方的视图工具。离屏出图只保留画面边距。
+    const marginY = interactive && renderer.h >= 240 ? 48 : 4;
+    const viewport = Rectangle.fromEdges(left + 4, marginY, renderer.w - right - 4, renderer.h - marginY);
+    const pointer = interactive && this.project.canvas.element.matches(":hover") ? MouseLocation.vector() : undefined;
+    const style = stageStyleManager.currentStyle;
+    const labels = placeSectionTitles(
+      frames,
+      viewport,
+      cards,
+      pointer,
+      (text, width, limit) => textRenderer.layoutClampedLines(text, OVERVIEW_FONT, width, limit),
+      (text) => getTextSize(text, OVERVIEW_FONT).x,
+    );
+    for (const { box, lines } of labels) {
+      shapeRenderer.renderRect(box, style.Background.toNewAlpha(0.96), style.StageObjectBorder.toNewAlpha(0.16), 1, 6);
+      lines.forEach((line, i) =>
+        textRenderer.renderText(
+          line,
+          box.location.add(new Vector(6, 4 + i * OVERVIEW_LINE)),
+          OVERVIEW_FONT,
+          style.StageObjectBorder,
+        ),
+      );
+    }
   }
 
   // private getFontSizeBySectionSize(section: Section): Vector {

@@ -75,13 +75,14 @@ export class EntityRenderer {
   /**
    * 统一渲染全部框的大标题
    */
-  renderAllSectionsBigTitle(viewRectangle: Rectangle) {
+  renderAllSectionsBigTitle(viewRectangle: Rectangle, interactive = false) {
     if (
       Settings.sectionBitTitleRenderType === "none" ||
       this.project.camera.currentScale > Settings.sectionBigTitleCameraScaleThreshold
     ) {
       return;
     }
+    const overview: Section[] = [];
     // 从最深层的最小框开始渲染
     // 目前的层级排序是假的，是直接按y轴从上往下判定
     // 认为最靠上的才是最底下的
@@ -99,8 +100,25 @@ export class EntityRenderer {
       if (Settings.sectionBitTitleRenderType === "cover") {
         this.project.sectionRenderer.renderBigCoveredTitle(section);
       } else if (Settings.sectionBitTitleRenderType === "top") {
-        this.project.sectionRenderer.renderTopTitle(section);
+        overview.push(section);
       }
+    }
+    if (overview.length)
+      this.project.sectionRenderer.renderOverviewTitles(overview, this.overviewObstacles(viewRectangle), interactive);
+  }
+
+  private *overviewObstacles(view: Rectangle) {
+    for (const entity of this.project.stageManager.getEntities()) {
+      // 分组本身已经占位，只需再避让没有外框的卡片。
+      if (
+        entity.parentSection ||
+        entity instanceof Section ||
+        entity instanceof PenStroke ||
+        this.isBackgroundImageNode(entity)
+      )
+        continue;
+      if (!this.project.renderer.isOverView(view, entity))
+        yield this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle());
     }
   }
 

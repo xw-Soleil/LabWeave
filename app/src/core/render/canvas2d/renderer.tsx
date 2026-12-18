@@ -188,10 +188,10 @@ export class Renderer {
     this.project.entityRenderer.renderAllSectionsBackground(viewRectangle);
     this.renderEntities(viewRectangle);
     this.renderEdges(viewRectangle); // 先渲染实体再渲染连线，因为连线要在图片上面
-    this.project.entityRenderer.renderAllSectionsBigTitle(viewRectangle);
+    this.project.entityRenderer.renderAllSectionsBigTitle(viewRectangle, !this.forSnapshot);
     this.renderTags(viewRectangle);
     // 开着「自上次以来」时，标出和最近一份快照比新加、改过、删掉的卡片
-    renderSinceLast(this.project, viewRectangle);
+    renderSinceLast(this.project, viewRectangle, this.forSnapshot);
     // 「任务」页签里鼠标停在一条上时，压暗无关的卡片；导出图片时不画
     if (!this.forSnapshot) renderTaskHover(this.project, viewRectangle);
   }
