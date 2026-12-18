@@ -98,6 +98,16 @@ describe("ReviewGroups", () => {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   });
+  it("keeps hover feedback behind both grouped and ungrouped previews", async () => {
+    await render([], board);
+    for (const name of ["对比实验", "stageReview.reviewGroups.ungrouped"]) {
+      const preview = button("locate " + name);
+      expect(preview.classList.contains("hover:bg-muted")).toBe(true);
+      expect(preview.className).not.toMatch(/(?:before|after):/);
+      expect(preview.querySelector("svg")).not.toBeNull();
+      expect(preview.textContent).toContain(name);
+    }
+  });
   it("draws in-group connections and unchanged context, and locates the section rather than a child", async () => {
     await render([], board);
     const preview = button("locate 对比实验");

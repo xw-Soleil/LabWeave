@@ -146,11 +146,12 @@ function GroupRow({
   const detailsLabel = t("stageReview.reviewGroups.details", { title, interpolation: { escapeValue: false } });
   return (
     <div className="bg-background overflow-hidden rounded-xl border">
-      <div className="relative flex items-center gap-1.5 p-2">
+      {/* 整行由定位按钮铺满，悬停底色始终在内容下方。右侧两个操作独立命中。 */}
+      <div className="relative flex items-center">
         <button
           type="button"
           className={cn(
-            "hover:after:bg-foreground/[0.04] flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left after:absolute after:inset-0",
+            "hover:bg-muted focus-visible:bg-muted flex w-full min-w-0 cursor-pointer items-center gap-2 py-2 pr-[68px] pl-2 text-left",
             !included.length && "opacity-55",
           )}
           onClick={() => locateCard(section?.id ?? items.map(({ id }) => id))}
@@ -176,16 +177,20 @@ function GroupRow({
           aria-checked={checked || (included.length ? "mixed" : false)}
           aria-label={t("stageReview.reviewGroups.include", { title, interpolation: { escapeValue: false } })}
           onClick={() => setIncluded(items, dropped, !checked)}
-          className={cn(
-            "relative flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border after:absolute after:-inset-1",
-            included.length ? "bg-foreground text-background border-foreground" : "border-foreground/30",
-          )}
+          className="absolute right-9 flex size-7 cursor-pointer items-center justify-center rounded-md"
         >
-          {checked ? (
-            <Check className="size-3" strokeWidth={2.5} />
-          ) : (
-            included.length > 0 && <Minus className="size-3" />
-          )}
+          <span
+            className={cn(
+              "flex size-4 items-center justify-center rounded-[5px] border",
+              included.length ? "bg-foreground text-background border-foreground" : "border-foreground/30",
+            )}
+          >
+            {checked ? (
+              <Check className="size-3" strokeWidth={2.5} />
+            ) : (
+              included.length > 0 && <Minus className="size-3" />
+            )}
+          </span>
         </button>
         <button
           type="button"
@@ -193,7 +198,7 @@ function GroupRow({
           title={detailsLabel}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
-          className="text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground relative flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md"
+          className="text-muted-foreground hover:bg-muted hover:text-foreground absolute right-2 flex size-7 cursor-pointer items-center justify-center rounded-md"
         >
           <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} />
         </button>
