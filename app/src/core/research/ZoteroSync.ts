@@ -198,13 +198,12 @@ export function localValues(item: LibraryItem, pathKeys: Map<string, string>): S
   };
 }
 
+const isReadingStatus = (tag: string) =>
+  tag.startsWith("阅读/") && Object.values(libraryStatuses).includes(tag.slice(3));
+
 export function remoteValues(item: ZoteroData): SyncValues {
   const tags = (item.tags ?? []).map((t) => t.tag);
-  const statuses = sorted(
-    tags
-      .filter((t) => t.startsWith("阅读/") && Object.values(libraryStatuses).includes(t.slice(3)))
-      .map((t) => t.slice(3)),
-  );
+  const statuses = sorted(tags.filter(isReadingStatus).map((t) => t.slice(3)));
   return {
     title: text(
       item.title ||
@@ -576,7 +575,7 @@ export async function planZoteroSync(
               ? sorted(
                   (d.tags ?? [])
                     .map((t) => t.tag)
-                    .filter((t) => t.startsWith("阅读/"))
+                    .filter(isReadingStatus)
                     .map((t) => t.slice(3)),
                 )
               : display(rv, field, remotePaths),
@@ -632,7 +631,7 @@ export async function planZoteroSync(
         remote: sorted(
           (item.tags ?? [])
             .map((t) => t.tag)
-            .filter((t) => t.startsWith("阅读/"))
+            .filter(isReadingStatus)
             .map((t) => t.slice(3)),
         ),
       });
@@ -1056,8 +1055,12 @@ function remoteField(d: ZoteroData, field: SyncField, name: string, values: Sync
   const value = values[field];
   if (field === "status" || field === "tags") {
     if (!Object.values(libraryStatuses).includes(text(values.status))) fail("invalidStatus");
+    // Zotero 更新标签会整体替换。自定义的「阅读/…」不参与本地同步，但也不能被清掉。
+    const custom = (d.tags ?? [])
+      .map(({ tag }) => tag)
+      .filter((tag) => tag.startsWith("阅读/") && !isReadingStatus(tag));
     return {
-      tags: sorted([...(values.tags as string[]), `阅读/${values.status}`]).map(
+      tags: sorted([...(values.tags as string[]), ...custom, `阅读/${values.status}`]).map(
         (tag) => d.tags?.find((t) => t.tag === tag) ?? { tag },
       ),
     };

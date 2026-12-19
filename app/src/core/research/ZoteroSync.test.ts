@@ -1787,6 +1787,18 @@ print(json.dumps(out, ensure_ascii=False))
     expect(items[0].title).toBe("Remote");
   });
 
+  it("preserves custom Zotero reading tags and their type when changing status and ordinary tags", async () => {
+    const custom = { tag: "阅读/讨论课", type: 1 };
+    items.push(paper("PAPER001", { title: "Paper", tags: [{ tag: "阅读/已读" }, custom] }));
+    await note("one", { title: "Paper", zotero_key: "PAPER001", status: "已读" });
+    await sync();
+    await localEdit("one", { status: "待读", tags: ["new"] });
+    await sync();
+    expect(items[0].tags).toEqual(expect.arrayContaining([custom, { tag: "阅读/待读" }, { tag: "new" }]));
+    expect(items[0].tags).not.toContainEqual({ tag: "阅读/已读" });
+    expect(await changedRows()).toEqual([]);
+  });
+
   it("accepts Zotero's sparse response and single-line title without editing the local title", async () => {
     await note("new", { title: "Folded\nMulti-Operator PEs" });
     afterWrite = () => {
