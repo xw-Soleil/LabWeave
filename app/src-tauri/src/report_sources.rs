@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::{HashMap, VecDeque},
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::LazyLock,
     time::UNIX_EPOCH,
 };
@@ -32,12 +32,20 @@ pub enum Provider {
 
 impl Provider {
     fn root(self) -> Result<PathBuf, &'static str> {
+        self.root_with(|name| std::env::var_os(name).map(PathBuf::from))
+    }
+
+    fn root_with(
+        self,
+        lookup: impl FnOnce(&str) -> Option<PathBuf>,
+    ) -> Result<PathBuf, &'static str> {
         let (name, folder) = match self {
             Self::Codex => ("CODEX_HOME", ".codex"),
             Self::Claude => ("CLAUDE_CONFIG_DIR", ".claude"),
         };
-        if let Some(path) = std::env::var_os(name).filter(|v| !v.is_empty()) {
-            return Ok(PathBuf::from(path));
+        if let Some(path) = lookup(name).filter(|v| !v.as_os_str().is_empty()) {
+            // 不把相对路径解释为当前白板目录，也不在自定义路径无效时回退到其他账户数据。
+            return path.is_absolute().then_some(path).ok_or(READ_ERROR);
         }
         // 开发版 HOME 是隔离目录，本机客户端把会话放在登录账户下。
         Ok(account_home_dir().map_err(|_| READ_ERROR)?.join(folder))
@@ -83,6 +91,83 @@ fn plain(path: &Path, directory: bool) -> bool {
     })
 }
 
+// 目录枚举后文件可能被替换。索引和正文都从可信根目录逐级打开，不用先检查再打开的路径读内容。
+fn local_file(root: &Path, path: &Path) -> Option<File> {
+    let relative = path.strip_prefix(root).ok()?;
+    if !root.is_absolute()
+        || relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::ffi::CString;
+        use std::os::unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+            io::{AsRawFd, FromRawFd},
+        };
+        let mut current = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(root)
+            .ok()?;
+        let mut parts = relative.iter().peekable();
+        while let Some(name) = parts.next() {
+            let name = CString::new(name.as_bytes()).ok()?;
+            let flags = libc::O_RDONLY
+                | libc::O_NOFOLLOW
+                | libc::O_NONBLOCK
+                | libc::O_CLOEXEC
+                | if parts.peek().is_some() {
+                    libc::O_DIRECTORY
+                } else {
+                    0
+                };
+            // SAFETY: name 以 NUL 结尾，current 在调用期间有效，成功时 fd 的唯一所有权移交给 File。
+            let fd = unsafe { libc::openat(current.as_raw_fd(), name.as_ptr(), flags) };
+            if fd < 0 {
+                return None;
+            }
+            current = unsafe { File::from_raw_fd(fd) };
+        }
+        let meta = current.metadata().ok()?;
+        (meta.is_file() && meta.nlink() == 1).then_some(current)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+        let mut dirs = Vec::new();
+        let mut current = PathBuf::new();
+        for part in std::iter::once(root.as_os_str()).chain(relative.iter()) {
+            current.push(part);
+            let directory = current != path;
+            // 保持父目录句柄，不共享删除权限，拒绝 junction 和软链接重解析。
+            let file = OpenOptions::new()
+                .read(true)
+                .share_mode(3)
+                .custom_flags(0x00200000 | if directory { 0x02000000 } else { 0 })
+                .open(&current)
+                .ok()?;
+            let meta = file.metadata().ok()?;
+            if meta.file_attributes() & 0x400 != 0 {
+                return None;
+            }
+            if !directory {
+                return meta.is_file().then_some(file);
+            }
+            if !meta.is_dir() {
+                return None;
+            }
+            dirs.push(file);
+        }
+        None
+    }
+}
+
 fn children(path: &Path, directory: bool) -> Result<Vec<PathBuf>, &'static str> {
     if !plain(path, true) {
         return Ok(vec![]);
@@ -112,19 +197,25 @@ fn codex_folders(root: &Path) -> Result<Vec<PathBuf>, &'static str> {
 }
 
 // 目录只看文件名、修改时间和客户端已有的索引，不读取第一条提问作为标题。
-fn titles(provider: Provider, path: &Path) -> HashMap<String, String> {
+fn titles(provider: Provider, root: &Path, path: &Path) -> HashMap<String, String> {
     let mut names = HashMap::new();
     let mut add = |entry: &Value, id: &str, title: &str| {
         if let (Some(id), Some(title)) = (entry[id].as_str(), entry[title].as_str()) {
             names.insert(id.to_owned(), title.chars().take(120).collect());
         }
     };
-    if !plain(path, false) || !path.metadata().is_ok_and(|m| m.len() <= MAX_INDEX) {
-        return names;
-    }
-    let Ok(source) = fs::read_to_string(path) else {
+    let Some(file) = local_file(root, path) else {
         return names;
     };
+    let mut source = String::new();
+    if !file.metadata().is_ok_and(|m| m.len() <= MAX_INDEX)
+        || !file
+            .take(MAX_INDEX + 1)
+            .read_to_string(&mut source)
+            .is_ok_and(|n| n as u64 <= MAX_INDEX)
+    {
+        return names;
+    }
     match provider {
         Provider::Codex => {
             for row in source
@@ -158,13 +249,13 @@ fn sessions(provider: Provider, root: &Path, list: bool) -> Result<Vec<Session>,
     };
     let mut entries = vec![];
     let mut names = if list && matches!(provider, Provider::Codex) {
-        titles(provider, &root.join("session_index.jsonl"))
+        titles(provider, root, &root.join("session_index.jsonl"))
     } else {
         HashMap::new()
     };
     for dir in dirs {
         if list && matches!(provider, Provider::Claude) {
-            names = titles(provider, &dir.join("sessions-index.json"));
+            names = titles(provider, root, &dir.join("sessions-index.json"));
         }
         for path in children(&dir, false)? {
             let Some(stem) = path
@@ -359,10 +450,10 @@ fn transcript(provider: Provider, root: &Path, id: &str) -> Result<Transcript, &
         .into_iter()
         .filter(|s| s.id == id);
     let path = matched.next().ok_or("missing")?.path;
-    if matched.next().is_some() || !plain(&path, false) {
+    if matched.next().is_some() {
         return Err("missing");
     }
-    let mut file = File::open(path).map_err(|_| READ_ERROR)?;
+    let mut file = local_file(root, &path).ok_or("missing")?;
     let size = file.metadata().map_err(|_| READ_ERROR)?.len();
     let mut partial = size > MAX_LOG;
     if partial {
@@ -472,6 +563,57 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn client_home_overrides_are_independent_and_never_use_the_working_directory() {
+        let fixture = Fixture::new();
+        let home = account_home_dir().unwrap();
+        for (provider, config, folder) in [
+            (Provider::Codex, "CODEX_HOME", ".codex"),
+            (Provider::Claude, "CLAUDE_CONFIG_DIR", ".claude"),
+        ] {
+            let chosen = fixture.0.join(config);
+            assert_eq!(
+                provider
+                    .root_with(|key| (key == config).then(|| chosen.clone()))
+                    .unwrap(),
+                chosen
+            );
+            assert_eq!(provider.root_with(|_| None).unwrap(), home.join(folder));
+            assert_eq!(
+                provider.root_with(|_| Some(PathBuf::new())).unwrap(),
+                home.join(folder)
+            );
+            assert!(provider
+                .root_with(|_| Some(PathBuf::from("../workspace")))
+                .is_err());
+        }
+        assert!(local_file(&fixture.0, &fixture.0.join("../outside.json")).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn neither_replaced_directories_nor_linked_indexes_can_supply_text() {
+        use std::os::unix::fs::symlink;
+        let root = Fixture::new();
+        let outside = Fixture::new();
+        let selected = root.log("projects/example", ID, &[]);
+        let other = outside.log(
+            "elsewhere",
+            ID,
+            &[json!({"type":"user","message":{"role":"user","content":"private"}})],
+        );
+        let index = outside.log("", "index", &[json!({"id":ID,"thread_name":"private"})]);
+        let index_name = root.0.join("session_index.jsonl");
+        fs::hard_link(index, &index_name).unwrap();
+        assert!(titles(Provider::Codex, &root.0, &index_name).is_empty());
+        assert!(local_file(&root.0, &other).is_none());
+        assert!(local_file(&root.0, &selected).is_some());
+        let project = selected.parent().unwrap();
+        fs::rename(project, root.0.join("moved")).unwrap();
+        symlink(other.parent().unwrap(), project).unwrap();
+        assert!(local_file(&root.0, &selected).is_none());
     }
 
     #[test]
