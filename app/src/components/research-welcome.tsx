@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { FileName } from "@/components/ui/file-name";
 import { Project } from "@/core/Project";
-import { ResearchFolder } from "@/core/research/ResearchFolder";
+import { projectName } from "@/core/research/ResearchWorkspace";
 import {
   chooseResearchFolder,
   listResearchWorkspaces,
@@ -15,23 +15,22 @@ import { Settings } from "@/core/service/Settings";
 import { cn } from "@/utils/cn";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { useAtomValue } from "jotai";
-import { FilePlus, FolderOpen, FolderSearch, LoaderCircle } from "lucide-react";
+import { ArrowUpRight, FilePlus, FolderOpen, FolderSearch, LayoutDashboard, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-/**
- * 没打开工作区时编辑区里显示的欢迎页：研究文件夹、新建或打开工作区、最近改过的工作区。
- * 侧栏照常停在旁边，所以这里不重复放面板开关。
- */
 export default function ResearchWelcome() {
+  const [root] = Settings.use("researchFolderPath");
+  // 切换项目立即撤下旧的白板入口，不能等新项目的扫描结束后才替换。
+  return <WelcomeCard key={root} root={root} />;
+}
+
+function WelcomeCard({ root }: { root: string }) {
   const { t } = useTranslation("research");
   const filesVersion = useAtomValue(researchFilesVersionAtom);
-  const [root, setRoot] = useState(ResearchFolder.getRoot());
   const [workspaces, setWorkspaces] = useState<ResearchWorkspaceItem[] | null>(null);
   const [listError, setListError] = useState("");
-
-  useEffect(() => Settings.watch("researchFolderPath", setRoot), []);
 
   useEffect(() => {
     if (!root) return;
@@ -53,48 +52,57 @@ export default function ResearchWelcome() {
     if (opened instanceof Project) await closeEmptyDrafts(opened);
   };
 
-  const sectionTitle = "text-muted-foreground text-[11px] font-semibold tracking-wide";
+  const sectionTitle = "text-muted-foreground text-xs font-medium";
+  const primaryAction = "bg-foreground text-background hover:bg-foreground/90 h-8 rounded-lg text-[13px]";
 
   return (
-    <div className="text-foreground flex size-full overflow-auto text-[13px]">
-      <div className="m-auto flex w-full max-w-[560px] flex-col gap-8 px-8 py-12">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-[20px] font-semibold">{t("welcome.title")}</h1>
-          <p className="text-muted-foreground leading-[1.5]">{t("welcome.subtitle")}</p>
-        </div>
-
+    <div className="text-foreground @container flex size-full overflow-auto p-3 text-[13px]">
+      <div className="pg-board-panel m-auto flex w-full max-w-[504px] min-w-0 flex-col gap-5 p-4 @sm:p-6">
         {root ? (
           <>
-            <div className="flex flex-col gap-1">
-              <span className={sectionTitle}>{t("welcome.folder")}</span>
-              <div className="border-border flex h-10 items-center gap-2 rounded-[8px] border pr-1 pl-3">
-                <FolderOpen className="text-muted-foreground size-4 shrink-0" />
-                <PathTail path={root} className="flex-1" />
-                <Button
-                  variant="ghost"
-                  className="h-7 rounded-[6px] px-2 text-[13px]"
-                  onClick={() => void shellOpen(root).catch(showError)}
-                >
-                  {t("files.revealInFinder")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="h-7 rounded-[6px] px-2 text-[13px]"
-                  onClick={() => void chooseResearchFolder().catch(showError)}
-                >
-                  {t("welcome.changeFolder")}
-                </Button>
+            <div className="flex items-center gap-3">
+              <div className="bg-foreground/[0.055] text-muted-foreground hidden size-10 shrink-0 items-center justify-center rounded-xl @xs:flex">
+                <FolderOpen className="size-5" strokeWidth={1.75} />
               </div>
+              <div className="min-w-0 flex-1">
+                <span className={sectionTitle}>{t("welcome.folder")}</span>
+                <h1 className="truncate text-lg font-semibold" title={root}>
+                  {projectName(root)}
+                </h1>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground size-7"
+                title={t("files.revealInFinder")}
+                aria-label={t("files.revealInFinder")}
+                onClick={() => void shellOpen(root).catch(showError)}
+              >
+                <ArrowUpRight />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground size-7"
+                title={t("welcome.changeFolder")}
+                aria-label={t("welcome.changeFolder")}
+                onClick={() => void chooseResearchFolder().catch(showError)}
+              >
+                <FolderSearch />
+              </Button>
             </div>
 
-            <div className="flex gap-2">
-              <Button className="h-8 rounded-[6px] text-[13px]" onClick={() => emitResearchEvent("newWorkspace")}>
+            {workspaces?.length === 0 && !listError && (
+              <p className="text-muted-foreground">{t("welcome.noWorkspaces")}</p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button className={primaryAction} onClick={() => emitResearchEvent("newWorkspace")}>
                 <FilePlus className="size-4" />
                 {t("welcome.newWorkspace")}
               </Button>
               <Button
                 variant="outline"
-                className="h-8 rounded-[6px] text-[13px]"
+                className="h-8 rounded-lg text-[13px] shadow-none"
                 onClick={() => void openOtherFile().catch(showError)}
               >
                 <FolderOpen className="size-4" />
@@ -102,53 +110,58 @@ export default function ResearchWelcome() {
               </Button>
             </div>
 
-            <div className="flex flex-col gap-1">
-              <span className={sectionTitle}>
-                {t("welcome.recent")}
-                {workspaces && workspaces.length > 0 && (
-                  <span className="ml-1.5 font-normal tabular-nums">{workspaces.length}</span>
-                )}
-              </span>
-              <div className="-mx-2 flex max-h-72 flex-col overflow-y-auto">
-                {listError ? (
-                  <span className="text-destructive px-2 py-1 text-[12px]">
-                    {t("workspace.listFailed", { message: listError })}
-                  </span>
-                ) : workspaces === null ? (
-                  <LoaderCircle className="text-muted-foreground m-2 size-4 animate-spin" />
-                ) : workspaces.length === 0 ? (
-                  <span className="text-muted-foreground px-2 py-1">{t("welcome.noWorkspaces")}</span>
-                ) : (
-                  workspaces.map((item) => {
-                    const folder = parentPath(item.relPath);
-                    return (
-                      <button
-                        key={item.absPath}
-                        type="button"
-                        className="hover:bg-accent flex h-8 w-full shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-2 text-left"
-                        onClick={() => void openResearchWorkspace(item.absPath).catch(showError)}
-                      >
-                        <FileName name={item.name} title={item.absPath} className="flex-1" />
-                        {folder && <PathTail path={folder} className="text-muted-foreground max-w-[35%] text-[12px]" />}
-                        {item.mtime !== undefined && (
-                          <span className="text-muted-foreground shrink-0 text-[12px] tabular-nums">
-                            {formatModifiedTime(item.mtime)}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })
-                )}
+            {(listError || workspaces?.length !== 0) && (
+              <div className="flex flex-col gap-1 border-t pt-4">
+                <span className={sectionTitle}>
+                  {t("welcome.recent")}
+                  {workspaces && workspaces.length > 0 && (
+                    <span className="ml-1.5 font-normal tabular-nums">{workspaces.length}</span>
+                  )}
+                </span>
+                <div className="-mx-2 flex max-h-72 flex-col overflow-y-auto">
+                  {listError ? (
+                    <span className="text-destructive px-2 py-1 text-[12px]">
+                      {t("workspace.listFailed", { message: listError })}
+                    </span>
+                  ) : workspaces === null ? (
+                    <LoaderCircle className="text-muted-foreground m-2 size-4 animate-spin" />
+                  ) : (
+                    workspaces.map((item) => {
+                      const folder = parentPath(item.relPath);
+                      return (
+                        <button
+                          key={item.absPath}
+                          type="button"
+                          className="hover:bg-accent flex h-8 w-full shrink-0 cursor-pointer items-center gap-3 rounded-[6px] px-2 text-left"
+                          onClick={() => void openResearchWorkspace(item.absPath).catch(showError)}
+                        >
+                          <LayoutDashboard className="text-muted-foreground size-4 shrink-0" strokeWidth={1.75} />
+                          <FileName name={item.name} title={item.absPath} className="flex-1" />
+                          {folder && (
+                            <PathTail path={folder} className="text-muted-foreground max-w-[35%] text-[12px]" />
+                          )}
+                          {item.mtime !== undefined && (
+                            <span className="text-muted-foreground shrink-0 text-[12px] tabular-nums">
+                              {formatModifiedTime(item.mtime)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
               </div>
-            </div>
-
-            <p className="text-muted-foreground text-[12px]">{t("welcome.dropHint")}</p>
+            )}
           </>
         ) : (
           <>
+            <div className="flex flex-col gap-1.5">
+              <h1 className="text-lg font-semibold">{t("welcome.title")}</h1>
+              <p className="text-muted-foreground leading-[1.5]">{t("welcome.subtitle")}</p>
+            </div>
             <div className="flex flex-col gap-2">
               <Button
-                className="h-8 self-start rounded-[6px] text-[13px]"
+                className={cn(primaryAction, "self-start")}
                 onClick={() => void chooseResearchFolder().catch(showError)}
               >
                 <FolderSearch className="size-4" />
