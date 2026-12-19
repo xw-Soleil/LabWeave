@@ -51,6 +51,16 @@ const arxivFeed = `<?xml version="1.0" encoding="UTF-8"?>
     <arxiv:journal_ref>NeurIPS 2024</arxiv:journal_ref>
   </entry>
 </feed>`;
+const arxivPage = `<!doctype html><html><head>
+  <meta name="citation_title" content="DNN-MG: Methods &amp; results">
+  <meta name="citation_arxiv_id" content="2307.14837">
+  <meta name="citation_author" content="Margenberg, Nils">
+  <meta name="citation_author" content="Jendersie, Robert">
+  <meta name="citation_date" content="2023/07/27">
+  <meta name="citation_doi" content="10.1016/j.cma.2023.116692">
+  <meta name="citation_pdf_url" content="https://other.example/untrusted.pdf">
+  <meta name="citation_abstract" content="A hybrid solver.">
+</head><body><table><tr><td class="tablecell jref">Computer Methods 420C</td></tr></table></body></html>`;
 
 beforeEach(() => {
   mocks.fetch.mockReset();
@@ -110,6 +120,75 @@ describe("looking a paper up online", () => {
       abstract: "We introduce a general framework.",
     });
     expect(mocks.fetch.mock.calls[0][0]).toBe("https://export.arxiv.org/api/query?id_list=2406.17763");
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("imports the requested arXiv URL with its PDF when the metadata API is unavailable", async () => {
+    const url = "https://arxiv.org/abs/2307.14837";
+    const pdf = new TextEncoder().encode("%PDF-1.7 body");
+    mocks.fetch
+      .mockResolvedValueOnce(reply("service unavailable", 503))
+      .mockResolvedValueOnce(reply(arxivPage))
+      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => pdf.buffer });
+    const paper = await lookupPaperForImport(findPaperId(url));
+    expect(paper.fields).toEqual({
+      title: "DNN-MG: Methods & results",
+      authors: ["Nils Margenberg", "Robert Jendersie"],
+      year: "2023",
+      itemType: "预印本",
+      doi: "10.1016/j.cma.2023.116692",
+      venue: "Computer Methods 420C",
+      arxiv: "2307.14837",
+      url,
+      abstract: "A hybrid solver.",
+    });
+    expect(new TextDecoder().decode(await downloadPaperPdf(paper))).toBe("%PDF-1.7 body");
+    expect(mocks.fetch.mock.calls.map(([requestUrl]) => requestUrl)).toEqual([
+      "https://export.arxiv.org/api/query?id_list=2307.14837",
+      url,
+      "https://arxiv.org/pdf/2307.14837",
+    ]);
+  });
+
+  it("falls back to the official page when the API times out", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.fetch
+        .mockImplementationOnce(
+          (_url, { signal }) =>
+            new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))),
+        )
+        .mockResolvedValueOnce(reply(arxivPage));
+      const result = lookupItem({ arxiv: "2307.14837" });
+      await vi.advanceTimersByTimeAsync(6000);
+      await expect(result).resolves.toMatchObject({ arxiv: "2307.14837", year: "2023" });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rejects a different paper or a challenge page, including 200 responses", async () => {
+    for (const page of [arxivPage.replace("2307.14837", "2307.14838"), "<title>Please sign in</title>"]) {
+      mocks.fetch.mockResolvedValueOnce(reply(arxivFeed)).mockResolvedValueOnce(reply(page));
+      await expect(lookupPaper({ arxiv: "2307.14837" })).rejects.toThrow("library.lookupUnavailable");
+    }
+  });
+
+  it.each([
+    [429, "library.lookupRateLimited"],
+    [504, "library.lookupTimeout"],
+    [503, "library.lookupUnavailable"],
+    [404, "library.lookupNotFound"],
+  ])("reports the arXiv page failure after a failed API request (HTTP %i)", async (status, message) => {
+    mocks.fetch.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(reply("", status));
+    await expect(lookupPaper({ arxiv: "2307.14837" })).rejects.toThrow(message);
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses malformed IDs before opening either arXiv endpoint", async () => {
+    await expect(lookupPaper({ arxiv: "../bad?key=value" })).rejects.toThrow("library.lookupNoId");
+    expect(mocks.fetch).not.toHaveBeenCalled();
   });
 
   it("tells unknown identifiers, network failures and missing identifiers apart", async () => {
@@ -120,7 +199,7 @@ describe("looking a paper up online", () => {
     mocks.fetch.mockRejectedValue(new Error("offline"));
     await expect(lookupPaper({ doi: "10.1000/example.1" })).rejects.toThrow("library.lookupNetwork");
     mocks.fetch.mockResolvedValue(reply("busy", 503));
-    await expect(lookupPaper({ doi: "10.1000/example.1" })).rejects.toThrow("library.lookupNetwork");
+    await expect(lookupPaper({ doi: "10.1000/example.1" })).rejects.toThrow("library.lookupUnavailable");
     await expect(lookupPaper({})).rejects.toThrow("library.lookupNoId");
   });
 });

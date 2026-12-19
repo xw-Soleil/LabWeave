@@ -20,6 +20,7 @@ const record = (value: unknown): Json => (value && typeof value === "object" ? (
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const ARXIV_ID = String.raw`(\d{4}\.\d{4,5}|[a-z][a-z-]*(?:\.[a-z]{2})?\/\d{7})`;
+const validArxivId = new RegExp(`^${ARXIV_ID}$`, "i");
 
 /** 从 PDF 开头的文字，或用户贴进来的编号、网址里，找出 DOI 和 arXiv 编号 */
 export function findPaperId(text: string): PaperId {
@@ -31,7 +32,7 @@ export function findPaperId(text: string): PaperId {
     .toLowerCase();
   // arXiv 自己发的 DOI（10.48550/arXiv.2410.12345）Crossref 不收，当成 arXiv 编号
   const own = doi ? /^10\.48550\/arxiv\.(.+?)(?:v\d+)?$/.exec(doi)?.[1] : undefined;
-  return own ? { arxiv: arxiv ?? own } : { doi, arxiv };
+  return own && validArxivId.test(own) ? { arxiv: arxiv ?? own } : { doi, arxiv };
 }
 
 /** 去掉标签和多余空白：Crossref 的标题、摘要里夹着 <i>、<jats:p> 这类标记 */
@@ -44,7 +45,12 @@ function tidy(value: unknown): string {
     .trim();
 }
 
-/** 发一次请求。断网、超时、读到一半断了都是一回事：连不上（library.lookupNetwork）；404 是查不到 */
+const sourceFailure = (error: unknown) =>
+  error instanceof Error &&
+  ["library.lookupNetwork", "library.lookupTimeout", "library.lookupRateLimited", "library.lookupUnavailable"].includes(
+    error.message,
+  );
+
 async function request<T>(
   send: (signal: AbortSignal) => Promise<Response>,
   read: (response: Response) => Promise<T>,
@@ -56,20 +62,28 @@ async function request<T>(
     const response = await send(stop.signal);
     if (response.ok) return await read(response);
     await response.body?.cancel();
-    throw new Error(response.status === 404 ? "library.lookupNotFound" : "library.lookupNetwork");
+    if (response.status === 404) throw new Error("library.lookupNotFound");
+    if (response.status === 429) throw new Error("library.lookupRateLimited");
+    if (response.status === 408 || response.status === 504) throw new Error("library.lookupTimeout");
+    throw new Error(response.status >= 500 ? "library.lookupUnavailable" : "library.lookupNetwork");
   } catch (error) {
-    throw error instanceof Error && ["library.lookupNotFound", "library.lookupNoPdf"].includes(error.message)
-      ? error
-      : new Error("library.lookupNetwork");
+    if (stop.signal.aborted) throw new Error("library.lookupTimeout", { cause: error });
+    if (
+      error instanceof Error &&
+      (sourceFailure(error) || ["library.lookupNotFound", "library.lookupNoPdf"].includes(error.message))
+    )
+      throw error;
+    throw new Error("library.lookupNetwork", { cause: error });
   } finally {
     clearTimeout(timer);
   }
 }
 
-const get = (url: string) =>
+const get = (url: string, timeout?: number) =>
   request(
-    (signal) => fetch(url, { signal }),
+    (signal) => fetch(url, { signal, headers: { "User-Agent": "LabWeave (https://github.com/xw-Soleil/LabWeave)" } }),
     (response) => response.text(),
+    timeout,
   );
 
 const crossrefTypes: Record<string, string> = {
@@ -109,12 +123,16 @@ async function crossref(query: string): Promise<Json> {
   return record(record(JSON.parse(await get(`https://api.crossref.org/works${query}`))).message);
 }
 
-async function fromArxiv(id: string): Promise<CreateLibraryItemFields> {
-  const feed = await get(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(id)}`);
-  const entry = new DOMParser().parseFromString(feed, "application/xml").getElementsByTagName("entry")[0];
+function arxivFeedFields(id: string, feed: string): CreateLibraryItemFields {
+  const doc = new DOMParser().parseFromString(feed, "application/xml");
+  if (doc.documentElement.localName !== "feed" || doc.querySelector("parsererror")) {
+    throw new Error("library.lookupUnavailable");
+  }
+  const entry = doc.getElementsByTagName("entry")[0];
   const field = (name: string) => tidy(entry?.getElementsByTagName(name)[0]?.textContent);
   // 编号不存在时，arXiv 回的是没有条目、或者一条没有发表日期的「Error」
   if (!field("title") || !field("published")) throw new Error("library.lookupNotFound");
+  if (findPaperId(field("id")).arxiv?.toLowerCase() !== id.toLowerCase()) throw new Error("library.lookupUnavailable");
   return {
     title: field("title"),
     authors: [...entry.getElementsByTagName("author")]
@@ -128,6 +146,42 @@ async function fromArxiv(id: string): Promise<CreateLibraryItemFields> {
     url: `https://arxiv.org/abs/${id}`,
     abstract: field("summary"),
   };
+}
+
+/** 官方摘要页也提供引用元数据。只认同一篇论文，不把验证页或错误页的标题写进文献库。 */
+function arxivPageFields(id: string, html: string): CreateLibraryItemFields {
+  const page = new DOMParser().parseFromString(html, "text/html");
+  const meta = (name: string) => tidy(page.querySelector(`meta[name="citation_${name}"]`)?.getAttribute("content"));
+  const title = meta("title");
+  const year = meta("date").slice(0, 4);
+  const pageId = meta("arxiv_id").replace(/v\d+$/i, "");
+  if (!title || !/^\d{4}$/.test(year) || pageId.toLowerCase() !== id.toLowerCase()) {
+    throw new Error("library.lookupUnavailable");
+  }
+  return {
+    title,
+    authors: [...page.querySelectorAll('meta[name="citation_author"]')]
+      .map((author) => tidy(author.getAttribute("content")).replace(/^([^,]+),\s*([^,]+)$/, "$2 $1"))
+      .filter(Boolean),
+    year,
+    venue: tidy(page.querySelector("td.jref")?.textContent) || "arXiv",
+    itemType: "预印本",
+    doi: meta("doi").toLowerCase(),
+    arxiv: id,
+    url: `https://arxiv.org/abs/${id}`,
+    abstract: meta("abstract"),
+  };
+}
+
+async function fromArxiv(id: string): Promise<CreateLibraryItemFields> {
+  if (!validArxivId.test(id)) throw new Error("library.lookupNoId");
+  try {
+    const feed = await get(`https://export.arxiv.org/api/query?id_list=${encodeURIComponent(id)}`, 6000);
+    return arxivFeedFields(id, feed);
+  } catch (error) {
+    if (!sourceFailure(error)) throw error;
+    return arxivPageFields(id, await get(`https://arxiv.org/abs/${id}`));
+  }
 }
 
 type PaperLookup = { fields: CreateLibraryItemFields; pdfUrls: string[] };
@@ -214,7 +268,7 @@ export async function recognizePdf(path: string): Promise<RecognizedPdf> {
   }
   // 有些 PDF 把本地文件路径写进标题栏，这类值只留在本机。
   const searchTitle = plain(title) && title.length <= 500 && !/^(?:[a-z]:[\\/]|[\\/]|file:)/i.test(title);
-  if (searchTitle && !(problem instanceof Error && problem.message === "library.lookupNetwork")) {
+  if (searchTitle && !sourceFailure(problem)) {
     try {
       const results = await crossref(`?query.bibliographic=${encodeURIComponent(title)}&rows=5`);
       const matches = list(results.items)
@@ -346,7 +400,7 @@ async function downloadPdf(url: string): Promise<Uint8Array> {
 }
 
 export async function downloadArxivPdf(id: string): Promise<Uint8Array> {
-  if (!new RegExp(`^${ARXIV_ID}$`, "i").test(id)) throw new Error("library.lookupNoId");
+  if (!validArxivId.test(id)) throw new Error("library.lookupNoId");
   return downloadPdf(`https://arxiv.org/pdf/${id}`);
 }
 
