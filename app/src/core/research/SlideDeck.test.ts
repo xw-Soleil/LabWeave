@@ -2,7 +2,7 @@
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { describe, expect, it } from "vitest";
 import { createReportPptx, type ReportDocument, type SlideVisual } from "./ResearchReportExport";
-import { readSlideDeck, type DeckShape } from "./SlideDeck";
+import { readSlideCount, readSlideDeck, type DeckShape } from "./SlideDeck";
 
 const visuals: SlideVisual[] = [
   { kind: "image", imageIds: ["I1"], captions: ["B 方法的误差曲线"] },
@@ -138,6 +138,36 @@ async function pack(files: Record<string, string | Uint8Array>) {
     await writer.add(name, new Uint8ArrayReader(typeof value === "string" ? new TextEncoder().encode(value) : value));
   return writer.close();
 }
+
+it("counts large reference decks from the manifest alone without the style preview limit", async () => {
+  const ids = Array.from({ length: 301 }, (_, i) => "s" + i);
+  const bytes = await pack({
+    "ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst>${ids.map((id) => `<p:sldId r:id="${id}"/>`).join("")}</p:sldIdLst></p:presentation>`,
+    "ppt/_rels/presentation.xml.rels": relations(ids.map((id) => [id, "slide", "slides/" + id + ".xml"])),
+    ...Object.fromEntries(ids.map((id) => ["ppt/slides/" + id + ".xml", "unparsed data"])),
+  });
+  await expect(readSlideCount(bytes)).resolves.toBe(301);
+  await expect(readSlideDeck(bytes, { metadataOnly: true })).rejects.toThrow("styleSize");
+});
+
+it("rejects a missing reference page or a link that is not a local slide", async () => {
+  const main = `<p:presentation ${NS}><p:sldIdLst><p:sldId r:id="r"/></p:sldIdLst></p:presentation>`;
+  for (const table of [
+    relations([["r", "slide", "slides/missing.xml"]]),
+    relations([["r", "image", "slides/s.xml"]]),
+    relations([["r", "slide", "slides/s.xml"]]).replace('Id="r"', 'Id="r" TargetMode="External"'),
+  ]) {
+    await expect(
+      readSlideCount(
+        await pack({
+          "ppt/presentation.xml": main,
+          "ppt/_rels/presentation.xml.rels": table,
+          "ppt/slides/s.xml": "<sld/>",
+        }),
+      ),
+    ).rejects.toThrow("slidesUnreadable");
+  }
+});
 
 it("keeps legacy and modern comment threads with their own pages, excluding external and orphaned parts", async () => {
   const slides = await readSlideDeck(
