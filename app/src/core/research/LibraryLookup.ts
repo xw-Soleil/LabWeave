@@ -21,11 +21,16 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
 const ARXIV_ID = String.raw`(\d{4}\.\d{4,5}|[a-z][a-z-]*(?:\.[a-z]{2})?\/\d{7})`;
 const validArxivId = new RegExp(`^${ARXIV_ID}$`, "i");
+// 版本号和 .pdf 可省略，编号本身不能取前缀，否则多粘一位数字就会导入另一篇论文。
+const labeledArxiv = new RegExp(
+  String.raw`\barxiv(?:\.org\/(?:abs|pdf|html)\/|\s*:\s*|\s+)${ARXIV_ID}(?:v\d+)?(?:\.pdf)?\/?(?![\w/-]|\.[a-z0-9])`,
+  "i",
+);
+const bareArxiv = new RegExp(String.raw`^\s*${ARXIV_ID}(?:v\d+)?\s*$`, "i");
 
 /** 从 PDF 开头的文字，或用户贴进来的编号、网址里，找出 DOI 和 arXiv 编号 */
 export function findPaperId(text: string): PaperId {
-  const arxiv = (new RegExp(String.raw`arxiv(?:\.org\/(?:abs|pdf)\/|\s*:\s*)${ARXIV_ID}`, "i").exec(text) ??
-    new RegExp(String.raw`^\s*${ARXIV_ID}(?:v\d+)?\s*$`, "i").exec(text))?.[1];
+  const arxiv = (labeledArxiv.exec(text) ?? bareArxiv.exec(text))?.[1];
   const doi = /\b10\.\d{4,9}\/[^\s"'<>]+/
     .exec(text)?.[0]
     .replace(/[.,;:)\]}]+$/, "")

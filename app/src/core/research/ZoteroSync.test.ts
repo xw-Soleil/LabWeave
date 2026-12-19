@@ -480,6 +480,36 @@ describe("field mapping and three-way merge", () => {
 });
 
 describe("pairing and preview", () => {
+  it("never links a paper by the numeric prefix of an unrelated DOI, URL or malformed arXiv ID", async () => {
+    const l = library([item("local", { title: "A", arxiv: "2307.14837" })]);
+    for (const metadata of [
+      { DOI: "10.1234/archive.2307.148370" },
+      { url: "https://example.test/2307.14837" },
+      { extra: "arXiv:2307.148370" },
+    ]) {
+      const result = await plan(l, remote([paper("PAPER001", { title: "B", ...metadata })]));
+      expect(result.pairs).toEqual({});
+      expect(result.blocked).toBe(false);
+    }
+  });
+
+  it("matches HTML links, official arXiv DOIs and old archive IDs without a version", async () => {
+    const l = library([
+      item("first", { arxiv: "2307.14837" }),
+      item("second", { arxiv: "2401.12345" }),
+      item("third", { arxiv: "hep-th/9901001" }),
+    ]);
+    const result = await plan(
+      l,
+      remote([
+        paper("PAPER001", { url: "https://arxiv.org/html/2307.14837v2" }),
+        paper("PAPER002", { DOI: "10.48550/arXiv.2401.12345" }),
+        paper("PAPER003", { extra: "arXiv:hep-th/9901001v2" }),
+      ]),
+    );
+    expect(Object.values(result.pairs).map((p) => p.matchedBy)).toEqual(["arxiv", "arxiv", "arxiv"]);
+  });
+
   it("uses key, then normalized DOI, arXiv without version, then whitespace/case-normalized title", async () => {
     const l = library([
       item("key", { title: "local", doi: "10.1/doi", extra: { zotero_key: "PAPER001" } }),

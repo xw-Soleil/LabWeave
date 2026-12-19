@@ -16,6 +16,7 @@ import {
   type LibrarySnapshot,
 } from "./Library";
 import { libraryStatuses, parseLibraryYaml, splitLibraryNote } from "./LibraryFormat";
+import { findPaperId } from "./LibraryLookup";
 import { documentKey, documentPath } from "./DocumentFile";
 
 export const syncFields = [
@@ -149,8 +150,7 @@ const doi = (value: unknown) =>
     .replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/i, "")
     .trim()
     .toLowerCase();
-const arxiv = (value: unknown) =>
-  text(value).match(/(?:arxiv[: /]*|arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5})(?:v\d+)?/i)?.[1] ?? "";
+const arxiv = (value: unknown) => findPaperId(text(value)).arxiv?.toLowerCase() ?? "";
 const titleKey = (value: unknown) => text(value).replace(/\s+/gu, " ").toLowerCase();
 // Zotero stores titles on one line and omits empty text fields in API responses.
 const singleLineTitle = (value: string) => value.replace(/\r\n?|\n/g, " ");
@@ -453,7 +453,7 @@ export async function planZoteroSync(
     if ((item.collections ?? []).some((key) => !remotePaths.has(key))) summary.missingCollections++;
     const identities = {
       doi: doi(item.DOI),
-      arxiv: arxiv([item.url, item.extra, item.DOI].map(text).join(" ")),
+      arxiv: arxiv(item.url) || arxiv(item.extra) || arxiv(item.DOI),
       title: titleKey(item.title),
     };
     for (const by of ["doi", "arxiv", "title"] as const) {
