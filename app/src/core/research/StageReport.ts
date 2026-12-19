@@ -1,4 +1,5 @@
 import type { Project } from "@/core/Project";
+import type { MasterOptions } from "./PptMaster";
 import { store } from "@/state";
 import { exists, readTextFile } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
@@ -569,12 +570,14 @@ export async function freezeAndReport(
   cards: readonly ReviewItem[],
   strategy: ReportStrategy = "auto",
   reviewBeforeSending = false,
+  master?: MasterOptions,
 ): Promise<void> {
   const state = store.get(stageReviewAtom);
   if (!state) return;
   if (reportBusy()) throw new Error("researchReport.busy");
   const { getReportModel } = await import("./ReportModel");
   const model = getReportModel();
+  if (master && model.backend !== "localAgent") throw new Error("researchReport.masterLocal");
   await assertReportAiConfigured(model);
   const { root } = state;
   const all = [...cards, ...state.records, ...state.others];
@@ -613,6 +616,10 @@ export async function freezeAndReport(
           });
         });
         signal.throwIfAborted();
+      }
+      if (master && model.backend === "localAgent") {
+        const { generateWithPptMaster } = await import("./PptMaster");
+        return generateWithPptMaster({ root, meta, skip, signal, onProgress, model }, materials, master);
       }
       return generateResearchReport({ root, meta, skip, signal, onProgress, model, strategy }, materials);
     },

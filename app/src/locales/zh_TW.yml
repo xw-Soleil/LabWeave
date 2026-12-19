@@ -3584,6 +3584,9 @@ research:
       readFailed: 無法讀取文獻條目，請檢查文件和權限。
       lookupNotFound: 沒能按編號或標題找到唯一匹配的文獻。
       lookupNetwork: 無法訪問文獻來源，請檢查網絡後再試。
+      lookupRateLimited: 文獻來源暫時限制了請求次數，請稍後再試。
+      lookupTimeout: 獲取文獻信息或 PDF 超時，請稍後再試。
+      lookupUnavailable: 文獻來源暫時無法提供數據，請稍後再試。
       lookupNoId: 沒認出 DOI 或 arXiv 編號。
       lookupMismatch: 這篇 PDF 開頭的 DOI 查到的是另一篇文獻，沒有采用。
       lookupNoIdItem: 這篇沒有登記 DOI 或 arXiv 編號，它的 PDF 裡也沒找到。在筆記開頭的「doi」或「arxiv」一欄填上編號後再試。
@@ -3721,7 +3724,7 @@ research:
       url: 網址
   zoteroSync:
     title: 同步 Zotero
-    description: 正在讀取兩邊的差別。
+    description: 先預覽兩邊的差異，再選擇要同步的內容。
     sync: 同步
     syncCount: "同步（{{count}} 處）"
     backup: 備份
@@ -3859,6 +3862,7 @@ research:
       newCollection: 新增分類
       renameCollection: 分類路徑不同
       newItem: 新增文獻（只同步支持的資料字段）
+      unsupportedField: Zotero 的這種文獻類型不支持「{{field}}」，僅在本地保留。
       link: 記錄配對關係，更新本地 zotero_key。
       standalone: 獨立附件／筆記暫不自動創建文獻條目。
       linkedAttachment: 鏈接型附件不參與同步。
@@ -4691,6 +4695,16 @@ research:
       tooManyImages: 一次最多選 12 張圖片
       clipboardImageFailed: 剪貼板裡的圖片讀不出來
   stageReview:
+    engine: "製作方式"
+    quick: "快速生成"
+    master: "PPT Master"
+    masterHint: "先確認研究進展和大綱，再逐頁製作。需要本機 AI 程序和 Python 3.10+。首次生成會從 GitHub 下載並校驗 v7.3.0（約 22 MB），從 PyPI 安裝獨立的導出依賴。"
+    reference: "選擇版式參考（.pptx）"
+    clearReference: "移除參考文件"
+    referenceError: "請選擇可讀取的 .pptx 文件"
+    preferences: "我的彙報習慣"
+    preferenceDefaults: "延續上次組會的視覺風格\n儘量減少小字註釋\n優先用 Python 繪製實驗圖\n講解論文時優先用原文圖片\n重要數據註明對照組\n儘量保留 PowerPoint 可編輯性\n每頁附詳細中文講稿\n解釋批註中的問題"
+    rememberFailed: "無法保存到本機，本次更改僅在當前面板生效"
     title: 階段回顧
     reviewGroups:
       title: 白板分組
@@ -4761,6 +4775,31 @@ research:
     errors:
       noProject: 還沒有選項目文件夾
   report:
+    studio:
+      summary: "研究進展"
+      outline: "逐頁大綱"
+      produce: "逐頁製作"
+      approveSummary: "確認進展，擬定大綱"
+      approveOutline: "確認大綱，開始製作"
+      revise: "請 AI 修改"
+      changes: "告訴 AI 要改什麼，也可以直接編輯上面的草稿"
+      add: "補充要求"
+      pending: "在本輪結束後繼續處理"
+      continue: "繼續製作"
+      missing: "還沒有通過檢查的新 PPTX。查看上面的回覆，補充要求或讓 AI 重試。"
+      waiting: "等你確認"
+      permission: "等待工具授權"
+      postflightWarning: "PPT Master 導出檢查有提醒，請查看製作會話並核對文件。"
+      missingNotes: 有頁面缺少演講備註，請在彙報工作區補充。
+      checkSources: 備註裡缺少來源或有編號對不上，請對照素材核實。
+      you: "你"
+      request: "查看完整請求"
+      raw: "查看原始回覆"
+      live: "彙報製作會話"
+      retry: "按上面的反饋繼續檢查並導出"
+      draft: "可編輯草稿"
+      reply: "發送"
+      feedback: "補充要求已加入下一輪"
     connection:
       ready: 連接檢測通過
       checking: 正在檢測連接
@@ -4782,6 +4821,7 @@ research:
       draft: AI 寫稿
       export: 導出文件
     detail:
+      masterSetup: 正在準備 PPT Master 和導出環境…
       screenshot: "正在截取 {{section}}"
       retryScreenshot: "正在降低分辨率重試 · {{section}}"
       textOnly: 圖片未被接收，正在用文字重試…
@@ -4812,6 +4852,13 @@ research:
       agentFolder: 請先打開研究文件夾，再使用本機 AI
       agentLogin: 請先登錄所選的本機 AI 程序
       agentUnavailable: 無法連接所選的本機 AI，請檢查安裝路徑和登錄狀態
+      masterLocal: "PPT Master 需要能運行工具的本機 AI。請選擇 Codex、Claude Code 或 Antigravity。使用 API 時可以選快速生成。"
+      masterPython: "沒有找到 Python 3.10 或更高的 3.x 版本。安裝後重試，或選快速生成。"
+      masterDownload: "無法從 GitHub 下載 PPT Master。請檢查網絡後重試。"
+      masterIntegrity: "PPT Master 下載包校驗失敗，已停止安裝。"
+      masterInstall: "PPT Master 初始化失敗。請檢查應用數據目錄的權限和可用空間。"
+      masterDeps: "無法準備獨立的導出環境。請檢查 Python venv、pip 和 PyPI 網絡連接。"
+      masterReference: "無法讀取版式參考。請選擇有效的 .pptx 文件（最大 96 MB）。"
       agentPermissions: 請先將本機 AI 切換到需要確認文件修改的權限模式
       rateLimited: AI 接口說請求太頻繁，過一會兒再試
       network: 連不上 AI 接口，檢查網絡和接口設置

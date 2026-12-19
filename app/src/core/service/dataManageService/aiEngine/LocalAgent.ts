@@ -290,6 +290,8 @@ export type LocalAgentConnectionOptions = {
   agent: LocalAgentInfo;
   /** 后台汇报没有人确认工具请求，也不能套用聊天的白板自动授权。 */
   denyPermissions?: boolean;
+  /** 汇报制作会话由用户决定每项请求，不沿用聊天的白板授权。 */
+  manualPermissions?: boolean;
   onStatus: (status: LocalAgentStatus) => void;
   onControls: (controls: LocalAgentSessionControls) => void;
   onPermissionRequest: (request: LocalAgentPermissionRequest | null) => void;
@@ -721,7 +723,7 @@ export class LocalAgentConnection {
       return Promise.resolve(cancelled);
     const whiteboard =
       isWhiteboardToolCall(request.toolCall) || this.whiteboardToolCalls.has(request.toolCall.toolCallId);
-    if (whiteboard) {
+    if (whiteboard && !this.options.manualPermissions) {
       const kinds = ["allow_once", "allow_always"];
       const option = kinds.map((kind) => request.options.find((option) => option.kind === kind)).find(Boolean);
       return Promise.resolve(option ? { outcome: { outcome: "selected", optionId: option.optionId } } : cancelled);

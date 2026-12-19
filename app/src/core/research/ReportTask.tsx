@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import type { ReportModel } from "./ReportModel";
+import { ReportChat } from "./ReportChat";
 import { retryResearchReportExport, type ReportProgress, type ResearchReportResult } from "./ResearchReport";
 
 /*
@@ -134,7 +135,12 @@ export function startReportTask(options: {
     )
     .finally(() => {
       const task = store.get(reportTaskAtom);
-      if (task?.cancel === cancel && task.progress.review) update({ progress: { stage: "reviewing" } });
+      if (task?.cancel !== cancel) return;
+      const { stage, review, conversation } = task.progress;
+      if (review) update({ progress: { stage } });
+      // 只保留可阅读的对话，释放持有图片、会话或授权的回调。
+      if (conversation)
+        update({ progress: { stage, conversation: { messages: conversation.messages, phase: conversation.phase } } });
     });
   return true;
 }
@@ -196,22 +202,28 @@ function ReportPanel({ task }: { task: ReportTask }) {
     translate(`report.${key}`, { ...options, interpolation: { escapeValue: false } });
   const { state, progress, model, summary, result } = task;
   const running = state === "running";
+  const chat = progress.conversation;
+  const waiting = chat?.permission ? "permission" : chat?.gate ? "waiting" : undefined;
   const review = running ? progress.review : undefined;
   const [collapsed, setCollapsed] = useState(false);
   const [showMaterials, setShowMaterials] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   useEffect(() => {
-    if (review || !running) setCollapsed(false);
+    if (review || waiting || !running) setCollapsed(false);
     if (!review) setShowMaterials(false);
-  }, [review, running]);
+  }, [review, running, waiting]);
   const warnings = result?.warnings ?? summary?.warnings ?? [];
   const step = progress.stage === "exporting" ? 3 : progress.stage === "analyzing" ? 2 : 1;
   const status = running
     ? cancelling
       ? t("cancelling")
-      : progress.detail
-        ? t(`detail.${progress.detail}`, { section: progress.section })
-        : t(`stage.${progress.stage}`)
+      : waiting
+        ? t(`studio.${waiting}`)
+        : chat?.phase && progress.stage === "analyzing"
+          ? "PPT Master · " + t(`studio.${chat.phase}`)
+          : progress.detail
+            ? t(`detail.${progress.detail}`, { section: progress.section })
+            : t(`stage.${progress.stage}`)
     : state === "failed"
       ? t("task.failed", { error: task.error ?? "" })
       : t(`task.${state}`, { title: task.title });
@@ -225,12 +237,13 @@ function ReportPanel({ task }: { task: ReportTask }) {
     <section
       aria-label={t("progress")}
       className={cn(
-        "bg-popover text-popover-foreground fixed bottom-12 left-16 z-50 flex max-h-[calc(100dvh-7rem)] w-[23rem] max-w-[calc(100vw-5rem)] flex-col gap-2 overflow-auto rounded-2xl border p-3 text-xs shadow-lg",
+        "bg-popover text-popover-foreground fixed right-3 bottom-3 z-50 flex max-h-[calc(100dvh-4.5rem)] w-[26rem] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-auto rounded-2xl border p-3 text-xs shadow-lg",
+        chat && !collapsed && "top-14",
         collapsed && "w-fit flex-row items-center rounded-full px-3 py-1",
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
-        {running && !review ? (
+        {running && !review && !waiting ? (
           <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin" />
         ) : state === "done" ? (
           <Check aria-hidden className="size-4" />
@@ -240,7 +253,7 @@ function ReportPanel({ task }: { task: ReportTask }) {
         <span role="status" className={cn("min-w-0 flex-1 font-medium break-words", collapsed && "truncate")}>
           {status}
         </span>
-        {running && !review && <ElapsedTime start={task.startedAt} />}
+        {running && !review && !waiting && <ElapsedTime start={task.startedAt} />}
         {!review && (
           <Button
             size="icon"
@@ -266,158 +279,146 @@ function ReportPanel({ task }: { task: ReportTask }) {
           </Button>
         )}
       </div>
-      {!collapsed && (
-        <>
-          {running && (
-            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-              {(["materials", "draft", "export"] as const).map((key, index) => (
-                <div
-                  key={key}
-                  className={cn("border-t-2 pt-1", index < step ? "border-foreground" : "text-muted-foreground")}
-                  aria-current={index === step - 1 ? "step" : undefined}
-                >
-                  {index < step - 1 && "✓ "}
-                  {t(`steps.${key}`)}
-                </div>
-              ))}
-            </div>
-          )}
-          {modelName && (
-            <div className="text-muted-foreground truncate" title={modelName}>
-              {modelName}
-            </div>
-          )}
-          {summary && (
-            <div className="bg-muted/60 rounded-lg px-2 py-1.5">
-              <button
-                type="button"
-                className="flex w-full cursor-pointer items-center gap-1 text-left"
-                aria-expanded={showMaterials}
-                onClick={() => setShowMaterials(!showMaterials)}
-              >
-                <span className="flex-1">
-                  {t("materialCount", {
-                    total: summary.entries.length,
-                    background: summary.background,
-                    images: summary.images,
-                  })}
-                </span>
-                {showMaterials ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
-              </button>
-              {summary.images < summary.availableImages && (
-                <p className="text-muted-foreground mt-1">{t("imagesSkipped", { count: summary.availableImages })}</p>
-              )}
-              {showMaterials && (
-                <div className="mt-2 max-h-[32vh] space-y-1 overflow-y-auto overscroll-contain border-t pt-1 select-text">
-                  {summary.entries.map((entry, index) => {
-                    const attachments = review?.materials.images.filter((image) => image.sourceId === entry.id);
-                    const heading = (
-                      <span className="break-all">
-                        {entry.id} · {entry.label}
-                        {!!attachments?.length && (
-                          <span className="text-muted-foreground ml-1 inline-flex items-center gap-1 align-middle text-[11px]">
-                            <ImageIcon aria-hidden className="size-3" />
-                            {attachments.map(({ id }) => id).join(", ")}
-                          </span>
-                        )}
-                      </span>
-                    );
-                    return review ? (
-                      <details key={entry.id}>
-                        <summary className="cursor-pointer">{heading}</summary>
-                        <p className="text-muted-foreground py-1 break-words whitespace-pre-wrap">
-                          {review.materials.evidence[index].text}
-                        </p>
-                        {attachments?.map((image) => (
-                          <ImagePreview key={image.id} bytes={image.bytes} label={entry.label} />
-                        ))}
-                      </details>
-                    ) : (
-                      <p key={entry.id}>{heading}</p>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-          {review && <p className="text-muted-foreground">{t("reviewHint")}</p>}
-          {!!review?.excludedTitles.length && (
-            <details>
-              <summary className="cursor-pointer">
-                {t("excludedTitles", { count: review.excludedTitles.length })}
-              </summary>
-              <p className="text-muted-foreground max-h-24 overflow-y-auto break-words">
-                {review.excludedTitles.join(" · ")}
-              </p>
-            </details>
-          )}
-          {warnings.length > 0 && (
-            <details key={warnings.length} open={!!review || !running}>
-              <summary className="cursor-pointer font-medium text-amber-700 dark:text-amber-400">
-                {t("warnings", { count: warnings.length })}
-              </summary>
-              <ul className="text-muted-foreground max-h-28 list-disc overflow-y-auto overscroll-contain pl-4 break-words select-text">
-                {warnings.map((warning, i) => (
-                  <li key={i}>{warning}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-          <div className="flex flex-wrap items-center justify-end gap-1">
-            {running && (
-              <Button
-                size="sm"
-                disabled={cancelling}
-                variant="outline"
-                className={small}
-                onClick={() => {
-                  setCancelling(true);
-                  task.cancel();
-                }}
-              >
-                {t("cancel")}
-              </Button>
+      <div className={collapsed ? "hidden" : "contents"}>
+        {running && (
+          <span className="sr-only" aria-current="step">
+            {t("steps." + ["materials", "draft", "export"][step - 1])}
+          </span>
+        )}
+        {modelName && (
+          <div className="text-muted-foreground truncate" title={modelName}>
+            {modelName}
+          </div>
+        )}
+        {summary && (
+          <div className="bg-muted/60 rounded-lg px-2 py-1.5">
+            <button
+              type="button"
+              className="flex w-full cursor-pointer items-center gap-1 text-left"
+              aria-expanded={showMaterials}
+              onClick={() => setShowMaterials(!showMaterials)}
+            >
+              <span className="flex-1">
+                {t("materialCount", {
+                  total: summary.entries.length,
+                  background: summary.background,
+                  images: summary.images,
+                })}
+              </span>
+              {showMaterials ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+            </button>
+            {summary.images < summary.availableImages && (
+              <p className="text-muted-foreground mt-1">{t("imagesSkipped", { count: summary.availableImages })}</p>
             )}
-            {review && (
-              <Button size="sm" disabled={cancelling} className={small} onClick={review.send}>
-                {t("send")}
-              </Button>
-            )}
-            {result && (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={small}
-                  onClick={() => void openReport(result.markdownPath).catch(fail)}
-                >
-                  <FileText />
-                  {t("openReport")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={small}
-                  onClick={() => void openReport(result.pptxPath).catch(fail)}
-                >
-                  <Presentation />
-                  {t("openSlides")}
-                </Button>
-                <Button size="sm" variant="ghost" className={small} onClick={() => openOutside(result.directory)}>
-                  <FolderOpen />
-                  {t("openFolder")}
-                </Button>
-              </>
-            )}
-            {state === "failed" && task.retryJobId && (
-              <Button size="sm" variant="outline" className={small} onClick={() => retryReportTask(task)}>
-                <RefreshCw />
-                {t("retryExport")}
-              </Button>
+            {showMaterials && (
+              <div className="mt-2 max-h-[32vh] space-y-1 overflow-y-auto overscroll-contain border-t pt-1 select-text">
+                {summary.entries.map((entry, index) => {
+                  const attachments = review?.materials.images.filter((image) => image.sourceId === entry.id);
+                  const heading = (
+                    <span className="break-all">
+                      {entry.id} · {entry.label}
+                      {!!attachments?.length && (
+                        <span className="text-muted-foreground ml-1 inline-flex items-center gap-1 align-middle text-[11px]">
+                          <ImageIcon aria-hidden className="size-3" />
+                          {attachments.map(({ id }) => id).join(", ")}
+                        </span>
+                      )}
+                    </span>
+                  );
+                  return review ? (
+                    <details key={entry.id}>
+                      <summary className="cursor-pointer">{heading}</summary>
+                      <p className="text-muted-foreground py-1 break-words whitespace-pre-wrap">
+                        {review.materials.evidence[index].text}
+                      </p>
+                      {attachments?.map((image) => (
+                        <ImagePreview key={image.id} bytes={image.bytes} label={entry.label} />
+                      ))}
+                    </details>
+                  ) : (
+                    <p key={entry.id}>{heading}</p>
+                  );
+                })}
+              </div>
             )}
           </div>
-        </>
-      )}
+        )}
+        {review && <p className="text-muted-foreground">{t("reviewHint")}</p>}
+        {!!review?.excludedTitles.length && (
+          <details>
+            <summary className="cursor-pointer">{t("excludedTitles", { count: review.excludedTitles.length })}</summary>
+            <p className="text-muted-foreground max-h-24 overflow-y-auto break-words">
+              {review.excludedTitles.join(" · ")}
+            </p>
+          </details>
+        )}
+        {warnings.length > 0 && (
+          <details key={warnings.length} open={!!review || !running}>
+            <summary className="cursor-pointer font-medium text-amber-700 dark:text-amber-400">
+              {t("warnings", { count: warnings.length })}
+            </summary>
+            <ul className="text-muted-foreground max-h-28 list-disc overflow-y-auto overscroll-contain pl-4 break-words select-text">
+              {warnings.map((warning, i) => (
+                <li key={i}>{warning}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {chat && <ReportChat chat={chat} model={modelName || "AI"} active={running && !cancelling} />}
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          {running && (
+            <Button
+              size="sm"
+              disabled={cancelling}
+              variant="outline"
+              className={small}
+              onClick={() => {
+                setCancelling(true);
+                task.cancel();
+              }}
+            >
+              {t("cancel")}
+            </Button>
+          )}
+          {review && (
+            <Button size="sm" disabled={cancelling} className={small} onClick={review.send}>
+              {t("send")}
+            </Button>
+          )}
+          {result && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                className={small}
+                onClick={() => void openReport(result.markdownPath).catch(fail)}
+              >
+                <FileText />
+                {t("openReport")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className={small}
+                onClick={() => void openReport(result.pptxPath).catch(fail)}
+              >
+                <Presentation />
+                {t("openSlides")}
+              </Button>
+              <Button size="sm" variant="ghost" className={small} onClick={() => openOutside(result.directory)}>
+                <FolderOpen />
+                {t("openFolder")}
+              </Button>
+            </>
+          )}
+          {state === "failed" && task.retryJobId && (
+            <Button size="sm" variant="outline" className={small} onClick={() => retryReportTask(task)}>
+              <RefreshCw />
+              {t("retryExport")}
+            </Button>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

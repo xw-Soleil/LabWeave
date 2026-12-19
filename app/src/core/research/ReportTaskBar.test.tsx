@@ -118,6 +118,62 @@ async function startReview() {
 }
 
 describe("report task panel", () => {
+  it("shows real messages, keeps edits while collapsed and asks for approval before making slides", async () => {
+    const { progress } = await startReview();
+    await click("确认发送并生成");
+    const respond = vi.fn();
+    const messages = [
+      { role: "user" as const, text: "分析材料\n完整提示文本" },
+      { role: "tool" as const, text: "读取材料" },
+      { role: "assistant" as const, text: "发现两个新结果" },
+    ];
+    await act(async () =>
+      progress({
+        stage: "analyzing",
+        conversation: { phase: "summary", messages, gate: { draft: "进展初稿", respond } },
+      }),
+    );
+    expect(host.querySelector('[role="log"]')?.textContent).toContain("发现两个新结果");
+    expect(host.textContent).toContain("读取材料");
+    expect(host.querySelector('[role="progressbar"]')).toBeNull();
+    const draft = host.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(draft, "修改后的结果");
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("收起汇报进度");
+    await click("展开汇报进度");
+    await click("确认进展，拟定大纲");
+    expect(respond).toHaveBeenCalledWith("修改后的结果");
+    await act(async () =>
+      progress({
+        stage: "analyzing",
+        conversation: { phase: "outline", messages, gate: { draft: "实验对照", respond } },
+      }),
+    );
+    await click("确认大纲，开始制作");
+    expect(respond).toHaveBeenLastCalledWith("实验对照");
+    await click("取消");
+    expect(store.get(reportTaskAtom)?.progress.conversation?.gate).toBeUndefined();
+  });
+
+  it("shows readable excerpts as structured quick replies stream in", async () => {
+    const { progress } = await startReview();
+    await click("确认发送并生成");
+    await act(async () =>
+      progress({
+        stage: "analyzing",
+        conversation: {
+          messages: [
+            { role: "assistant", text: '{"title":"混合求解","slides":[{"lead":["迭代次数减少"],"notes":"未完成' },
+          ],
+        },
+      }),
+    );
+    expect(host.querySelector("article p")?.textContent).toBe("混合求解\n\n迭代次数减少");
+    expect(host.querySelector("article details")?.textContent).toContain("未完成");
+    await click("取消");
+  });
   it("expands for review, shows the material list and skipped titles, and releases previews on cancel", async () => {
     const { signal, send } = await startReview();
     expect(status()).toContain("尚未发送");

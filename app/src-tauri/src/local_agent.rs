@@ -358,7 +358,7 @@ impl LocalAgentManager {
             .collect()
     }
 
-    fn search_path(&self, home: &Path) -> Result<OsString, String> {
+    pub(crate) fn search_path(&self, home: &Path) -> Result<OsString, String> {
         let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
         let login_path = self.cached_login_shell_path(Path::new(&shell), home);
         let common = common_bin_directories(home);
@@ -510,7 +510,7 @@ fn agent_definition(agent_id: &str) -> Result<&'static LocalAgentDefinition, Str
         .ok_or_else(|| format!("不支持的本机 AI 程序: {agent_id}"))
 }
 
-fn account_home_dir() -> Result<PathBuf, String> {
+pub(crate) fn account_home_dir() -> Result<PathBuf, String> {
     #[cfg(unix)]
     {
         use std::ffi::CStr;
@@ -722,7 +722,7 @@ fn claude_entry(host: &Path) -> Option<PathBuf> {
     .find(|entry| entry.is_file())
 }
 
-fn hide_console(command: &mut Command) {
+pub(crate) fn hide_console(command: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

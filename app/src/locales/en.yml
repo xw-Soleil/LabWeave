@@ -3369,6 +3369,9 @@ research:
       readFailed: Cannot read this item. Check the file and permissions.
       lookupNotFound: No unique paper was found for this identifier or title.
       lookupNetwork: Could not reach the paper's source. Check your network and try again.
+      lookupRateLimited: The source is limiting requests. Please try again later.
+      lookupTimeout: The request for paper details or a PDF timed out. Please try again later.
+      lookupUnavailable: The source is temporarily unable to provide the requested data. Please try again later.
       lookupNoId: No DOI or arXiv number was recognised.
       lookupMismatch: The DOI at the start of this PDF belongs to a different paper, so it was not used.
       lookupNoIdItem: This item has no DOI or arXiv number, and none was found in its PDF. Add one to the “doi” or “arxiv” line at the top of its note and try again.
@@ -3506,7 +3509,7 @@ research:
       url: URL
   zoteroSync:
     title: Sync Zotero
-    description: Reading the differences between both sides.
+    description: Review the differences, then choose what to sync.
     sync: Sync
     syncCount: "Sync ({{count}})"
     backup: Back up
@@ -3644,6 +3647,7 @@ research:
       newCollection: New collection
       renameCollection: Collection paths differ
       newItem: New paper (supported metadata fields only)
+      unsupportedField: Zotero does not support {{field}} for this item type. The value stays in your local library.
       link: Record the pairing by updating the local zotero_key.
       standalone: Standalone attachments / notes do not automatically become literature items.
       linkedAttachment: Linked URL attachments are not synced.
@@ -4476,6 +4480,16 @@ research:
       tooManyImages: Choose at most 12 pictures at a time
       clipboardImageFailed: The picture on the clipboard can't be read
   stageReview:
+    engine: "Workflow"
+    quick: "Quick draft"
+    master: "PPT Master"
+    masterHint: "Review findings and the outline before slide production. Requires a local agent and Python 3.10+. First use downloads and verifies v7.3.0 from GitHub (~22 MB) and installs export dependencies from PyPI in an isolated environment."
+    reference: "Choose a reference deck (.pptx)"
+    clearReference: "Remove reference"
+    referenceError: "Choose a readable .pptx file"
+    preferences: "My presentation preferences"
+    preferenceDefaults: "Match the previous meeting slides\nKeep fine print to a minimum\nPlot experiments with Python when possible\nUse original figures when discussing papers\nIdentify comparison groups for key results\nKeep PowerPoint objects editable where possible\nAdd detailed Chinese speaker notes to every slide\nAddress questions in comments"
+    rememberFailed: "Changes apply to this panel only. Could not save locally."
     title: Stage review
     reviewGroups:
       title: Board groups
@@ -4546,6 +4560,31 @@ research:
     errors:
       noProject: No project folder is chosen yet
   report:
+    studio:
+      summary: "Research progress"
+      outline: "Slide outline"
+      produce: "Making slides"
+      approveSummary: "Approve findings and plan slides"
+      approveOutline: "Approve outline and produce"
+      revise: "Ask for revisions"
+      changes: "Request changes or edit the draft above"
+      add: "Add instructions"
+      pending: "Will be applied after this turn"
+      continue: "Continue"
+      missing: "No new verified PPTX yet. Review the reply above, provide guidance or retry."
+      waiting: "Waiting for review"
+      permission: "Tool permission needed"
+      postflightWarning: "PPT Master reported export warnings. Review the conversation and the deck."
+      missingNotes: Some slides have no speaker notes. Add them in the presentation workspace.
+      checkSources: Some sources are missing or unmatched. Check the notes against the materials.
+      you: "You"
+      request: "Show full request"
+      raw: "Show raw reply"
+      live: "Presentation conversation"
+      retry: "Resolve the issues above and export again"
+      draft: "Editable draft"
+      reply: "Send"
+      feedback: "Instructions queued for the next turn"
     connection:
       ready: Connection verified
       checking: Checking connection…
@@ -4567,6 +4606,7 @@ research:
       draft: AI draft
       export: Export
     detail:
+      masterSetup: Preparing PPT Master and the export environment…
       screenshot: "Capturing {{section}}"
       retryScreenshot: "Retrying at a smaller size · {{section}}"
       textOnly: Retrying with text only…
@@ -4597,6 +4637,13 @@ research:
       agentFolder: Open a research folder before using a local AI app
       agentLogin: Sign in to the selected local AI app and try again
       agentUnavailable: Could not connect to the selected local AI app. Check the application path and sign-in status
+      masterLocal: "PPT Master needs a local agent with tools. Select Codex, Claude Code or Antigravity, or use Quick draft for API models."
+      masterPython: "Python 3.10+ is required. Install it or choose Quick draft."
+      masterDownload: "Could not download PPT Master from GitHub. Check your connection and retry."
+      masterIntegrity: "PPT Master archive verification failed. Installation stopped."
+      masterInstall: "Could not prepare PPT Master. Check available disk space and app data permissions."
+      masterDeps: "Could not prepare the export environment. Check Python venv, pip and access to PyPI."
+      masterReference: "Choose a valid reference .pptx file up to 96 MB."
       agentPermissions: Enable confirmation for file changes in the local AI app first
       rateLimited: The AI API is rate limited. Try again later
       network: Cannot reach the AI API. Check your connection and API settings

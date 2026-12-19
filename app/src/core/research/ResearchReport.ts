@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ReportModel } from "./ReportModel";
+import type { ReportModel, ReportPermission } from "./ReportModel";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import {
   SLIDE_COUNTS,
@@ -58,9 +58,18 @@ const aborted = (signal?: AbortSignal) => {
 };
 const trimRoot = (root: string) => root.replace(/[\\/]+$/, "");
 
+export interface ReportConversation {
+  messages: { role: "user" | "assistant" | "tool"; text: string }[];
+  phase?: "summary" | "outline" | "produce";
+  permission?: ReportPermission;
+  gate?: { draft: string; respond: (text: string, feedback?: string) => void };
+  supplement?: (text: string) => void;
+}
+
 export interface ReportProgress {
+  conversation?: ReportConversation;
   stage: "collecting" | "reviewing" | "analyzing" | "exporting";
-  detail?: "screenshot" | "retryScreenshot" | "textOnly" | "retryDraft" | "repairLayout";
+  detail?: "screenshot" | "retryScreenshot" | "textOnly" | "retryDraft" | "repairLayout" | "masterSetup";
   section?: string;
   summary?: ReturnType<typeof reportMaterialSummary>;
   review?: { materials: ReportMaterials; excludedTitles: string[]; send: () => void };
@@ -88,12 +97,12 @@ export interface ReportOutputDependencies {
   mkdir(path: string): Promise<void>;
   /** 只新建，不覆盖已有的文件 */
   write(path: string, bytes: Uint8Array): Promise<void>;
-  read(path: string): Promise<Uint8Array>;
+  read(path: string, maxBytes?: number): Promise<Uint8Array>;
   exists(path: string): Promise<boolean>;
 }
 
-type ReportFiles = Omit<ReportOutputDependencies, "generate">;
-async function outputDependencies(root: string): Promise<ReportFiles> {
+export type ReportFiles = Omit<ReportOutputDependencies, "generate">;
+export async function outputDependencies(root: string): Promise<ReportFiles> {
   const fs = await import("@tauri-apps/plugin-fs");
   const projectRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
   const safePath = async (path: string, directory: boolean) => {
@@ -119,9 +128,10 @@ async function outputDependencies(root: string): Promise<ReportFiles> {
       await safePath(path, false);
       await fs.writeFile(path, bytes, { createNew: true });
     },
-    async read(path) {
+    async read(path, maxBytes = MAX_ENTRY_BYTES) {
       await safePath(path, false);
-      if ((await fs.lstat(path)).size > MAX_ENTRY_BYTES) throw failure("invalidDraft");
+      const info = await fs.lstat(path);
+      if (!info.isFile || info.size > maxBytes) throw failure("invalidDraft");
       return fs.readFile(path);
     },
     async exists(path) {
@@ -192,15 +202,17 @@ async function executeReportModel(
   signal: AbortSignal | undefined,
   images: readonly ReportImage[],
   editing = false,
+  onText?: (delta: string) => void,
 ): Promise<{ text: string; model: ReportModel }> {
   aborted(signal);
   const system = reportSystem(images.length > 0, editing);
   if (selection.backend === "api") {
-    const text = await generateWithApi(selection.model, system, prompt, signal, images);
+    const text = await generateWithApi(selection.model, system, prompt, signal, images, onText);
     return { text, model: selection };
   }
   const { runReportAgent } = await import("./ReportModel");
   return runReportAgent(selection, signal, {
+    onText,
     withImages: images.length > 0,
     blocks: async () => {
       const blocks: ContentBlock[] = [{ type: "text", text: `${system}\n\n${prompt}` }];
@@ -223,8 +235,9 @@ async function generateWithApi(
   prompt: string,
   signal?: AbortSignal,
   images: readonly ReportImage[] = [],
+  onText?: (delta: string) => void,
 ): Promise<string> {
-  const [{ Settings }, provider, { resolveHttpRequestBody }, { fetch }, { generateText }] = await Promise.all([
+  const [{ Settings }, provider, { resolveHttpRequestBody }, { fetch }, ai] = await Promise.all([
     import("@/core/service/Settings"),
     import("@/core/service/dataManageService/aiEngine/AIProvider"),
     import("@/core/service/dataManageService/aiEngine/AIHttpBody"),
@@ -237,7 +250,10 @@ async function generateWithApi(
   // 一份汇报的草稿有几千字，还要看图，慢一些的模型要写三四分钟
   const timeout = AbortSignal.timeout(images.length ? 360_000 : 240_000);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  // 有些兼容接口忽略 stream，直接返回整份 JSON。交给 SDK 的非流式解析器，不重复发请求。
+  let fallback: Response | "retry" | undefined;
   const model = provider.createChatModel(Settings, async (url, init) => {
+    if (fallback && fallback !== "retry") return fallback;
     const response = await fetch(url, {
       ...init,
       signal: combined,
@@ -245,6 +261,15 @@ async function generateWithApi(
       headers: provider.mergeAIRequestHeaders(init?.headers, Settings.aiCustomHeaders),
     });
     if (response.status === 429) throw failure("rateLimited");
+    if (onText && !fallback) {
+      if (response.ok && /\bjson\b/i.test(response.headers.get("content-type") ?? "")) fallback = response;
+      else if (
+        response.status === 501 ||
+        ([400, 415, 422].includes(response.status) && /\bstream(?:ing|_options)?\b/i.test(await response.text()))
+      )
+        fallback = "retry";
+      if (fallback) throw failure("rejected");
+    }
     // 接口不认这次请求：多半是模型不收图片，或者图片太大
     if ([400, 413, 415, 422].includes(response.status)) throw failure("rejected");
     if (!response.ok) throw failure("network");
@@ -256,15 +281,33 @@ async function generateWithApi(
     pictures.push({ type: "text", text: pictureLabel(image) }, { type: "image", image: await modelImage(image.bytes) });
   }
   try {
-    const result = await generateText({
+    const options = {
       model,
       system,
-      messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...pictures] }],
+      messages: [{ role: "user" as const, content: [{ type: "text" as const, text: prompt }, ...pictures] }],
       maxOutputTokens: 8000,
       maxRetries: 0,
       abortSignal: combined,
-    });
-    return result.text;
+    };
+    if (onText) {
+      let text = "";
+      try {
+        const result = ai.streamText({ ...options, onError: () => {} });
+        for await (const part of result.fullStream) {
+          if (part.type === "error") throw part.error;
+          if (part.type !== "text-delta" || !part.text) continue;
+          text += part.text;
+          onText(part.text);
+        }
+        combined.throwIfAborted();
+        return text;
+      } catch (error) {
+        combined.throwIfAborted();
+        // 只在接口明确不支持流式且尚无输出时回退。网络中断、限流和取消不再付费重发。
+        if (!fallback || text) throw error;
+      }
+    }
+    return (await ai.generateText(options)).text;
   } catch (error) {
     aborted(signal);
     if (error instanceof Error && error.message.startsWith("researchReport.")) throw error;
@@ -1055,7 +1098,12 @@ async function writeReport(
   aborted(signal);
   const pptx = await createReportPptx(document);
   aborted(signal);
-  const directory = `${root}/${REPORT_FOLDER}/${reportFolderName(document.meta.title)}`;
+  const { directory, files } = await allocateReportFiles(root, document.meta.title, io);
+  return saveReport(document, jobId, io, pptx, directory, files, signal);
+}
+
+export async function allocateReportFiles(root: string, title: string, io: ReportFiles) {
+  const directory = `${root}/${REPORT_FOLDER}/${reportFolderName(title)}`;
   await io.mkdir(directory);
   // 同一个节点重新生成：文件名加序号，不盖掉上一份
   let files: { markdown: string; pptx: string; sources: string; assets: string } | undefined;
@@ -1071,6 +1119,18 @@ async function writeReport(
     if (!taken.some(Boolean)) files = names;
   }
   if (!files) throw failure("unsafeOutput");
+  return { directory, files };
+}
+
+async function saveReport(
+  document: ReportDocument & ReportGeneration,
+  jobId: string,
+  io: ReportFiles,
+  pptx: Uint8Array,
+  directory: string,
+  files: Awaited<ReturnType<typeof allocateReportFiles>>["files"],
+  signal?: AbortSignal,
+) {
   if (document.images.length > 0) await io.mkdir(`${directory}/${files.assets}`);
   for (const image of document.images) {
     aborted(signal);
@@ -1146,18 +1206,46 @@ export async function generateResearchReport(
   const io = supplied ?? (await outputDependencies(root));
   const notices: string[] = [];
   let images: readonly ReportImage[] = materials.images;
-  const analyzing = (detail?: ReportProgress["detail"]) =>
-    request.onProgress?.({ stage: "analyzing", detail, summary: reportMaterialSummary(materials, images.length) });
-  analyzing();
-  const ask = async (extra?: string): Promise<ReportDraft> => {
-    const send = async () => {
+  let messages: ReportConversation["messages"] = [];
+  const ask = async (detail?: ReportProgress["detail"], extra?: string): Promise<ReportDraft> => {
+    const send = async (reason = detail) => {
       const prompt = reportPrompt(materials, { ...request, strategy }, images.length > 0);
       const input = extra ? `${prompt}\n\n${extra}` : prompt;
-      if (supplied) return supplied.generate(input, signal, images);
-      if (!model) throw failure("aiNotConfigured");
-      const result = await executeReportModel(model, input, signal, images);
-      model = result.model;
-      return result.text;
+      const { onProgress } = request;
+      const summary = onProgress && reportMaterialSummary(materials, images.length);
+      const show = (snapshot: ReportConversation["messages"]) =>
+        onProgress?.({ stage: "analyzing", detail: reason, summary, conversation: { messages: snapshot } });
+      if (onProgress) {
+        messages = [...messages, { role: "user", text: input }];
+        show(messages);
+      }
+      // 会话只展示实际发出的文字和回答。按轮次保留重试记录，图片字节不进入会话。
+      const answer = (text: string): ReportConversation["messages"] => [...messages, { role: "assistant", text }];
+      let text: string;
+      if (supplied) {
+        text = await supplied.generate(input, signal, images);
+      } else {
+        if (!model) throw failure("aiNotConfigured");
+        let partial = "";
+        let shown = "";
+        let lastUpdate = -Infinity;
+        const onText = (delta: string) => {
+          if (signal?.aborted || !delta) return;
+          partial += delta;
+          // 第一段直接显示，长稿限制刷新频率，避免每个词都重排整个面板。
+          const now = performance.now();
+          if (now - lastUpdate < 50) return;
+          lastUpdate = now;
+          shown = partial;
+          show(answer(shown));
+        };
+        const result = await executeReportModel(model, input, signal, images, false, onProgress && onText);
+        model = result.model;
+        text = result.text;
+        if (onProgress && shown !== text) show(answer(text));
+      }
+      if (onProgress) messages = answer(text);
+      return text;
     };
     let reply: string;
     try {
@@ -1166,9 +1254,8 @@ export async function generateResearchReport(
       aborted(signal);
       if (!(images.length && error instanceof Error && error.message === "researchReport.rejected")) throw error;
       images = [];
-      analyzing("textOnly");
       notices.push("这次用的模型没有接收图片，AI 只读了文字、没有看图；PPT 里的图是照图片配着的文字挑的。");
-      reply = await send();
+      reply = await send("textOnly");
     }
     return parseReportDraft(reply, materials.evidence, materials.images);
   };
@@ -1180,14 +1267,13 @@ export async function generateResearchReport(
     aborted(signal);
     if (!unchecked(error)) throw error;
     asked++;
-    analyzing("retryDraft");
-    draft = await ask("上次输出未通过 JSON 或引用校验。请重新生成，严格使用上述材料编号，勿引入新编号。");
+    draft = await ask("retryDraft", "上次输出未通过 JSON 或引用校验。请重新生成，严格使用上述材料编号，勿引入新编号。");
   }
   const problems = layoutProblems(draft);
   if (problems.length && asked === 1) {
     try {
-      analyzing("repairLayout");
       draft = await ask(
+        "repairLayout",
         `上次的稿子有几处超出了版面：\n${problems.map((problem) => `- ${problem}`).join("\n")}\n删字、换说法或者拆成两页，其余照旧，重新输出完整的 JSON。`,
       );
     } catch {
@@ -1198,7 +1284,8 @@ export async function generateResearchReport(
   }
   aborted(signal);
   if (strategy === "template") draft = { ...draft, palette: "graphite" };
-  return finishReport(root, request.meta, materials, draft, notices, io, signal, request.onProgress, {
+  const exporting = (progress: ReportProgress) => request.onProgress?.({ ...progress, conversation: { messages } });
+  return finishReport(root, request.meta, materials, draft, notices, io, signal, exporting, {
     model,
     strategy,
   });
