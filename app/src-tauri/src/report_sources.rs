@@ -217,6 +217,34 @@ fn sessions(provider: Provider, root: &Path, list: bool) -> Result<Vec<Session>,
     Ok(entries)
 }
 
+// 同一条输入可能同时包含用户问题、客户端补充的上下文和工具块，拼接前逐块筛选。
+fn visible_text<'a>(role: &str, value: &'a str) -> Option<&'a str> {
+    let mut text = value.trim();
+    if role == "user" {
+        if [
+            "<environment_context>",
+            "# AGENTS.md instructions",
+            "<user_instructions>",
+            "<turn_aborted>",
+            "<local-command-",
+            "<command-name>",
+            "<system-reminder>",
+        ]
+        .iter()
+        .any(|s| text.starts_with(s))
+        {
+            return None;
+        }
+        if text.starts_with("# Files mentioned by the user:") {
+            text = text.split_once("## My request:")?.1.trim();
+        }
+        if text.starts_with("# Context from my IDE setup:") {
+            text = text.split_once("## My request for Codex:")?.1.trim();
+        }
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 fn visible(provider: Provider, row: &Value) -> Option<(Message, bool)> {
     let kind = row["type"].as_str()?;
     let mut fallback = false;
@@ -248,7 +276,10 @@ fn visible(provider: Provider, row: &Value) -> Option<(Message, bool)> {
             }
         }
         Provider::Claude => {
-            if row["isMeta"] == true || row["isSidechain"] == true || row["message"]["role"] != kind
+            if row["isMeta"] == true
+                || row["isSidechain"] == true
+                || row["isCompactSummary"] == true
+                || row["message"]["role"] != kind
             {
                 return None;
             }
@@ -259,7 +290,7 @@ fn visible(provider: Provider, row: &Value) -> Option<(Message, bool)> {
         return None;
     }
     let text = match content {
-        Value::String(s) => s.to_owned(),
+        Value::String(s) => visible_text(role, s)?.to_owned(),
         Value::Array(items) => items
             .iter()
             .filter(|x| {
@@ -268,38 +299,18 @@ fn visible(provider: Provider, row: &Value) -> Option<(Message, bool)> {
                     Some("text" | "input_text" | "output_text")
                 )
             })
-            .filter_map(|x| x["text"].as_str())
+            .filter_map(|x| visible_text(role, x["text"].as_str()?))
             .collect::<Vec<_>>()
             .join("\n"),
         _ => return None,
     };
-    let mut text = text.trim();
-    if role == "user" {
-        if [
-            "<environment_context>",
-            "# AGENTS.md instructions",
-            "<user_instructions>",
-            "<turn_aborted>",
-            "<local-command-",
-            "<command-name>",
-            "<system-reminder>",
-        ]
-        .iter()
-        .any(|s| text.starts_with(s))
-        {
-            return None;
-        }
-        if text.starts_with("# Files mentioned by the user:") {
-            text = text.split_once("## My request:")?.1.trim();
-        }
-    }
     if text.is_empty() {
         return None;
     }
     Some((
         Message {
             role: role.to_owned(),
-            text: text.to_owned(),
+            text,
         },
         fallback,
     ))
@@ -310,10 +321,26 @@ struct Preview {
     items: VecDeque<Message>,
     size: usize,
     partial: bool,
+    last_fallback: bool,
 }
 
 impl Preview {
-    fn push(&mut self, item: Message) {
+    fn push(&mut self, item: Message, fallback: bool) {
+        if item.text.len() > MAX_PREVIEW {
+            self.partial = true;
+            return;
+        }
+        // 同一方连续发言时优先保留 response_item，兼容 event_msg 先到或后到。
+        // 只处理这一段，不丢弃前几轮旧格式的问答或另一方仅有的记录。
+        if self.last_fallback != fallback {
+            while self.items.back().is_some_and(|last| last.role == item.role) {
+                if fallback {
+                    return;
+                }
+                self.size -= self.items.pop_back().unwrap().text.len();
+            }
+        }
+        self.last_fallback = fallback;
         self.size += item.text.len();
         self.items.push_back(item);
         while self.size > MAX_PREVIEW || self.items.len() > 500 {
@@ -346,8 +373,7 @@ fn transcript(provider: Provider, root: &Path, id: &str) -> Result<Transcript, &
     if partial {
         reader.skip_until(b'\n').map_err(|_| READ_ERROR)?;
     }
-    let mut primary = Preview::default();
-    let mut events = Preview::default();
+    let mut preview = Preview::default();
     let mut buf = Vec::new();
     loop {
         buf.clear();
@@ -370,18 +396,9 @@ fn transcript(provider: Provider, root: &Path, id: &str) -> Result<Transcript, &
             continue;
         };
         if let Some((msg, fallback)) = visible(provider, &value) {
-            if fallback {
-                events.push(msg)
-            } else {
-                primary.push(msg)
-            }
+            preview.push(msg, fallback);
         }
     }
-    let preview = if primary.items.is_empty() {
-        events
-    } else {
-        primary
-    };
     if preview.items.is_empty() {
         return Err("empty");
     }
@@ -486,6 +503,61 @@ mod tests {
         assert_eq!(data.messages[0].text, "结果呢？");
         assert_eq!(data.messages[1].text, "新结果");
         assert!(!data.partial);
+    }
+
+    #[test]
+    fn mixed_codex_formats_keep_both_speakers_and_adjacent_turns_once() {
+        let root = Fixture::new();
+        root.log(DATE, &format!("rollout-2026-12-19T14-00-00-{ID}"), &[
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"旧问题"}}),
+            json!({"type":"event_msg","payload":{"type":"agent_message","message":"旧回答"}}),
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"仅事件有问题"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":"新回答"}}),
+            json!({"type":"event_msg","payload":{"type":"agent_message","message":"新回答"}}),
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"重复问题"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":"原始问题"}}),
+            json!({"type":"event_msg","payload":{"type":"agent_message","message":"仅事件有回答"}}),
+        ]);
+        let result = transcript(Provider::Codex, &root.0, ID).unwrap();
+        let texts: Vec<_> = result.messages.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "旧问题",
+                "旧回答",
+                "仅事件有问题",
+                "新回答",
+                "原始问题",
+                "仅事件有回答"
+            ]
+        );
+        assert!(!result.partial);
+    }
+
+    #[test]
+    fn only_the_visible_parts_of_multipart_questions_reach_the_preview() {
+        let claude = json!({"type":"user","message":{"role":"user","content":[
+            {"type":"text","text":"<system-reminder>before</system-reminder>"},
+            {"type":"text","text":"保留问题"},
+            {"type":"text","text":"  <system-reminder>after</system-reminder>"},
+            {"type":"tool_result","content":"private"},
+            {"type":"text","text":"和补充"}
+        ]}});
+        assert_eq!(
+            visible(Provider::Claude, &claude).unwrap().0.text,
+            "保留问题\n和补充"
+        );
+        let summary = json!({"type":"user","isCompactSummary":true,"message":{"role":"user","content":"private"}});
+        assert!(visible(Provider::Claude, &summary).is_none());
+        let codex = json!({"type":"response_item","payload":{"type":"message","role":"user","content":[
+            {"type":"input_text","text":"# Context from my IDE setup:\nprivate\n## My request for Codex:\n实验怎么做？"},
+            {"type":"input_text","text":"<environment_context>private"},
+            {"type":"input_text","text":"# Files mentioned by the user:\nprivate\n## My request:\n列出对照。"}
+        ]}});
+        assert_eq!(
+            visible(Provider::Codex, &codex).unwrap().0.text,
+            "实验怎么做？\n列出对照。"
+        );
     }
 
     #[test]
