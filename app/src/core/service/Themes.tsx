@@ -95,12 +95,13 @@ export namespace Themes {
       styleEl.id = "pg-theme";
       document.head.appendChild(styleEl);
     }
-    styleEl.innerHTML = `
+    const css = `
       :root {
         color-scheme: ${type || "light"};
         ${convertThemeToCSS(themeContent)}
       }
     `;
+    if (styleEl.textContent !== css) styleEl.textContent = css;
   }
 
   export async function ids() {

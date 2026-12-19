@@ -1,82 +1,101 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { runThemeTransition } from "./themeTransition";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const write = vi.hoisted(() => vi.fn<(key: string, value: unknown) => Promise<void>>().mockResolvedValue(undefined));
+vi.mock("@tauri-apps/plugin-store", () => ({
+  LazyStore: class {
+    async init() {}
+    async entries() {
+      return [];
+    }
+    set = write;
+    async save() {}
+  },
+}));
+vi.mock("@/core/Project", () => ({ service: () => (target: unknown) => target }));
+vi.mock("@/components/ui/dialog", () => ({ Dialog: { confirm: vi.fn() } }));
+vi.mock("@/utils/platform", () => ({ isMac: false }));
+vi.mock("@/utils/font", () => ({ camelCaseToDashCase: (key: string) => key }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
+import ThemeModeSwitch from "@/components/theme-mode-switch";
+import { Settings } from "@/core/service/Settings";
+import { Themes } from "@/core/service/Themes";
+import { StageStyleManager } from "@/core/service/feedbackService/stageStyle/StageStyleManager";
+import { watchThemeSettings } from "./themeTransition";
+
+let unwatch: () => void;
+beforeEach(() => {
+  Settings.themeMode = "light";
+  Settings.theme = Settings.lightTheme = "research-light";
+  Settings.darkTheme = "research-dark";
+  unwatch = watchThemeSettings();
+  write.mockClear();
+});
 afterEach(() => {
+  unwatch();
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-  delete (Element.prototype as Partial<Element>).animate;
   delete (document as Partial<Document>).startViewTransition;
 });
 
-describe("theme ripple", () => {
-  it.each([1, 2, 3, 25, 26])("overlaps %s ripples with one snapshot pair and preserves the final theme", async (clicks) => {
-    vi.stubGlobal("innerWidth", 1200);
-    vi.stubGlobal("innerHeight", 800);
-    vi.stubGlobal("matchMedia", () => ({ matches: false }));
-    let finish!: () => void;
-    const finished = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    const update = vi.fn();
-    const animations: { onfinish?: () => void; cancel: ReturnType<typeof vi.fn> }[] = [];
-    Element.prototype.animate = vi.fn(() => {
-      const animation = { cancel: vi.fn() };
-      animations.push(animation);
-      return animation;
-    }) as any;
-    document.startViewTransition = vi.fn((callback: any) => {
-      callback();
-      return { ready: Promise.resolve(), finished, updateCallbackDone: Promise.resolve(), skipTransition: finish };
-    }) as any;
-    const task = runThemeTransition({ x: 1100, y: 30 }, update);
-    await Promise.resolve();
-    const frames = vi.mocked(Element.prototype.animate).mock.calls[0][0] as { r: string[] };
-    expect(parseFloat(frames.r[1])).toBeGreaterThan(Math.hypot(1100, 770));
-    expect(document.documentElement.dataset.themeTransition).toBe("ripple");
-    for (let i = 1; i < clicks; i++) void runThemeTransition({ x: 1100, y: 30 }, update);
-    expect(document.querySelectorAll("#pg-theme-ripple-mask circle")).toHaveLength(clicks);
-    expect(document.startViewTransition).toHaveBeenCalledOnce();
-    expect(update).toHaveBeenCalledOnce();
-    for (const [index, animation] of animations.entries()) {
-      animation.onfinish!();
-      expect(document.querySelectorAll("#pg-theme-ripple-mask circle")).toHaveLength(clicks - index);
-    }
-    await task;
-    expect(update).toHaveBeenCalledTimes(clicks % 2 ? 1 : 2);
-    expect(document.documentElement.dataset.themeTransition).toBeUndefined();
-    expect(document.getElementById("pg-theme-ripple-mask")).toBeNull();
-  });
-
-  it("switches immediately without snapshot support", async () => {
-    const update = vi.fn();
-    await runThemeTransition({ x: 0, y: 0 }, update);
-    expect(update).toHaveBeenCalledOnce();
-  });
-
-  it("respects reduced motion", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+describe("theme switching", () => {
+  it("applies every click immediately without a window snapshot or waiting for an animation", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     document.startViewTransition = vi.fn();
-    const update = vi.fn();
-    await runThemeTransition({ x: 0, y: 0 }, update);
-    expect(update).toHaveBeenCalledOnce();
-    expect(document.startViewTransition).not.toHaveBeenCalled();
+    const host = document.createElement("div");
+    const view = createRoot(host);
+    try {
+      await act(async () => view.render(createElement(ThemeModeSwitch)));
+      const button = host.querySelector("button")!;
+      const measure = vi.spyOn(button, "getBoundingClientRect");
+      await act(async () => {
+        for (let i = 0; i < 25; i++) {
+          button.click();
+          const mode = i % 2 ? "light" : "dark";
+          expect(Settings.theme).toBe("research-" + mode);
+          expect(document.getElementById("pg-theme")?.textContent).toContain("color-scheme: " + mode);
+        }
+      });
+      expect(button.getAttribute("aria-label")).toBe("themeMode.toLight");
+      expect(measure).not.toHaveBeenCalled();
+      expect(document.startViewTransition).not.toHaveBeenCalled();
+      expect(write.mock.calls.filter(([key]) => key === "lightTheme" || key === "darkTheme")).toHaveLength(0);
+    } finally {
+      await act(async () => view.unmount());
+    }
   });
 
-  it("cleans up after a skipped snapshot", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: false }));
-    const skip = vi.fn();
-    document.startViewTransition = vi.fn((callback: any) => {
-      callback();
-      return {
-        ready: Promise.reject(new Error("hidden")),
-        finished: Promise.resolve(),
-        updateCallbackDone: Promise.resolve(),
-        skipTransition: skip,
-      };
-    }) as any;
-    await runThemeTransition({ x: 0, y: 0 }, vi.fn());
-    expect(skip).toHaveBeenCalledOnce();
-    expect(document.documentElement.dataset.themeTransition).toBeUndefined();
+  it("remembers a custom theme without recursively applying it", () => {
+    Settings.theme = "light";
+    expect(write.mock.calls).toEqual([
+      ["theme", "light"],
+      ["lightTheme", "light"],
+    ]);
+    Settings.themeMode = "dark";
+    Settings.themeMode = "light";
+    expect(Settings.theme).toBe("light");
+  });
+
+  it("does not replace an unchanged style when a shortcut reapplies the selected theme", () => {
+    const style = document.getElementById("pg-theme")!;
+    const previous = style.firstChild;
+    Themes.applyThemeById(Settings.theme);
+    expect(style.firstChild).toBe(previous);
+  });
+
+  it("does not update closed boards or an unmounted app", () => {
+    const board = new StageStyleManager();
+    const initial = board.currentStyle;
+    Settings.themeMode = "dark";
+    const dark = board.currentStyle;
+    expect(dark).not.toBe(initial);
+    board.dispose();
+    Settings.themeMode = "light";
+    expect(board.currentStyle).toBe(dark);
+    unwatch();
+    Settings.themeMode = "dark";
+    expect(Settings.theme).toBe("research-light");
   });
 });
