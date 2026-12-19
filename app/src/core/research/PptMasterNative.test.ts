@@ -26,6 +26,7 @@ describe("Edit Native PPTX prompt", () => {
 
   it("keeps the native authoring and export commands in order and verifies the printed export", () => {
     const text = nativeInstructions(runtime, "produce");
+    expect(text).toContain("-X utf8");
     const commands = [
       "ppt-master.roundtrip-page-plan.v1",
       "labweave_native/notes/<stem>.md",

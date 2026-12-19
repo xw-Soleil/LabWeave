@@ -1,7 +1,7 @@
 import { readDir } from "@tauri-apps/plugin-fs";
 import { z } from "zod";
 import type { ReportFiles } from "./ResearchReport";
-import { readSlideDeck } from "./SlideDeck";
+import { readSlideCount, readSlideDeck } from "./SlideDeck";
 
 export const MAX_MASTER_PPTX_BYTES = 96 * 1024 * 1024;
 const fingerprint = z.object({
@@ -119,7 +119,7 @@ async function verifyNative(
     return;
   const original = await io.read(project + "/sources/source.pptx", MAX_MASTER_PPTX_BYTES);
   if (original.length !== reference.length || !original.every((byte, i) => byte === reference[i])) return;
-  const sourceCount = (await readSlideDeck(reference)).slides.length;
+  const sourceCount = await readSlideCount(reference);
   if (!plan && sourceCount !== total) return;
   const nativePages: { source: number; status: "reused" | "edited" }[] = [];
   for (const [i, doc] of documents.entries()) {

@@ -37,7 +37,7 @@ export function nativeInstructions(runtime: Runtime, stage: "summary" | "outline
     "scripts/svg_authoring_view.py labweave_native/authoring-svg-flat --refresh-summary",
     "scripts/svg_quality_checker.py labweave_native --roundtrip --json",
     "scripts/svg_to_pptx.py labweave_native --roundtrip --native-charts-and-tables --primary-language zh-CN",
-    "使用默认导出名。下列 <输出> 替换为上一步打印的 labweave_native/exports/ 下 .pptx 路径，<stem> 替换为该文件去掉扩展名的名称。将交付检查的标准输出以 UTF-8 保存。",
+    "使用默认导出名。下列 <输出> 替换为上一步打印的 labweave_native/exports/ 下 .pptx 路径，<stem> 替换为该文件去掉扩展名的名称。将交付检查的标准输出以 UTF-8 保存。Windows 请给专用 Python 加 -X utf8，用 cmd.exe 重定向原始字节，避免 Windows PowerShell 5 默认写为 UTF-16。",
     "scripts/pptx_delivery_check.py <输出> > labweave_native/validation/<stem>.delivery.json",
     "scripts/source_to_md/ppt_to_md.py <输出> -o labweave_native/validation/readback.md",
     "对照确认稿检查读回的标题、关键数字、替换文本、页序、讲稿和输出统计，披露警告、未能保留的功能和待核实处。保留所有 validation 文件。若无法通过检查，报告具体阻碍并等待修正，不改走其他流程。",
