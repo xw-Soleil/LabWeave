@@ -17,13 +17,62 @@ const quality = z.object({
   source_fingerprint: fingerprint,
 });
 const passed = z.literal("passed");
+const index = z.number().int().positive();
+const count = z.number().int().nonnegative();
+const file = z.object({ path: z.string(), bytes: index });
 const postflight = z.object({
   schema: z.literal("ppt-master.pptx-postflight-report.v1"),
   status: z.enum(["passed", "passed-with-warnings"]),
-  output: z.object({ path: z.string(), bytes: z.number().int().positive() }),
-  source: z.object({ svg_slide_count: z.number().int().positive(), fingerprint }),
+  output: file,
+  source: z.object({ svg_slide_count: index, fingerprint, authoring_roundtrip: z.unknown().optional() }),
   checks: z.object({ zip_integrity: passed, slide_count: passed, quality_gate: passed }),
 });
+const nativeQuality = quality.extend({ canonical_authoring: z.literal(false), target: z.string() });
+const nativeReport = z.object({
+  checks: z.object({ authoring_roundtrip: z.literal("materialized-from-flat-authoring") }),
+  quality: z.object({ source_match: passed }),
+  source: z.object({
+    authoring_roundtrip: z.object({
+      schema: z.literal("ppt-master.authoring-roundtrip-materialization.v1"),
+      authoring_root: z.string(),
+      materialized_slide_count: index,
+      page_plan: z
+        .object({
+          schema: z.literal("ppt-master.roundtrip-page-plan.v1"),
+          output_pages: index,
+          pages: z.array(z.object({ output_index: index, source_slide: index, svg: z.string() })),
+        })
+        .nullable(),
+      documents: z.array(z.object({ file: z.string(), source_slide: index })),
+      source_slide_passthrough: z.object({ count, slides: z.array(index) }),
+      export_summary: z.object({
+        output_pages: index,
+        passthrough: count,
+        cloned_passthrough: count,
+        patched: count,
+        rebuilt: count,
+      }),
+    }),
+  }),
+});
+const delivery = z.object({
+  schema: z.literal("ppt-master.pptx-delivery-check.v1"),
+  status: z.enum(["passed", "passed-with-advisories"]),
+  file,
+  package: z.object({ zip_integrity: passed }),
+  slides: z.object({ count: index }),
+  errors: z.array(z.unknown()).max(0),
+  advisories: z.array(z.unknown()),
+});
+const readback = z.object({
+  schema: z.literal("ppt-master.source_to_md.profile.v1"),
+  converter: z.literal("ppt_to_md.py"),
+  source: z.object({ path: z.string(), size_bytes: index }),
+  outputs: z.object({ markdown: z.literal("readback.md") }),
+  warnings: z.array(z.unknown()),
+});
+
+type Expected = { route: "generate" } | { route: "native"; reference: Uint8Array };
 
 async function json(io: ReportFiles, path: string) {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await io.read(path))) as unknown;
@@ -42,13 +91,80 @@ function outputPathKey(path: string) {
   return path.replace(/^\/private\/(?=(?:var|tmp)\/)/, "/");
 }
 
+// 以导出报告为准。只改备注或动效时可见对象仍是沿用，复制后改图也能识别为修改。
+async function verifyNative(
+  io: ReportFiles,
+  project: string,
+  stem: string,
+  report: z.infer<typeof postflight>,
+  rawReport: unknown,
+  reference: Uint8Array,
+) {
+  const { source, output } = report;
+  const total = source.svg_slide_count;
+  const native = nativeReport.parse(rawReport).source.authoring_roundtrip;
+  const { documents, page_plan: plan, export_summary: summary, source_slide_passthrough: reuse } = native;
+  const reused = new Set(reuse.slides);
+  if (
+    outputPathKey(native.authoring_root) !== outputPathKey(project + "/authoring-svg-flat") ||
+    native.materialized_slide_count !== total ||
+    documents.length !== total ||
+    new Set(documents.map((doc) => doc.file)).size !== total ||
+    summary.output_pages !== total ||
+    summary.passthrough + summary.cloned_passthrough + summary.patched + summary.rebuilt !== total ||
+    reused.size !== reuse.count ||
+    reuse.slides.some((page) => page > total) ||
+    (plan && (plan.output_pages !== total || plan.pages.length !== total))
+  )
+    return;
+  const original = await io.read(project + "/sources/source.pptx", MAX_MASTER_PPTX_BYTES);
+  if (original.length !== reference.length || !original.every((byte, i) => byte === reference[i])) return;
+  const sourceCount = (await readSlideDeck(reference)).slides.length;
+  if (!plan && sourceCount !== total) return;
+  const nativePages: { source: number; status: "reused" | "edited" }[] = [];
+  for (const [i, doc] of documents.entries()) {
+    const page = plan?.pages[i];
+    if (
+      doc.source_slide > sourceCount ||
+      (page
+        ? page.output_index !== i + 1 || page.source_slide !== doc.source_slide || page.svg !== doc.file
+        : doc.source_slide !== i + 1)
+    )
+      return;
+    nativePages.push({ source: doc.source_slide, status: reused.has(i + 1) ? "reused" : "edited" });
+  }
+  const validation = project + "/validation/";
+  const check = delivery.parse(await json(io, validation + stem + ".delivery.json"));
+  const profile = readback.parse(await json(io, validation + "readback.conversion_profile.json"));
+  if (
+    outputPathKey(check.file.path) !== outputPathKey(output.path) ||
+    check.file.bytes !== output.bytes ||
+    check.slides.count !== total ||
+    outputPathKey(profile.source.path) !== outputPathKey(output.path) ||
+    profile.source.size_bytes !== output.bytes
+  )
+    return;
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(await io.read(validation + "readback.md"));
+  if (
+    !text.includes("- Source: `" + stem + ".pptx`") ||
+    Number(text.match(/^- Total slides: (\d+)\s*$/m)?.[1]) !== total
+  )
+    return;
+  return {
+    nativePages,
+    warnings: check.status !== "passed" || check.advisories.length > 0 || profile.warnings.length > 0,
+  };
+}
+
 /** 不接受回复中的路径。只读本次工作目录内官方工具的输出，并与这次源稿的检查记录对照。 */
-export async function readMasterDelivery(io: ReportFiles, cwd: string) {
+export async function readMasterDelivery(io: ReportFiles, cwd: string, expected?: Expected) {
   if (!(await io.exists(cwd))) return;
   const folders = (await readDir(cwd)).filter(
     (entry) => entry.isDirectory && !entry.isSymlink && /^labweave_[a-zA-Z0-9_-]+$/.test(entry.name),
   );
   if (folders.length !== 1) return;
+  const native = folders[0].name === "labweave_native";
+  if (expected && native !== (expected.route === "native")) return;
   const project = cwd + "/" + folders[0].name;
   const exportsPath = project + "/exports";
   if (!(await io.exists(exportsPath))) return;
@@ -60,16 +176,32 @@ export async function readMasterDelivery(io: ReportFiles, cwd: string) {
   if (!latest) return;
   const stem = latest.slice(0, -5);
   const validation = project + "/validation/";
-  const check = quality.parse(await json(io, validation + "svg_quality_report.json"));
-  const report = postflight.parse(await json(io, validation + stem + ".report.json"));
+  const check = (native ? nativeQuality : quality).parse(await json(io, validation + "svg_quality_report.json"));
+  const rawReport = await json(io, validation + stem + ".report.json");
+  const report = postflight.parse(rawReport);
   const { source, output } = report;
   const outputPath = exportsPath + "/" + latest;
   if (
+    (!native && source.authoring_roundtrip != null) ||
+    (!check.canonical_authoring && outputPathKey(check.target) !== outputPathKey(project)) ||
     outputPathKey(output.path) !== outputPathKey(outputPath) ||
     source.fingerprint.digest !== check.source_fingerprint.digest ||
     source.fingerprint.file_count !== check.source_fingerprint.file_count
   )
     return;
+  const roundtrip = native
+    ? await verifyNative(
+        io,
+        project,
+        stem,
+        report,
+        rawReport,
+        expected?.route === "native"
+          ? expected.reference
+          : await io.read(cwd + "/reference.pptx", MAX_MASTER_PPTX_BYTES),
+      )
+    : undefined;
+  if (native && !roundtrip) return;
   const bytes = await io.read(outputPath, MAX_MASTER_PPTX_BYTES);
   if (bytes.length !== output.bytes) return;
   const { slides } = await readSlideDeck(bytes);
@@ -78,7 +210,8 @@ export async function readMasterDelivery(io: ReportFiles, cwd: string) {
     bytes,
     notes: slides.map((s) => s.notes),
     receipt: stem,
-    warnings: report.status === "passed-with-warnings",
+    warnings: report.status === "passed-with-warnings" || !!roundtrip?.warnings,
+    ...(roundtrip && { nativePages: roundtrip.nativePages }),
   };
 }
 

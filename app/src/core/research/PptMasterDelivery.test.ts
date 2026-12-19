@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_MASTER_PPTX_BYTES, readMasterDelivery } from "./PptMasterDelivery";
@@ -48,9 +48,9 @@ const directory = (name: string) => ({ name, isDirectory: true, isFile: false, i
 const file = (name: string) => ({ name, isDirectory: false, isFile: true, isSymlink: false });
 
 // 只替换桌面文件接口。路径检查、报告解析、PPTX 解包、页数与备注提取都用正式实现。
-function fixture(root = "/var/work", bytes = deck) {
+function fixture(root = "/var/work", bytes = deck, projectName = folder) {
   const cwd = root + "/job";
-  const project = cwd + "/" + folder;
+  const project = cwd + "/" + projectName;
   const exportsDir = project + "/exports";
   const validation = project + "/validation";
   const pptx = exportsDir + "/" + filename;
@@ -72,7 +72,7 @@ function fixture(root = "/var/work", bytes = deck) {
     source: { svg_slide_count: 4, fingerprint },
     checks: { zip_integrity: "passed", slide_count: "passed", quality_gate: "passed" },
   };
-  const projects = [directory(folder)];
+  const projects = [directory(projectName)];
   const files = [file(filename)];
   const links = new Set<string>();
   const sizes = new Map([
@@ -92,15 +92,135 @@ function fixture(root = "/var/work", bytes = deck) {
     if (path === exportsDir) return files;
     throw new Error("unexpected directory");
   });
+  const extra = new Map<string, unknown>();
+  function put(path: string, value: unknown) {
+    extra.set(path, value);
+    sizes.set(path, ArrayBuffer.isView(value) ? value.byteLength : 1024);
+  }
   disk.readFile.mockImplementation(async (path: string) => {
     if (path === pptx) return bytes;
     if (path === qualityFile) return new TextEncoder().encode(JSON.stringify(quality));
     if (path === reportFile) return new TextEncoder().encode(JSON.stringify(report));
+    if (extra.has(path)) {
+      const value = extra.get(path);
+      return ArrayBuffer.isView(value) ? value : new TextEncoder().encode(JSON.stringify(value));
+    }
     throw new Error("unexpected file");
   });
-  const read = async () => readMasterDelivery(await outputDependencies(root), cwd);
-  return { quality, report, projects, files, links, sizes, pptx, read };
+  const read = async (expected?: Parameters<typeof readMasterDelivery>[2]) =>
+    readMasterDelivery(await outputDependencies(root), cwd, expected);
+  return { quality, report, projects, files, links, sizes, pptx, read, cwd, project, validation, put };
 }
+
+function nativeFixture() {
+  const job = fixture(undefined, deck, "labweave_native");
+  const { quality, project, validation, report, put, cwd } = job;
+  quality.canonical_authoring = false;
+  const documents = [1, 3, 3, 4].map((source_slide, i) => ({ source_slide, file: "page_" + i + ".svg" }));
+  const plan = {
+    schema: "ppt-master.roundtrip-page-plan.v1",
+    output_pages: 4,
+    pages: documents.map(({ file, source_slide }, i) => ({ output_index: i + 1, source_slide, svg: file })),
+  };
+  const native = {
+    schema: "ppt-master.authoring-roundtrip-materialization.v1",
+    authoring_root: project + "/authoring-svg-flat",
+    materialized_slide_count: 4,
+    page_plan: plan,
+    documents,
+    source_slide_passthrough: { count: 3, slides: [1, 2, 4] },
+    export_summary: { output_pages: 4, passthrough: 0, cloned_passthrough: 2, patched: 1, rebuilt: 1 },
+  };
+  Object.assign(report.source, { authoring_roundtrip: native });
+  Object.assign(report, { quality: { source_match: "passed" } });
+  Object.assign(report.checks, { authoring_roundtrip: "materialized-from-flat-authoring" });
+  const delivery = {
+    schema: "ppt-master.pptx-delivery-check.v1",
+    status: "passed",
+    file: { ...report.output },
+    package: { zip_integrity: "passed" },
+    slides: { count: 4 },
+    errors: [] as string[],
+    advisories: [] as string[],
+  };
+  const profile = {
+    schema: "ppt-master.source_to_md.profile.v1",
+    converter: "ppt_to_md.py",
+    source: { path: job.pptx, size_bytes: deck.length },
+    outputs: { markdown: "readback.md" },
+    warnings: [] as string[],
+  };
+  put(cwd + "/reference.pptx", deck);
+  put(project + "/sources/source.pptx", deck);
+  put(validation + "/" + stem + ".delivery.json", delivery);
+  put(validation + "/readback.conversion_profile.json", profile);
+  put(validation + "/readback.md", new TextEncoder().encode("- Source: `" + filename + "`\n- Total slides: 4\n"));
+  return { ...job, native, plan, delivery, profile };
+}
+
+describe("PPT Master Edit Native PPTX", () => {
+  it("records page provenance in output order, including a duplicated page and a patched page", async () => {
+    const job = nativeFixture();
+    job.delivery.status = "passed-with-advisories";
+    const result = await job.read({ route: "native", reference: deck });
+    expect(result?.warnings).toBe(true);
+    expect(result?.nativePages).toEqual([
+      { source: 1, status: "reused" },
+      { source: 3, status: "reused" },
+      { source: 3, status: "edited" },
+      { source: 4, status: "reused" },
+    ]);
+    expect((await job.read())?.nativePages).toEqual(result?.nativePages);
+  });
+
+  it("accepts the original order without a page plan only for an unchanged roster", async () => {
+    const job = nativeFixture();
+    Object.assign(job.native, { page_plan: null });
+    expect(await job.read()).toBeUndefined();
+    job.native.documents[1].source_slide = 2;
+    expect((await job.read())?.nativePages?.[1]).toEqual({ source: 2, status: "reused" });
+  });
+
+  it("requires the selected route and the exact original package", async () => {
+    expect(await fixture().read({ route: "native", reference: deck })).toBeUndefined();
+    const job = nativeFixture();
+    expect(await job.read({ route: "generate" })).toBeUndefined();
+    expect(await job.read({ route: "native", reference: deck.slice().reverse() })).toBeUndefined();
+    job.links.add(job.project + "/sources/source.pptx");
+    await expect(job.read()).rejects.toThrow("researchReport.unsafeOutput");
+  });
+
+  it("rejects wrong counts, plans, source mappings and foreign authoring roots", async () => {
+    const job = nativeFixture();
+    job.native.export_summary.rebuilt = 0;
+    expect(await job.read()).toBeUndefined();
+    job.native.export_summary.rebuilt = 1;
+    job.plan.pages[0].source_slide = 2;
+    expect(await job.read()).toBeUndefined();
+    job.plan.pages[0].source_slide = job.native.documents[0].source_slide = 99;
+    expect(await job.read()).toBeUndefined();
+    job.plan.pages[0].source_slide = job.native.documents[0].source_slide = 1;
+    job.native.authoring_root = "/other/authoring-svg-flat";
+    expect(await job.read()).toBeUndefined();
+    expect(disk.readFile).not.toHaveBeenCalledWith(job.pptx);
+  });
+
+  it("requires successful delivery and matching read-back checks from this exact export", async () => {
+    const job = nativeFixture();
+    job.delivery.errors.push("invalid relationship");
+    await expect(job.read()).rejects.toThrow();
+    job.delivery.errors = [];
+    job.delivery.file.bytes++;
+    expect(await job.read()).toBeUndefined();
+    job.delivery.file.bytes--;
+    job.profile.source.path = "/other/export.pptx";
+    expect(await job.read()).toBeUndefined();
+    job.profile.source.path = job.pptx;
+    job.put(job.validation + "/readback.md", new TextEncoder().encode("old export"));
+    expect(await job.read()).toBeUndefined();
+    expect(disk.readFile).not.toHaveBeenCalledWith(job.pptx);
+  });
+});
 
 describe("PPT Master delivery", () => {
   it("reads the latest checked package and preserves its notes and warnings", async () => {
@@ -228,4 +348,35 @@ it.skipIf(!sample)("accepts an official PPT Master export and its two validation
   expect(result?.bytes).toBe(bytes);
   expect(result?.notes).toHaveLength(report.source.svg_slide_count);
   expect(result?.warnings).toBe(report.status === "passed-with-warnings");
+});
+
+// 直接回放官方 Edit Native 输出，不映射路径，不改写导出或校验报告。
+const nativeSample = process.env.LABWEAVE_NATIVE_PPTX;
+it.skipIf(!nativeSample)("verifies an official round-trip export, checks and Markdown read-back", async () => {
+  const cwd = dirname(dirname(dirname(nativeSample!)));
+  const reference = new Uint8Array(await readFile(join(cwd, "reference.pptx")));
+  disk.exists.mockImplementation(async (path: string) => !!(await lstat(path).catch(() => undefined)));
+  disk.lstat.mockImplementation(async (path: string) => {
+    const info = await lstat(path);
+    return {
+      isDirectory: info.isDirectory(),
+      isFile: info.isFile(),
+      size: info.size,
+      isSymlink: info.isSymbolicLink(),
+    };
+  });
+  disk.readDir.mockImplementation(async (path: string) =>
+    (await readdir(path, { withFileTypes: true })).map((entry) => ({
+      name: entry.name,
+      isDirectory: entry.isDirectory(),
+      isFile: entry.isFile(),
+      isSymlink: entry.isSymbolicLink(),
+    })),
+  );
+  disk.readFile.mockImplementation(async (path: string) => new Uint8Array(await readFile(path)));
+  const result = await readMasterDelivery(await outputDependencies(dirname(cwd)), cwd, { route: "native", reference });
+  expect(result?.receipt).toBe(basename(nativeSample!, ".pptx"));
+  expect(result?.nativePages?.length).toBeGreaterThan(0);
+  expect(result?.notes).toHaveLength(result!.nativePages!.length);
+  expect(result?.bytes).toEqual(new Uint8Array(await readFile(nativeSample!)));
 });

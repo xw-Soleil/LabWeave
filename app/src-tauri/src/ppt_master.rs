@@ -11,6 +11,8 @@ use tauri_plugin_http::reqwest;
 
 // The UI cannot supply a URL, script, interpreter or extraction directory.
 const VERSION: &str = "7.3.0";
+// The same upstream archive can gain new LabWeave features and dependencies.
+const ENV_VERSION: &str = "7.3.0-plot1";
 const ARCHIVE: &str =
     "https://github.com/hugohe3/ppt-master/releases/download/v7.3.0/ppt-master-skill-v7.3.0.zip";
 const SHA256: &str = "772807d6cc1b5c3ec5c95736d3e545007a7175f5e282663201cdc4dab7d3606a";
@@ -68,9 +70,16 @@ fn ready(base: &Path) -> bool {
             "SKILL.md",
             "scripts/attribution_guard.py",
             "scripts/project_manager.py",
+            "scripts/pptx_to_svg.py",
+            "scripts/svg_authoring_view.py",
             "scripts/svg_quality_checker.py",
             "scripts/svg_to_pptx.py",
+            "scripts/pptx_delivery_check.py",
+            "scripts/source_to_md/ppt_to_md.py",
+            "workflows/routing.md",
+            "workflows/edit-native-pptx.md",
             "workflows/generate-pptx.md",
+            "templates/layouts/layouts_index.json",
         ]
         .iter()
         .all(|file| skill.join(file).is_file())
@@ -114,7 +123,26 @@ fn install(bytes: &[u8], base: &Path, python: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// Install only the core export dependencies, in a dedicated environment. Never
+fn environment_ready(env: &Path, exe: &Path) -> bool {
+    if !env.join("pyvenv.cfg").is_file()
+        || !fs::read_to_string(env.join("ready")).is_ok_and(|s| s == ENV_VERSION)
+    {
+        return false;
+    }
+    // A copied environment may point at a missing interpreter or have missing wheels.
+    let mut probe = Command::new(exe);
+    hide_console(&mut probe);
+    probe
+        .current_dir(env)
+        .args([
+            "-I", "-B", "-c",
+            "import sys, importlib.util as u; sys.exit(not (sys.prefix != sys.base_prefix and all(u.find_spec(m) for m in ('pptx', 'yaml', 'PIL', 'xlsxwriter', 'matplotlib'))))",
+        ])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+// Install the export and scientific plotting dependencies in a dedicated environment. Never
 // run pip against a user's interpreter, or run a package build from source.
 fn interpreter(base: &Path, python: &Path) -> Result<PathBuf, String> {
     let env = base.join("export-env");
@@ -124,7 +152,7 @@ fn interpreter(base: &Path, python: &Path) -> Result<PathBuf, String> {
         "bin/python"
     });
     let marker = env.join("ready");
-    if !marker.is_file() || !exe.is_file() {
+    if !environment_ready(&env, &exe) {
         let mut setup = Command::new(python);
         hide_console(&mut setup);
         if !setup
@@ -160,6 +188,7 @@ fn interpreter(base: &Path, python: &Path) -> Result<PathBuf, String> {
                 "PyYAML>=6,<7",
                 "Pillow>=9",
                 "XlsxWriter>=3,<4",
+                "matplotlib>=3.9,<4",
             ])
             .output()
             .map_err(|_| DEPS)?
@@ -168,7 +197,10 @@ fn interpreter(base: &Path, python: &Path) -> Result<PathBuf, String> {
         {
             return Err(DEPS.into());
         }
-        fs::write(marker, VERSION).map_err(|_| DEPS)?;
+        fs::write(marker, ENV_VERSION).map_err(|_| DEPS)?;
+        if !environment_ready(&env, &exe) {
+            return Err(DEPS.into());
+        }
     }
     Ok(exe)
 }
@@ -255,14 +287,31 @@ mod tests {
         let python = python(LocalAgentManager::default()).unwrap();
         install(&bytes, &base, &python).unwrap();
         assert!(ready(&base));
-        let python = interpreter(&base, &python).unwrap();
-        assert_eq!(interpreter(&base, Path::new("unused")).unwrap(), python);
+        let executable = interpreter(&base, &python).unwrap();
+        let env = base.join("export-env");
+        fs::write(env.join("ready"), VERSION).unwrap();
+        assert!(!environment_ready(&env, &executable));
+        assert_eq!(interpreter(&base, &python).unwrap(), executable);
+        assert_eq!(interpreter(&base, Path::new("unused")).unwrap(), executable);
+        assert!(Command::new(&executable)
+            .env("MPLCONFIGDIR", base.join("plot-cache"))
+            .args(["-I", "-B", "-c", "from matplotlib.figure import Figure; f = Figure(); f.subplots().plot([1,2,3]); f.savefig('plot.png')"])
+            .current_dir(&base)
+            .status()
+            .unwrap()
+            .success());
+        assert!(base.join("plot.png").is_file());
         for script in [
             "attribution_guard.py",
             "project_manager.py",
+            "pptx_to_svg.py",
+            "svg_authoring_view.py",
+            "svg_quality_checker.py",
             "svg_to_pptx.py",
+            "pptx_delivery_check.py",
+            "source_to_md/ppt_to_md.py",
         ] {
-            let mut cmd = Command::new(&python);
+            let mut cmd = Command::new(&executable);
             cmd.arg("-B")
                 .arg(base.join(SKILL).join("scripts").join(script));
             if script != "attribution_guard.py" {
