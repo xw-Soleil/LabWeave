@@ -14,36 +14,34 @@ export class CollisionBoxRenderer {
 
   private get dynamicScale() {
     if (!Settings.enableCollisionBoxAutoWidth) return 1;
-    return this.project.camera.isDefaultZoom() ? this.project.camera.currentScale : 1;
+    const camera = this.project.camera;
+    // 缩到 10% 以下也跟着画布缩小，避免选框突然恢复到 100% 的宽度。
+    return camera.currentScale < 1 || camera.isDefaultZoom() ? camera.currentScale : 1;
   }
 
-  private get reDynamicScale() {
-    if (!Settings.enableCollisionBoxAutoWidth) return 1;
-    return this.project.camera.isDefaultZoom() ? 1 : 1 / this.project.camera.currentScale;
+  private strokeWidth(width: number) {
+    return Math.max(1, width * this.dynamicScale);
   }
 
   private renderRectangleOutline(shape: Rectangle, color: Color, dashed: boolean = false) {
+    const zoom = this.project.camera.currentScale;
+    const padding = Settings.enableCollisionBoxAutoWidth ? Math.max(0.5, 5 * this.dynamicScale) : 5 * zoom;
     const viewRect = new Rectangle(
-      this.project.renderer.transformWorld2View(shape.location.subtract(Vector.same(5 * this.reDynamicScale))),
-      shape.size.add(Vector.same(10 * this.reDynamicScale)).multiply(this.project.camera.currentScale),
+      this.project.renderer.transformWorld2View(shape.location).subtract(Vector.same(padding)),
+      shape.size.multiply(zoom).add(Vector.same(2 * padding)),
     );
+    const radius = Renderer.NODE_ROUNDED_RADIUS + 5 * this.dynamicScale;
     if (dashed) {
       this.project.shapeRenderer.renderDashedRect(
         viewRect,
         Color.Transparent,
         color,
-        2 * this.dynamicScale,
-        Renderer.NODE_ROUNDED_RADIUS + 5 * this.dynamicScale,
-        5 * this.dynamicScale,
+        this.strokeWidth(2),
+        radius,
+        Math.max(2, 5 * this.dynamicScale),
       );
     } else {
-      this.project.shapeRenderer.renderRect(
-        viewRect,
-        Color.Transparent,
-        color,
-        2 * this.dynamicScale,
-        Renderer.NODE_ROUNDED_RADIUS + 5 * this.dynamicScale,
-      );
+      this.project.shapeRenderer.renderRect(viewRect, Color.Transparent, color, this.strokeWidth(2), radius);
     }
   }
 
@@ -62,11 +60,12 @@ export class CollisionBoxRenderer {
         ctx.lineTo(end.x, end.y);
         previousEnd = end;
       }
-      ctx.lineWidth = 8 * this.dynamicScale;
+      ctx.lineWidth = this.strokeWidth(8);
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
       ctx.strokeStyle = color.toString();
-      ctx.setLineDash(dashed ? [5 * this.dynamicScale, 5 * this.dynamicScale] : []);
+      const dash = Math.max(2, 5 * this.dynamicScale);
+      ctx.setLineDash(dashed ? [dash, dash] : []);
       // 一次描边避免半透明线段的端点反复叠色。
       ctx.stroke();
       ctx.restore();
@@ -87,23 +86,23 @@ export class CollisionBoxRenderer {
           (shape.radius + 7.5) * this.project.camera.currentScale,
           Color.Transparent,
           color,
-          10 * this.dynamicScale,
+          this.strokeWidth(10),
         );
       } else if (shape instanceof Line) {
         this.project.curveRenderer.renderSolidLine(
           this.project.renderer.transformWorld2View(shape.start),
           this.project.renderer.transformWorld2View(shape.end),
           color,
-          12 * 2 * this.dynamicScale,
+          this.strokeWidth(24),
         );
       } else if (shape instanceof SymmetryCurve) {
         // shape.endDirection = shape.endDirection.normalize();
         // const size = 15; // 箭头大小
         // shape.end = shape.end.subtract(shape.endDirection.multiply(size / -2));
-        this.project.worldRenderUtils.renderSymmetryCurve(shape, color, 10 * this.dynamicScale);
+        this.project.worldRenderUtils.renderSymmetryCurve(shape, color, this.strokeWidth(10));
         // this.project.curveRenderer.renderBezierCurve(shape.bezier, color, 10 * this.dynamicScale);
       } else if (shape instanceof CubicCatmullRomSpline) {
-        this.project.worldRenderUtils.renderCubicCatmullRomSpline(shape, color, 10 * this.dynamicScale);
+        this.project.worldRenderUtils.renderCubicCatmullRomSpline(shape, color, this.strokeWidth(10));
       }
     }
   }

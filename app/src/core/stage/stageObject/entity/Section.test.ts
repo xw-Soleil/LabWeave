@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import type { Project } from "@/core/Project";
 vi.mock("@/core/Project", () => ({ Project: class {} }));
 vi.mock("@/core/render/canvas2d/renderer", () => ({ Renderer: { FONT_SIZE: 24, NODE_PADDING: 10 } }));
-vi.mock("@/core/service/Settings", () => ({ Settings: {} }));
+vi.mock("@/core/service/Settings", () => ({ Settings: { mouseLeftMode: "selectAndMove" } }));
 vi.mock("@/core/stage/stageObject/abstract/ConnectableEntity", () => ({ ConnectableEntity: class {} }));
 vi.mock("@/core/stage/stageObject/abstract/StageEntity", () => ({ Entity: class {} }));
 vi.mock("@/core/stage/stageObject/association/MutiTargetUndirectedEdge", () => ({
@@ -13,6 +14,30 @@ vi.mock("@/utils/font", () => ({ getTextSize: () => new Vector(50, 24) }));
 import { Section } from "./Section";
 import { MultiTargetUndirectedEdge } from "../association/MutiTargetUndirectedEdge";
 import { CollisionBox } from "../collisionBox/collisionBox";
+
+describe("section resize handles", () => {
+  it("shrinks the visible square and hit area together, then leaves tiny frames draggable", () => {
+    const camera = { currentScale: 1 };
+    const project = { camera, sectionMethods: { isEntityCoveredByBigTitleSection: () => false } } as unknown as Project;
+    const section = new Section(project, { manualBounds: new Rectangle(Vector.getZero(), Vector.same(300)) });
+    section.isSelected = true;
+    const corner = section.rectangle.rightBottom;
+    const outside = (px: number) => corner.add(Vector.same(px / camera.currentScale));
+    expect(section.getResizeHandles()).toHaveLength(8);
+    expect(section.resizeHandleSize).toBe(9);
+    expect(section.findResizeHandle(outside(6))).toEqual({ x: 1, y: 1 });
+
+    camera.currentScale = 0.1;
+    expect(section.getResizeHandles()).toHaveLength(4);
+    expect(section.resizeHandleSize).toBe(5);
+    expect(section.findResizeHandle(outside(4))).toEqual({ x: 1, y: 1 });
+    expect(section.findResizeHandle(outside(6))).toBeNull();
+
+    camera.currentScale = 0.03;
+    expect(section.getResizeHandles()).toHaveLength(0);
+    expect(section.findResizeHandle(corner)).toBeNull();
+  });
+});
 
 describe("section enclosure bounds", () => {
   it.each(["convex", "circle"])("includes internal %s outlines but excludes crossing edges", (renderType) => {

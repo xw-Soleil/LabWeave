@@ -238,6 +238,15 @@ export class Section extends ConnectableEntity {
     );
   }
 
+  /** 屏幕像素。缩小时收小手柄，50% 以上仍用原来的 9 像素。 */
+  get resizeHandleSize() {
+    return Math.min(9, 4 + 10 * this.project.camera.currentScale);
+  }
+
+  private get resizeHandleReach() {
+    return (this.resizeHandleSize / 2 + 2.5) / this.project.camera.currentScale;
+  }
+
   /**
    * 选中后用来调范围的小方块：四个角，边够长时再加四条边的中点。
    * 只有拖它们才调范围；边框其余地方照旧是挪动整个分组框。
@@ -245,6 +254,8 @@ export class Section extends ConnectableEntity {
   getResizeHandles(): { handle: SectionResizeHandle; location: Vector }[] {
     if (!this.canResize) return [];
     const rect = this.rectangle;
+    // 相邻角点的命中区会重合时，把边框留给拖动整个分组。
+    if (Math.min(rect.width, rect.height) <= 2 * this.resizeHandleReach) return [];
     // 边在屏幕上短于 48 像素时，中点的小方块会和角上的挤在一起
     const room = 48 / this.project.camera.currentScale;
     const handles: { handle: SectionResizeHandle; location: Vector }[] = [];
@@ -274,7 +285,7 @@ export class Section extends ConnectableEntity {
 
   /** 这个位置按在哪个小方块上（比画出来的略大一圈，好点中） */
   findResizeHandle(point: Vector): SectionResizeHandle | null {
-    const reach = 7 / this.project.camera.currentScale;
+    const reach = this.resizeHandleReach;
     const hit = this.getResizeHandles().find(
       ({ location }) => Math.abs(location.x - point.x) <= reach && Math.abs(location.y - point.y) <= reach,
     );
