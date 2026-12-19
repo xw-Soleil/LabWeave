@@ -1,6 +1,7 @@
 import i18next from "i18next";
 import { z } from "zod";
 import { documentPath } from "./DocumentFile";
+import { assertImageSize } from "./ReportImageSafety";
 import type { ReportModel } from "./ReportModel";
 import { notifyResearchFilesChanged, ResearchFolder } from "./ResearchFolder";
 import { askReportModel, outputDependencies } from "./ResearchReport";
@@ -156,24 +157,35 @@ export async function generateSlideGuide(
   for (const batch of batches) {
     signal.throwIfAborted();
     onStart(batch[0].page, batch[batch.length - 1].page);
-    const pictures: ReportImage[] = [];
+    // 每批只保留勾选的二进制。同一张底图跨页复用时，模型也只看一次。
+    const pictures = new Map<Blob, ReportImage>();
     for (const { attached, page } of batch) {
-      for (const id of attached) {
+      for (const [index, id] of attached.entries()) {
         signal.throwIfAborted();
         const { image, width, height } = attachments.get(id)!;
         const blob = images.get(image)!;
-        pictures.push({
+        const previous = pictures.get(blob);
+        if (previous) {
+          attached[index] = previous.id;
+          continue;
+        }
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        signal.throwIfAborted();
+        assertImageSize(bytes);
+        pictures.set(blob, {
           id,
           sourceId: `P${page}`,
           width,
           height,
           filename: `${id}.${blob.type.split("/")[1]}`,
-          bytes: new Uint8Array(await blob.arrayBuffer()),
+          bytes,
         });
       }
     }
     signal.throwIfAborted();
-    const raw = await askReportModel(model, guidePrompt(batch, pages, request.instruction), signal, pictures);
+    const raw = await askReportModel(model, guidePrompt(batch, pages, request.instruction), signal, [
+      ...pictures.values(),
+    ]);
     signal.throwIfAborted();
     onResult(parseGuide(raw, batch));
   }

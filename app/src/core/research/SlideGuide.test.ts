@@ -41,9 +41,12 @@ const slide = (title: string, comments: string[] = []): DeckSlide => ({
     { kind: "picture", image: "logo.svg", alt: "private logo" } as DeckShape,
   ],
 });
-function request(slides: DeckSlide[], ids: string[] = []): GuideRequest {
+const png = new Uint8Array(
+  Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+);
+function request(slides: DeckSlide[], ids: string[] = [], bytes = png): GuideRequest {
   const images = new Map([
-    ["fig.png", new Blob(["A"], { type: "image/png" })],
+    ["fig.png", new Blob([bytes], { type: "image/png" })],
     ["logo.svg", new Blob(["B"], { type: "image/svg+xml" })],
   ]);
   return {
@@ -82,7 +85,7 @@ describe("independent Chinese speaker guide", () => {
     expect(result).toHaveBeenCalledWith([entry(1, [1, 2]), entry(2)]);
     const [model, prompt, , images] = mock.ask.mock.calls[0];
     expect(model).toEqual(job.model);
-    expect(images).toEqual([expect.objectContaining({ id: "P1I1", sourceId: "P1", bytes: new Uint8Array([65]) })]);
+    expect(images).toEqual([expect.objectContaining({ id: "P1I1", sourceId: "P1", bytes: png })]);
     expect(prompt).toContain("Revised");
     expect(prompt).toContain("问题2");
     expect(prompt).toContain("给组内听");
@@ -94,9 +97,42 @@ describe("independent Chinese speaker guide", () => {
   it("does not send unchecked notes, comments, image descriptions or image bytes", async () => {
     mock.ask.mockResolvedValue(response(entry(1)));
     const job = request([slide("Title", ["Teacher comment"])]);
+    const read = vi.spyOn(job.images.get("fig.png")!, "arrayBuffer");
     await generate({ ...job, comments: false });
     expect(mock.ask.mock.calls[0][1]).not.toMatch(/Private|Teacher comment|fig.png|logo.svg/);
     expect(mock.ask.mock.calls[0][3]).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("checks pixel dimensions before the model is called, even for a small compressed attachment", async () => {
+    const bytes = png.slice();
+    new DataView(bytes.buffer).setUint32(16, 999999);
+    new DataView(bytes.buffer).setUint32(20, 999999);
+    await expect(generate(request([slide("Chart")], ["P1I1"], bytes))).rejects.toThrow(
+      "researchReport.assetUnavailable",
+    );
+    expect(mock.ask).not.toHaveBeenCalled();
+  });
+
+  it("reads and sends a reused picture once per batch and refers to it on both selected slides", async () => {
+    const job = request([slide("one"), slide("two")], ["P1I1", "P2I1"]);
+    const read = vi.spyOn(job.images.get("fig.png")!, "arrayBuffer");
+    mock.ask.mockResolvedValue(response(entry(1), entry(2)));
+    await generate(job);
+    expect(read).toHaveBeenCalledOnce();
+    expect(mock.ask.mock.calls[0][3]).toHaveLength(1);
+    expect(mock.ask.mock.calls[0][1].split('"attached":["P1I1"]')).toHaveLength(3);
+  });
+
+  it("does not read later batches before earlier ones finish", async () => {
+    const job = request(
+      [1, 2, 3, 4, 5].map((i) => slide(String(i))),
+      ["P5I1"],
+    );
+    const read = vi.spyOn(job.images.get("fig.png")!, "arrayBuffer");
+    mock.ask.mockRejectedValue(new Error("stopped"));
+    await expect(generate(job)).rejects.toThrow("stopped");
+    expect(read).not.toHaveBeenCalled();
   });
 
   it.each([
