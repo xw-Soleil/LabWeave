@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { lstat, readFile } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
+import { markMasterDelivery } from "./PptMasterCleanup";
 import { MAX_MASTER_PPTX_BYTES, readMasterDelivery, type MasterDelivery } from "./PptMasterDelivery";
 import { runReportAgent, type ReportModel, type ReportStudio } from "./ReportModel";
 import {
@@ -78,12 +79,12 @@ function firstTurn(runtime: Runtime, options: MasterOptions, title: string) {
       : "根据内容推荐合适的模板。",
     "在当前目录用 scripts/project_manager.py init labweave --dir . 初始化唯一项目，保留原始材料。按规范完成 Stage 1 前的准备。",
     "我的汇报习惯\n" + options.preferences,
-    "末条回复直接给出可编辑的进展、问题、下一步和 Stage 1 建议（听众、时长、页数、画幅、模板等）。标明材料 S 编号和待核对项。此轮先不写逐页大纲或制作幻灯片。",
+    "确认稿用 Markdown，表格须有表头和分隔行。末条回复直接给出可编辑的进展、问题、下一步和 Stage 1 建议（听众、时长、页数、画幅、模板等）。标明材料 S 编号和待核对项。此轮先不写逐页大纲或制作幻灯片。应用已有确认按钮，稿件中省略工作流日志和要求用户回复的口令。",
   ].join("\n\n");
 }
 
 const outlineRequest =
-  "我确认以下研究进展与第一阶段建议。按选定模板完成准备，给出第二阶段设计建议和完整逐页大纲。每页写出核心结论、来源 S 编号、图表或图片编号、沿用的旧稿页、讲稿要点。说明对照和未确认处，等我确认后再制图。\n\n";
+  "我确认以下研究进展与第一阶段建议。按选定模板完成准备，用 Markdown 给出第二阶段设计建议和完整逐页大纲。每页用一个小标题，写出核心结论、来源 S 编号、图表或图片编号、沿用的旧稿页、讲稿要点。说明对照和未确认处，等我确认后再制图。\n\n";
 const produceRequest =
   [
     "我确认以下大纲与设计。现在自动逐页制作，按需汇报正在做的事情和遇到的问题。",
@@ -267,6 +268,7 @@ export async function generateWithPptMaster(
     ...meta,
     model: result.model,
     engine: "ppt-master",
+    cleanupVersion: 1,
     version: runtime.version,
     jobId,
     used: sources.filter((s) => cited.has(s.id)),
@@ -282,5 +284,11 @@ export async function generateWithPptMaster(
   await io.write(directory + "/" + files.sources, encode(JSON.stringify(manifest, null, 2)));
   signal.throwIfAborted();
   await io.write(pptxPath, delivery.bytes);
+  try {
+    await markMasterDelivery(root, jobId, pptxPath, delivery.bytes);
+  } catch {
+    // 成品已经写入。登记失败时保留目录，避免误报导出失败导致重复制作。
+    warnings.push(tr("cleanupUnavailable"));
+  }
   return { directory, markdownPath, pptxPath, jobId, warnings, model: result.model };
 }

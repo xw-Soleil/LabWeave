@@ -8,12 +8,13 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { documentKey, documentPath } from "./DocumentFile";
+import { MasterFinalize } from "./MasterFinalize";
 import { notifyResearchFilesChanged, RESEARCH_FILES_CHANGED_EVENT, ResearchFolder } from "./ResearchFolder";
 import { readSlideDeck } from "./SlideDeck";
 
 const prefix = "document.slides.versions";
 const failure = (reason: string) => new Error(i18next.t(`${prefix}.${reason}`, { ns: "research" }));
-type Version = { path: string; name: string; number: number };
+type Version = { path: string; name: string; number: number; reportRoot?: string };
 
 /** 只向当前研究文件夹中的真实目录写入，外部改稿仅通过文件选择器读取。 */
 async function slideSeries(path: string) {
@@ -46,6 +47,7 @@ async function slideSeries(path: string) {
       ? suffix[1]
       : stem;
   const versions: Version[] = [];
+  const sourceNames = new Set(entries.filter((entry) => entry.isFile && !entry.isSymlink).map((entry) => entry.name));
   for (const file of files) {
     const candidate = file.name.slice(0, -5);
     const match = /^(.+)-([1-9]\d*)$/.exec(candidate);
@@ -54,7 +56,10 @@ async function slideSeries(path: string) {
       : match && sameName(match[1], series) && Number(match[2]) >= 2
         ? Number(match[2])
         : 0;
-    if (number && Number.isSafeInteger(number)) versions.push({ name: file.name, path: directory + file.name, number });
+    if (number && Number.isSafeInteger(number)) {
+      const hasReport = series === "汇报" && sourceNames.has(number === 1 ? "来源.json" : `来源-${number}.json`);
+      versions.push({ name: file.name, path: directory + file.name, number, reportRoot: hasReport ? root : undefined });
+    }
   }
   versions.sort((a, b) => b.number - a.number);
   return { directory, series, versions, root };
@@ -192,22 +197,24 @@ export function SlideVersions({ path, onOpen }: { path: string; onOpen: (path: s
         {versions.map((version) => {
           const current = documentKey(version.path) === documentKey(path);
           return (
-            <button
-              type="button"
-              key={version.path}
-              aria-current={current || undefined}
-              title={version.name}
-              disabled={current || busy}
-              className={cn(
-                "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left",
-                current ? "bg-foreground/[0.075] font-medium" : "hover:bg-accent",
-              )}
-              onClick={() => onOpen(version.path)}
-            >
-              <span className="text-muted-foreground text-xs tabular-nums">V{version.number}</span>
-              <span className="min-w-0 flex-1 truncate">{version.name}</span>
-              {current && <span className="text-muted-foreground text-xs">{t("current")}</span>}
-            </button>
+            <div key={version.path}>
+              <button
+                type="button"
+                aria-current={current || undefined}
+                title={version.name}
+                disabled={current || busy}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left",
+                  current ? "bg-foreground/[0.075] font-medium" : "hover:bg-accent",
+                )}
+                onClick={() => onOpen(version.path)}
+              >
+                <span className="text-muted-foreground text-xs tabular-nums">V{version.number}</span>
+                <span className="min-w-0 flex-1 truncate">{version.name}</span>
+                {current && <span className="text-muted-foreground text-xs">{t("current")}</span>}
+              </button>
+              {version.reportRoot && <MasterFinalize root={version.reportRoot} path={version.path} />}
+            </div>
           );
         })}
       </div>

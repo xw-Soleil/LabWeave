@@ -4567,7 +4567,7 @@ research:
       approveSummary: "Approve findings and plan slides"
       approveOutline: "Approve outline and produce"
       revise: "Ask for revisions"
-      changes: "Request changes or edit the draft above"
+      changes: "Request changes or switch to Edit to revise the draft yourself"
       add: "Add instructions"
       pending: "Will be applied after this turn"
       continue: "Continue"
@@ -4581,6 +4581,15 @@ research:
       request: "Show full request"
       raw: "Show raw reply"
       live: "Presentation conversation"
+      preview: "Preview"
+      edit: "Edit"
+      conversation: "Conversation"
+      finalize: "Finalize and clear working files"
+      cleanupHint: "Permanently remove temporary assets, drawings and export copies for {{file}} only. All slide versions, reports, source records and originals stay in place."
+      cleanupConfirm: "Finalize and clear"
+      cleanupBusy: "Clearing…"
+      cleanupDone: "PPT Master working files cleared for this presentation"
+      cleanupUnavailable: "Presentation saved. Registration failed, so the working directory was kept."
       retry: "Resolve the issues above and export again"
       draft: "Editable draft"
       reply: "Send"
@@ -4644,6 +4653,7 @@ research:
       masterInstall: "Could not prepare PPT Master. Check available disk space and app data permissions."
       masterDeps: "Could not prepare the export environment. Check Python venv, pip and access to PyPI."
       masterReference: "Choose a valid reference .pptx file up to 96 MB."
+      masterCleanup: "Cleanup was incomplete. Check the original presentation, source record and folder permissions before retrying."
       agentPermissions: Enable confirmation for file changes in the local AI app first
       rateLimited: The AI API is rate limited. Try again later
       network: Cannot reach the AI API. Check your connection and API settings

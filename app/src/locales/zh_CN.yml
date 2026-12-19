@@ -4782,7 +4782,7 @@ research:
       approveSummary: "确认进展，拟定大纲"
       approveOutline: "确认大纲，开始制作"
       revise: "请 AI 修改"
-      changes: "告诉 AI 要改什么，也可以直接编辑上面的草稿"
+      changes: "告诉 AI 想怎么改，或切到上方的「编辑」直接修改草稿"
       add: "补充要求"
       pending: "在本轮结束后继续处理"
       continue: "继续制作"
@@ -4796,6 +4796,15 @@ research:
       request: "查看完整请求"
       raw: "查看原始回复"
       live: "汇报制作会话"
+      preview: "预览"
+      edit: "编辑"
+      conversation: "制作对话"
+      finalize: "定稿并清理过程文件"
+      cleanupHint: "仅删除生成「{{file}}」时的临时素材、绘图和导出副本。保留全部 PPT 版本、报告、来源和原始文件。删除后无法恢复过程文件。"
+      cleanupConfirm: "确认定稿并清理"
+      cleanupBusy: "正在清理…"
+      cleanupDone: "本次 PPT Master 过程文件已清理"
+      cleanupUnavailable: "汇报已保存，但没能登记本次过程文件，已保留工作目录。"
       retry: "按上面的反馈继续检查并导出"
       draft: "可编辑草稿"
       reply: "发送"
@@ -4859,6 +4868,7 @@ research:
       masterInstall: "PPT Master 初始化失败。请检查应用数据目录的权限和可用空间。"
       masterDeps: "无法准备独立的导出环境。请检查 Python venv、pip 和 PyPI 网络连接。"
       masterReference: "无法读取版式参考。请选择有效的 .pptx 文件（最大 96 MB）。"
+      masterCleanup: "未能完成清理。请检查汇报原件、来源记录和目录权限后重试。"
       agentPermissions: 请先将本机 AI 切换到需要确认文件修改的权限模式
       rateLimited: AI 接口说请求太频繁，过一会儿再试
       network: 连不上 AI 接口，检查网络和接口设置

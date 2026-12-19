@@ -14,7 +14,9 @@ const mock = vi.hoisted(() => ({
   mkdir: vi.fn(),
   write: vi.fn(),
   exists: vi.fn(),
+  mark: vi.fn(),
 }));
+vi.mock("./PptMasterCleanup", () => ({ markMasterDelivery: mock.mark }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mock.invoke }));
 vi.mock("@tauri-apps/plugin-fs", () => ({
   lstat: mock.stat,
@@ -105,21 +107,35 @@ describe("PPT Master conversation", () => {
     await vi.waitFor(() => expect(chat()?.gate?.draft).toBe("演讲大纲"));
     expect(mock.send.mock.calls[2][0]).toContain("确认的进展");
     expect(mock.result).not.toHaveBeenCalled();
+    expect(mock.mark).not.toHaveBeenCalled();
     chat()!.gate!.respond("确认的大纲");
     const result = await pending;
     expect(mock.send.mock.calls[3][0]).toContain("确认的大纲");
     expect(mock.session).toHaveBeenCalledOnce();
     expect(result.pptxPath).toMatch(/汇报-2\.pptx$/);
     expect(saved.get(result.pptxPath)).toEqual(delivery.bytes);
+    expect(mock.mark).toHaveBeenCalledWith("/workspace", result.jobId, result.pptxPath, delivery.bytes);
+    expect(mock.mark.mock.invocationCallOrder[0]).toBeGreaterThan(mock.write.mock.invocationCallOrder.at(-1)!);
     expect(content("报告-2.md")).toContain("确认的大纲");
     expect(JSON.parse(content("来源-2.json"))).toMatchObject({
       engine: "ppt-master",
+      cleanupVersion: 1,
+      jobId: result.jobId,
       model,
       used: [{ id: "S1" }],
       unused: [{ id: "S2" }],
     });
     expect(chat()?.messages.some((m) => m.role === "assistant" && m.text === "演讲大纲")).toBe(true);
   });
+  it("keeps successfully delivered files if registering the job fails", async () => {
+    mock.mark.mockRejectedValueOnce(new Error("disk full"));
+    const result = await start(new AbortController().signal, (progress) =>
+      progress.conversation?.gate?.respond("确认"),
+    );
+    expect(saved.get(result.pptxPath)).toEqual(delivery.bytes);
+    expect(result.warnings).toHaveLength(1);
+  });
+
   it("does not accept an old receipt after a supplement or a message claiming success", async () => {
     mock.result
       .mockResolvedValueOnce(delivery)

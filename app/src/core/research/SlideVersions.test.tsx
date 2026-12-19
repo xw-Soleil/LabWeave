@@ -14,6 +14,8 @@ const disk = vi.hoisted(() => ({
   open: vi.fn(),
   readDeck: vi.fn(),
   changed: vi.fn(),
+  available: vi.fn(),
+  cleanup: vi.fn(),
   error: vi.fn(),
   translate: (key: string) => key,
 }));
@@ -25,6 +27,7 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   exists: async () => false,
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: disk.open }));
+vi.mock("./PptMasterCleanup", () => ({ canCleanupMaster: disk.available, cleanupMaster: disk.cleanup }));
 vi.mock("./SlideDeck", () => ({ readSlideDeck: disk.readDeck }));
 vi.mock("./ResearchFolder", () => ({
   ResearchFolder: {
@@ -54,6 +57,7 @@ beforeEach(() => {
   disk.readDeck.mockResolvedValue({});
   disk.open.mockResolvedValue("/外部/老师的批注.pptx");
   disk.readFile.mockResolvedValue(bytes);
+  disk.available.mockResolvedValue(false);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -89,6 +93,32 @@ describe("slide versions", () => {
     await expect(saveSlideVersion(original, bytes)).rejects.toThrow("outside");
     await expect(saveSlideVersion("/Research/会议/不存在.pptx", bytes)).rejects.toThrow("missing");
     expect(disk.writeFile).not.toHaveBeenCalled();
+  });
+
+  it("only clears a matching job on explicit final approval, even from a later version", async () => {
+    const host = document.createElement("div");
+    const view = createRoot(host);
+    disk.names.push("来源.json", "来源-3.json");
+    disk.available.mockImplementation(async (_root: string, path: string) => path === original);
+    const click = (text: string) =>
+      act(async () => [...host.querySelectorAll("button")].find((el) => el.textContent?.trim() === text)!.click());
+    try {
+      await act(async () => view.render(<SlideVersions path="/Research/会议/汇报-3.pptx" onOpen={vi.fn()} />));
+      expect(host.textContent?.match(/report.studio.finalize/g)).toHaveLength(1);
+      await click("report.studio.finalize");
+      await click("report.cancel");
+      expect(disk.cleanup).not.toHaveBeenCalled();
+      await click("report.studio.finalize");
+      disk.cleanup.mockRejectedValueOnce(new Error("failed"));
+      await click("report.studio.cleanupConfirm");
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe("report.errors.masterCleanup");
+      await click("report.studio.cleanupConfirm");
+      expect(disk.cleanup).toHaveBeenLastCalledWith(disk.root, original);
+      expect(host.textContent).toContain("report.studio.cleanupDone");
+      expect(disk.writeFile).not.toHaveBeenCalled();
+    } finally {
+      act(() => view.unmount());
+    }
   });
 
   it("lists only this series, opens older files and imports an external edit byte for byte", async () => {
