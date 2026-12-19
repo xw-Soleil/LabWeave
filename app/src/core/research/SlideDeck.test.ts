@@ -139,6 +139,36 @@ async function pack(files: Record<string, string | Uint8Array>) {
   return writer.close();
 }
 
+it("keeps legacy and modern comment threads with their own pages, excluding external and orphaned parts", async () => {
+  const slides = await readSlideDeck(
+    await pack({
+      "ppt/presentation.xml": `<p:presentation ${NS}><p:sldIdLst><p:sldId r:id="b"/><p:sldId r:id="a"/></p:sldIdLst></p:presentation>`,
+      "ppt/_rels/presentation.xml.rels": relations([
+        ["a", "slide", "slides/a.xml"],
+        ["b", "slide", "slides/b.xml"],
+      ]),
+      "ppt/slides/a.xml": `<p:sld ${NS}/>`,
+      "ppt/slides/b.xml": `<p:sld ${NS}/>`,
+      "ppt/slides/_rels/a.xml.rels": relations([
+        ["a", "comments", "../comments/old.xml"],
+        ["x", "comments", "../comments/external.xml"],
+      ]).replace('Id="x"', 'Id="x" TargetMode="External"'),
+      "ppt/slides/_rels/b.xml.rels": relations([["b", "comments", "../comments/new.xml"]]).replace(
+        REL + "/comments",
+        "http://schemas.microsoft.com/office/2018/10/relationships/comments",
+      ),
+      "ppt/comments/old.xml": `<p:cmLst ${NS}><p:cm authorId="private"><p:text>有基线吗？</p:text></p:cm></p:cmLst>`,
+      "ppt/comments/new.xml": `<m:cmLst ${NS} xmlns:m="http://schemas.microsoft.com/office/powerpoint/2018/8/main">
+      <m:cm><m:txBody><a:p><a:r><a:t>重复</a:t></a:r><a:r><a:t>几次？</a:t></a:r></a:p></m:txBody>
+      <m:replyLst><m:reply><m:txBody><a:p><a:r><a:t>三次</a:t></a:r></a:p></m:txBody></m:reply></m:replyLst></m:cm>
+      <m:cm><m:txBody><a:p><a:r><a:t>标准差？</a:t></a:r></a:p></m:txBody></m:cm></m:cmLst>`,
+      "ppt/comments/orphan.xml": `<p:cmLst ${NS}><p:cm><p:text>删除的批注</p:text></p:cm></p:cmLst>`,
+      "ppt/comments/external.xml": `<p:cmLst ${NS}><p:cm><p:text>外部</p:text></p:cm></p:cmLst>`,
+    }),
+  );
+  expect(slides.slides.map((slide) => slide.comments)).toEqual([["重复几次？\n↳ 三次", "标准差？"], ["有基线吗？"]]);
+});
+
 /** 一份别的软件做的 PPT 的样子：标题和正文是占位框，位置写在版式里；颜色用主题色 */
 const foreign = (slide: string) =>
   pack({

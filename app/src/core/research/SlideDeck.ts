@@ -92,6 +92,8 @@ export interface DeckSlide {
   shapes: DeckShape[];
   /** 备注里的讲稿 */
   notes: string;
+  /** 保留问题和回复的顺序，不读取批注作者资料。 */
+  comments?: string[];
   /** 这一页有几处画不出来或者只画了大概 */
   skipped: number;
 }
@@ -844,10 +846,8 @@ async function themeOf(pack: Package, master: string | undefined, root: Element 
   return { colors, map };
 }
 
-const notesText = (root: Element | undefined) =>
-  kids(path(root, "cSld", "spTree"), "sp")
-    .filter((shape) => path(shape, "nvSpPr", "nvPr", "ph")?.getAttribute("type") === "body")
-    .flatMap((shape) => kids(kid(shape, "txBody"), "p"))
+const bodyText = (shape: Element) =>
+  kids(kid(shape, "txBody"), "p")
     .map((paragraph) =>
       kids(paragraph)
         .map((piece) => (piece.localName === "br" ? "\n" : (kid(piece, "t")?.textContent ?? "")))
@@ -855,6 +855,29 @@ const notesText = (root: Element | undefined) =>
     )
     .join("\n")
     .trim();
+
+const notesText = (root: Element | undefined) =>
+  kids(path(root, "cSld", "spTree"), "sp")
+    .filter((shape) => path(shape, "nvSpPr", "nvPr", "ph")?.getAttribute("type") === "body")
+    .map(bodyText)
+    .join("\n")
+    .trim();
+
+/** 只跟随本页的内部关系。传统批注用 p:text，新版用 DrawingML 文本框并可含回复。 */
+async function slideComments(pack: Package, part: string) {
+  const result: string[] = [];
+  for (const { type, target } of (await pack.rels(part)).values()) {
+    if (!["comments", "comment", "modernComments"].includes(type)) continue;
+    const root = (await pack.xml(target))?.documentElement;
+    for (const comment of kids(root, "cm")) {
+      const thread = [comment, ...kids(kid(comment, "replyLst"), "reply")]
+        .map((item) => kid(item, "text")?.textContent?.trim() || bodyText(item))
+        .filter(Boolean);
+      if (thread.length) result.push(thread.join("\n↳ "));
+    }
+  }
+  return result;
+}
 
 /** 读一份 .pptx。不是 pptx（解不开、没有演示文稿那一份）时抛 slidesUnreadable */
 export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
@@ -922,6 +945,7 @@ export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
       }
       const notesPart = await pack.related(part, "notesSlide");
       const notesRoot = notesPart ? (await pack.xml(notesPart))?.documentElement : undefined;
+      const comments = await slideComments(pack, part);
       const bodies = kids(path(notesRoot, "cSld", "spTree"), "sp").filter(
         (s) => path(s, "nvSpPr", "nvPr", "ph")?.getAttribute("type") === "body" && kid(s, "txBody"),
       );
@@ -932,6 +956,7 @@ export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
         background: background?.color ?? "rgb(255, 255, 255)",
         shapes: background?.picture ? [background.picture, ...shapes] : shapes,
         notes: notesText(notesRoot),
+        ...(comments.length && { comments }),
         skipped: tally.skipped,
       });
     }

@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  NotebookPen,
   PanelRight,
   Redo2,
   RefreshCw,
@@ -52,6 +53,7 @@ const t = (key: string, options?: Record<string, unknown>) => documentText(`slid
 const SlideVersions = lazy(() => import("./SlideVersions").then((m) => ({ default: m.SlideVersions })));
 const SlideAssistant = lazy(() => import("./SlideAssistant"));
 const SlideSources = lazy(() => import("./SlideSources"));
+const SlideGuideDialog = lazy(() => import("./SlideGuideDialog"));
 
 // 模板用的是微软雅黑；Mac、Linux 上没有时退到各自的黑体
 const FONTS = '"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif';
@@ -282,6 +284,8 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
   const [comparing, compare] = useState(false);
   const [preview, setPreview] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const recheck = useRef(false);
   const [panel, setPanel] = useState<"format" | "assistant" | "history" | "sources" | "closed">("format");
   const [, render] = useReducer((v: number) => v + 1, 0);
   const stage = useRef<HTMLDivElement>(null);
@@ -322,9 +326,16 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
 
   // 在 PowerPoint 里改完切回来：文件变了就重新读
   useEffect(() => {
+    // 撰写讲稿时保持页码、缩略图和勾选的图片一致，关掉对话框后再检查外部改稿。
+    if (guideOpen) {
+      recheck.current = true;
+      return;
+    }
+    let disposed = false;
     const check = () =>
       void modifiedAt(tab.path)
         .then((at) => {
+          if (disposed) return;
           const editor = tab.slideEditor;
           if (!editor || tab.saving || at === editor.modified) return;
           if (editor.dirty) {
@@ -336,12 +347,20 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
           setVersion((value) => value + 1);
         })
         .catch((cause) => {
+          if (disposed) return;
           if (tab.slideEditor?.dirty) fail(cause);
           else setError(documentError(cause));
         });
+    if (recheck.current) {
+      recheck.current = false;
+      check();
+    }
     window.addEventListener("focus", check);
-    return () => window.removeEventListener("focus", check);
-  }, [tab, tab.path]);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", check);
+    };
+  }, [tab, tab.path, guideOpen]);
 
   const editor = loaded?.editor;
   const deck = editor?.original;
@@ -424,6 +443,7 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
   const selected = slides?.[current]?.shapes[index];
   const shape = canEditShape(selected) ? selected : undefined;
   const onKeyDown = (event: KeyboardEvent) => {
+    if (guideOpen) return;
     if (preview && event.key === "Escape") {
       event.preventDefault();
       setPreview(false);
@@ -576,6 +596,15 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
           {t(comparing ? "back" : "compare")}
         </Button>
         <Button
+          variant="ghost"
+          className={button}
+          disabled={comparing || exporting || tab.saving}
+          onClick={() => setGuideOpen(true)}
+        >
+          <NotebookPen className="size-3.5" />
+          {t("guide.title")}
+        </Button>
+        <Button
           variant={preview ? "secondary" : "ghost"}
           className={button}
           disabled={comparing}
@@ -616,6 +645,27 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
           <PanelRight />
         </Button>
       </div>
+      {guideOpen && (
+        <Suspense fallback={null}>
+          <SlideGuideDialog
+            path={tab.path}
+            slides={slides}
+            images={deck.images}
+            urls={loaded.urls}
+            dirty={editor.dirty}
+            onClose={() => setGuideOpen(false)}
+            thumbnail={(index) => (
+              <SlideCanvas
+                deck={deck}
+                slide={slides[index]}
+                urls={loaded.urls}
+                scale={200 / deck.width}
+                className="pointer-events-none rounded-sm border"
+              />
+            )}
+          />
+        </Suspense>
+      )}
       {editor.externalChange && (
         <p role="status" className="bg-muted border-b px-4 py-2 text-xs">
           {t("external")}
