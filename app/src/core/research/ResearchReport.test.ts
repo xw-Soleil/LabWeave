@@ -536,10 +536,24 @@ describe("generating a report", () => {
   });
 
   it("asks once more when the first reply fails the check, and gives up after the second", async () => {
-    const retried = fakeIo([draft([{ sourceIds: ["S9"] }]), draft([{ sourceIds: ["S1"] }])]);
-    await generateResearchReport(request, await someMaterials(), retried.io);
+    const replies = [draft([{ sourceIds: ["S9"] }]), draft([{ sourceIds: ["S1"] }])];
+    const retried = fakeIo([...replies]);
+    const events: ReportProgress[] = [];
+    await generateResearchReport(
+      { ...request, onProgress: (event) => events.push(event) },
+      await someMaterials(),
+      retried.io,
+    );
     expect(retried.prompts).toHaveLength(2);
     expect(retried.prompts[1]).toContain("上次输出未通过 JSON 或引用校验");
+    expect(events[0].conversation?.messages).toEqual([{ role: "user", text: retried.prompts[0] }]);
+    expect(events[1].detail).toBe("retryDraft");
+    expect(events.at(-1)?.conversation?.messages).toEqual([
+      { role: "user", text: retried.prompts[0] },
+      { role: "assistant", text: replies[0] },
+      { role: "user", text: retried.prompts[1] },
+      { role: "assistant", text: replies[1] },
+    ]);
 
     const stubborn = fakeIo(["不是 JSON", draft([{ sourceIds: ["S9"] }])]);
     await expect(generateResearchReport(request, await someMaterials(), stubborn.io)).rejects.toThrow(
