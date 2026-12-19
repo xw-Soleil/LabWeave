@@ -983,7 +983,7 @@ function client(serverId: string, signal: AbortSignal) {
     },
     async template(itemType: string): Promise<Record<string, unknown>> {
       const fields = await data(`/itemTypeFields?itemType=${encodeURIComponent(itemType)}`);
-      if (!Array.isArray(fields) || !fields.every((f) => isObject(f) && typeof f.field === "string"))
+      if (!Array.isArray(fields) || !fields.length || !fields.every((f) => isObject(f) && typeof f.field === "string"))
         fail("invalidResponse");
       return {
         itemType,
@@ -1032,7 +1032,28 @@ const types: Record<string, string> = {
   webpage: "网页",
   document: "其他",
 };
-function remoteField(d: ZoteroData, field: SyncField, value: SyncValue, values: SyncValues): Record<string, unknown> {
+function remoteFieldName(d: ZoteroData, field: SyncField): string | undefined {
+  if (field === "venue")
+    return {
+      journalArticle: "publicationTitle",
+      magazineArticle: "publicationTitle",
+      newspaperArticle: "publicationTitle",
+      conferencePaper: "proceedingsTitle",
+      preprint: "repository",
+      dataset: "repository",
+    }[d.itemType ?? ""];
+  const names: Partial<Record<SyncField, string>> = {
+    authors: "creators",
+    year: "date",
+    doi: "DOI",
+    abstract: "abstractNote",
+    status: "tags",
+  };
+  return names[field] ?? field;
+}
+
+function remoteField(d: ZoteroData, field: SyncField, name: string, values: SyncValues): Record<string, unknown> {
+  const value = values[field];
   if (field === "status" || field === "tags") {
     if (!Object.values(libraryStatuses).includes(text(values.status))) fail("invalidStatus");
     return {
@@ -1066,13 +1087,6 @@ function remoteField(d: ZoteroData, field: SyncField, value: SyncValue, values: 
           ? text(d.date).replace(/\b(?:19|20)\d{2}\b/, text(value))
           : value,
     };
-  const name =
-    field === "venue"
-      ? ({ journalArticle: "publicationTitle", conferencePaper: "proceedingsTitle", preprint: "repository" }[
-          d.itemType ?? ""
-        ] ?? "")
-      : (({ doi: "DOI", abstract: "abstractNote" } as Partial<Record<SyncField, string>>)[field] ?? field);
-  if (!name) fail("unsupportedField");
   return { [name]: value };
 }
 
@@ -1189,22 +1203,6 @@ export async function resolveZoteroSync(
     if (!templates.has(type)) templates.set(type, await api.template(type));
     return templates.get(type)!;
   };
-  async function fieldsFor(d: ZoteroData, desired: SyncValues, fields: readonly SyncField[]) {
-    const result: Record<string, unknown> = {};
-    for (const field of fields) {
-      if (equal(desired[field], remoteValues(d)[field])) continue;
-      const patch = remoteField(d, field, desired[field], desired);
-      for (const name of Object.keys(patch))
-        if (
-          !(name in d) &&
-          !["tags", "collections", "creators"].includes(name) &&
-          !(name in (await template(d.itemType!)))
-        )
-          fail("unsupportedField");
-      Object.assign(result, patch);
-    }
-    return result;
-  }
   for (const item of local.items) {
     signal.throwIfAborted();
     const rows = preview.rows.filter((r) => r.path === item.notePath);
@@ -1227,20 +1225,55 @@ export async function resolveZoteroSync(
       const d = creating
         ? ({ ...(await template(type)), key, version: 0 } as ZoteroData)
         : remote.items.find((d) => d.key === key)!;
-      const desired = creating ? structuredClone(lv) : structuredClone(pair.remote);
+      const rv = remoteValues(d);
+      const desired = creating ? { ...rv } : structuredClone(pair.remote);
       const localDesired = structuredClone(lv);
-      const pushed: SyncField[] = [];
-      for (const row of rows.filter((r) => r.kind === "field")) {
-        if (direction(row) === "push") {
-          desired[row.field!] = lv[row.field!];
-          pushed.push(row.field!);
+      const pushed = new Map<SyncField, string>();
+      for (const field of syncFields) {
+        const row = rows.find((r) => r.kind === "field" && r.field === field);
+        const action = row ? direction(row) : creating ? "push" : "skip";
+        // A missing field can mean the Zotero type changed, not that the local value should be cleared.
+        const pendingConflict = !preview.draft && row?.group === "conflict";
+        if (action !== "push" && action !== "pull" && !pendingConflict) continue;
+        if (equal(lv[field], desired[field])) continue;
+        const name = remoteFieldName(d, field);
+        if (
+          !name ||
+          (!(name in d) &&
+            !["tags", "collections", "creators"].includes(name) &&
+            !(name in (await template(d.itemType!))))
+        ) {
+          if (preview.draft) fail("snapshotChanged");
+          if (creating && field === "title") fail("invalidResponse");
+          if (row) {
+            row.group = "skip";
+            row.reason = "unsupportedField";
+          } else {
+            const notice: SyncRow = {
+              title: item.title,
+              path: item.notePath,
+              group: "skip",
+              kind: "field",
+              field,
+              reason: "unsupportedField",
+            };
+            rows.push(notice);
+            preview.rows.push(notice);
+          }
+          continue;
         }
-        if (direction(row) === "pull") localDesired[row.field!] = pair.remote[row.field!];
+        if (action === "push") {
+          desired[field] = lv[field];
+          pushed.set(field, name);
+        }
+        if (action === "pull") localDesired[field] = pair.remote[field];
       }
       // A paper can only join collections that exist on that side after this run (an unticked new one does not).
       desired.collections = sorted((desired.collections as string[]).filter((k) => rp.has(k)));
       localDesired.collections = sorted((localDesired.collections as string[]).filter((k) => lp.has(k)));
-      const patch = await fieldsFor(d, desired, creating ? syncFields : pushed);
+      const patch: Record<string, unknown> = {};
+      for (const [field, name] of pushed)
+        if (!equal(desired[field], rv[field])) Object.assign(patch, remoteField(d, field, name, desired));
       apiAction("items", key, creating ? { ...d, ...patch, key, version: 0 } : patch, creating ? undefined : d);
       if (creating || rows.some((r) => r.kind === "link"))
         Object.assign(note.fm, {
