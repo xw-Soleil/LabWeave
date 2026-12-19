@@ -72,7 +72,22 @@ const readback = z.object({
   warnings: z.array(z.unknown()),
 });
 
-type Expected = { route: "generate" } | { route: "native"; reference: Uint8Array };
+type Expected = ({ route: "generate" } | { route: "native"; reference: Uint8Array }) & {
+  required?: { id: string; bytes: Uint8Array }[];
+};
+
+// 从实际页面引用的媒体里核对原图。重编码过的图片无法逐字节确认，保留提醒，避免误报已核实。
+export async function unverifiedImages(required: NonNullable<Expected["required"]>, images: Map<string, Blob>) {
+  const pending = new Map(required.map(({ id, bytes }) => [id, bytes]));
+  for (const image of images.values()) {
+    if (!pending.size) break;
+    if (![...pending.values()].some((bytes) => bytes.length === image.size)) continue;
+    const actual = new Uint8Array(await image.arrayBuffer());
+    for (const [id, bytes] of pending)
+      if (bytes.length === actual.length && bytes.every((b, i) => b === actual[i])) pending.delete(id);
+  }
+  return [...pending.keys()];
+}
 
 async function json(io: ReportFiles, path: string) {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await io.read(path))) as unknown;
@@ -204,11 +219,12 @@ export async function readMasterDelivery(io: ReportFiles, cwd: string, expected?
   if (native && !roundtrip) return;
   const bytes = await io.read(outputPath, MAX_MASTER_PPTX_BYTES);
   if (bytes.length !== output.bytes) return;
-  const { slides } = await readSlideDeck(bytes);
+  const { slides, images } = await readSlideDeck(bytes);
   if (slides.length !== source.svg_slide_count) return;
   return {
     bytes,
     notes: slides.map((s) => s.notes),
+    ...(expected?.required?.length && { unverified: await unverifiedImages(expected.required, images) }),
     receipt: stem,
     warnings: report.status === "passed-with-warnings" || !!roundtrip?.warnings,
     ...(roundtrip && { nativePages: roundtrip.nativePages }),

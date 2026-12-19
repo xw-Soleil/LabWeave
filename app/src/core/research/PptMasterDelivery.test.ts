@@ -2,7 +2,7 @@
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_MASTER_PPTX_BYTES, readMasterDelivery } from "./PptMasterDelivery";
+import { MAX_MASTER_PPTX_BYTES, readMasterDelivery, unverifiedImages } from "./PptMasterDelivery";
 import { outputDependencies } from "./ResearchReport";
 import { createReportPptx } from "./ResearchReportExport";
 
@@ -10,6 +10,13 @@ const disk = vi.hoisted(() => ({ exists: vi.fn(), lstat: vi.fn(), readDir: vi.fn
 vi.mock("@tauri-apps/plugin-fs", () => disk);
 
 let deck: Uint8Array;
+it("checks required media against referenced pictures by content, not size or original filename", async () => {
+  const picture = new Blob([new Uint8Array([1, 2, 3])]);
+  const changed = new Blob([new Uint8Array([1, 2, 4])]);
+  const required = [{ id: "I1", bytes: new Uint8Array([1, 2, 3]) }];
+  expect(await unverifiedImages(required, new Map([["I1.png", changed]]))).toEqual(["I1"]);
+  expect(await unverifiedImages(required, new Map([["renamed.png", picture]]))).toEqual([]);
+});
 beforeAll(async () => {
   deck = await createReportPptx({
     meta: { title: "组会", type: "组会", project: "课题", since: "", until: "2026-12-19", snapshot: "组会" },

@@ -14,6 +14,10 @@ import { NODE_RECORD_CHANGED_EVENT } from "./NodeRecord";
 import { recordErrorText } from "./NodeRecordText";
 import { NODE_TYPES, isNode, type NodeType } from "./ProjectRecord";
 import { focusCard, followReportLink } from "./ReportLinks";
+import type { MasterLayout } from "./PptMaster";
+import type { AssetSelection } from "./ReportAssets";
+import type { ReportExtra } from "./ReportSources";
+import { readReportStyle, previousFinal } from "./ReportStyle";
 import type { ReportStrategy } from "./ResearchReport";
 import { ReviewGroups } from "./ReviewGroups";
 import { reportErrorText, reportTaskAtom } from "./ReportTask";
@@ -35,6 +39,11 @@ import {
 } from "./StageReview";
 
 const ReportModelPicker = lazy(() => import("./ReportModelPicker").then((m) => ({ default: m.ReportModelPicker })));
+const ReportAssetPicker = lazy(() => import("./ReportAssetPicker").then((m) => ({ default: m.ReportAssetPicker })));
+const ReportSourcesPicker = lazy(() =>
+  import("./ReportSourcesPicker").then((m) => ({ default: m.ReportSourcesPicker })),
+);
+const ReportStylePicker = lazy(() => import("./ReportStylePicker").then((m) => ({ default: m.ReportStylePicker })));
 
 const reportSettings = { engine: "labweave.report.engine", preferences: "labweave.report.preferences" };
 
@@ -98,6 +107,11 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
   const preferences = options.preferences ?? t("stageReview.preferenceDefaults");
   // 原稿只绑定本次整理。不要在其他白板复用路径或在本机设置中保存它。
   const [reference, setReference] = useState<string>();
+  const [layout, setLayout] = useState<MasterLayout>();
+  const [style, setStyle] = useState(() => readReportStyle(root));
+  const [previous, setPrevious] = useState(() => previousFinal(root));
+  const [extras, setExtras] = useState<ReportExtra[]>([]);
+  const [selection, setSelection] = useState<AssetSelection>(new Map());
   const [strategy, setStrategy] = useState<ReportStrategy>("auto");
   const [reviewBeforeSending, setReviewBeforeSending] = useState(false);
   const [from, setFrom] = useState<string>("");
@@ -347,7 +361,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
         )}
       </div>
 
-      <div className="border-border/60 flex shrink-0 flex-col gap-2 border-t px-3 pt-2 pb-2.5">
+      <div className="border-border/60 flex max-h-[66%] shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain border-t px-3 pt-2 pb-2.5 [&>*]:shrink-0">
         <Textarea
           className="max-h-28 min-h-12 rounded-[6px] px-2 py-1.5 text-[12px] select-text md:text-[12px]"
           placeholder={t("stageReview.notePlaceholder")}
@@ -401,17 +415,54 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
           </Button>
         </div>
         {!ending && (
-          <div className="text-muted-foreground space-y-1 text-[11px] leading-relaxed">
+          <div className="text-muted-foreground space-y-1.5 text-xs leading-relaxed">
             {options.temporary && <p role="status">{t("stageReview.rememberFailed")}</p>}
+            <Suspense fallback={<div className="h-8" />}>
+              <ReportAssetPicker
+                state={state}
+                cards={cards}
+                selection={selection}
+                onChange={setSelection}
+                master={engine === "master"}
+                disabled={!!busy || reporting}
+              />
+              {engine === "master" && (
+                <div className="text-foreground">
+                  <ReportSourcesPicker value={extras} onChange={setExtras} />
+                </div>
+              )}
+            </Suspense>
             {engine === "master" ? (
               <>
-                <p>{t("stageReview.masterHint")}</p>
+                <div className="text-foreground flex items-center gap-2">
+                  <label className="text-muted-foreground shrink-0" htmlFor="report-layout">
+                    {t("stageReview.layout")}
+                  </label>
+                  <select
+                    id="report-layout"
+                    className="bg-muted/60 min-w-0 flex-1 cursor-pointer rounded-lg px-2 py-1.5 text-[13px]"
+                    value={reference ? "native" : (layout ?? "auto")}
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (value === "native") return run("reference", chooseReference);
+                      setReference(undefined);
+                      setLayout(value === "auto" ? undefined : (value as MasterLayout));
+                    }}
+                  >
+                    {(["auto", "native", "presentation_core", "editorial_bleed", "free"] as const).map((id) => (
+                      <option key={id} value={id}>
+                        {t("stageReview.layouts." + id)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div className="text-foreground flex items-center gap-1">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className={cn(small, "min-w-0 shrink gap-1.5")}
+                    className="h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg text-[13px]"
                     disabled={!!busy}
                     title={reference ?? t("stageReview.reference")}
                     onClick={() => run("reference", chooseReference)}
@@ -436,17 +487,47 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
                     </Button>
                   )}
                 </div>
+                {previous && !reference && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-full justify-start gap-2 px-2 text-xs"
+                    title={previous}
+                    disabled={!!busy}
+                    onClick={() =>
+                      run("reference", async () => {
+                        const { outputDependencies } = await import("./ResearchReport");
+                        if (!previous || !(await (await outputDependencies(root)).exists(previous))) {
+                          setPrevious(undefined);
+                          toast.error(t("stageReview.referenceError"));
+                          return;
+                        }
+                        setReference(previous);
+                      })
+                    }
+                  >
+                    {t("reportAssets.previous")}
+                    <span className="truncate">{previous.split("/").slice(-2).join("/")}</span>
+                  </Button>
+                )}
+                <Suspense fallback={null}>
+                  <ReportStylePicker root={root} value={style} onChange={setStyle} />
+                </Suspense>
                 <details>
                   <summary className="text-foreground cursor-pointer py-0.5 font-medium">
                     {t("stageReview.preferences")}
                   </summary>
                   <Textarea
                     aria-label={t("stageReview.preferences")}
-                    className="text-foreground mt-1 max-h-32 min-h-16 resize-y rounded-md px-2 py-1.5 text-xs select-text md:text-xs"
+                    className="text-foreground mt-1 max-h-52 min-h-32 resize-y rounded-md px-2 py-1.5 text-sm select-text md:text-sm"
                     value={preferences}
                     disabled={!!busy}
                     onChange={(event) => remember({ preferences: event.target.value })}
                   />
+                </details>
+                <details>
+                  <summary className="cursor-pointer">{t("stageReview.masterAbout")}</summary>
+                  <p>{t("stageReview.masterHint")}</p>
                 </details>
               </>
             ) : (
@@ -497,7 +578,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
             </Button>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div className="bg-background sticky bottom-0 flex flex-wrap gap-2 pt-1">
             <Button
               size="sm"
               variant="outline"
@@ -524,11 +605,22 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
                   : t(engine === "master" ? "stageReview.masterHint" : "stageReview.summarizeHint")
               }
               onClick={() =>
-                run("summarize", () =>
-                  engine === "master"
-                    ? freezeAndReport(cards, strategy, reviewBeforeSending, { preferences, reference })
-                    : freezeAndReport(cards, strategy, reviewBeforeSending),
-                )
+                run("summarize", () => {
+                  const master =
+                    engine === "master"
+                      ? {
+                          preferences,
+                          reference,
+                          ...(!reference && layout && { layout }),
+                          ...(style && { style }),
+                          ...(extras.length && { extras }),
+                        }
+                      : undefined;
+                  if (selection.size) return freezeAndReport(cards, strategy, reviewBeforeSending, master, selection);
+                  return master
+                    ? freezeAndReport(cards, strategy, reviewBeforeSending, master)
+                    : freezeAndReport(cards, strategy, reviewBeforeSending);
+                })
               }
             >
               {busy === "summarize" && <LoaderCircle className="animate-spin" />}

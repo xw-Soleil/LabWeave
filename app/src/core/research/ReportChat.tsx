@@ -1,4 +1,6 @@
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { requestedAssets } from "./ReportAssets";
 import Markdown from "@/components/ui/markdown";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/utils/cn";
@@ -124,6 +126,11 @@ export function ReportChat({
   const showChat = !reviewing || view === "conversation";
   const transcript = useDeferredValue(messages);
   const [input, setInput] = useState("");
+  const [choices, setChoices] = useState(new Map<string, boolean>());
+  const reserve = gate?.reserve ?? [];
+  const wanted = requestedAssets(input.trim() || draft);
+  const selected = reserve.filter((item) => choices.get(item.id) ?? wanted.has(item.id)).map((item) => item.id);
+  const [sections, setSections] = useState<string[]>([]);
   const [queued, setQueued] = useState<string[]>([]);
   const list = useRef<HTMLDivElement>(null);
   const preview = useRef<HTMLElement>(null);
@@ -131,8 +138,20 @@ export function ReportChat({
   const position = useRef(0);
   const follow = useRef(true);
   useLayoutEffect(() => {
+    if (!reviewing || view !== "preview" || !preview.current) return;
+    const read = () =>
+      setSections([...preview.current!.querySelectorAll("h2,h3")].map((node) => node.textContent ?? ""));
+    read();
+    const observer = new MutationObserver(() => {
+      if (preview.current) read();
+    });
+    observer.observe(preview.current, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [reviewing, view, draft]);
+  useLayoutEffect(() => {
     position.current = 0;
     setDraft(gate?.draft ?? "");
+    setChoices(new Map());
     setView("preview");
     setInput("");
   }, [gate, phase]);
@@ -154,8 +173,10 @@ export function ReportChat({
   const submit = () => {
     if (!active) return;
     if (gate && produce) gate.respond(input.trim() || t("report.studio.retry"));
-    else if (gate && input.trim()) gate.respond(draft, input.trim());
-    else if (supplement && input.trim()) {
+    else if (gate && input.trim()) {
+      if (reserve.length) gate.respond(draft, input.trim(), selected);
+      else gate.respond(draft, input.trim());
+    } else if (supplement && input.trim()) {
       supplement(input.trim());
       setQueued((prev) => [...prev, input.trim()]);
     }
@@ -164,7 +185,7 @@ export function ReportChat({
   return (
     <>
       {reviewing && (
-        <div className="flex shrink-0 border-b pb-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b pb-2">
           <div role="group" aria-label={t("report.studio.draft")} className="bg-muted flex rounded-lg p-1">
             {(["preview", "edit", "conversation"] as const).map((key) => (
               <Button
@@ -182,6 +203,29 @@ export function ReportChat({
               </Button>
             ))}
           </div>
+          <span className="text-muted-foreground ml-auto hidden text-sm lg:block">
+            {t(phase === "summary" ? "reportAssets.summaryHint" : "reportAssets.outlineHint")}
+          </span>
+          {view === "preview" && sections.length > 1 && (
+            <select
+              className="bg-background max-w-44 cursor-pointer truncate rounded-md border px-2 py-1.5 text-sm"
+              aria-label={t("reportAssets.navigation")}
+              value=""
+              onChange={(e) => {
+                const target = preview.current?.querySelectorAll("h2,h3")[Number(e.target.value)];
+                target?.scrollIntoView({ block: "start" });
+              }}
+            >
+              <option disabled value="">
+                {t("reportAssets.navigation")}
+              </option>
+              {sections.map((name, i) => (
+                <option key={i} value={i}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
       {reviewing && view === "preview" && (
@@ -233,7 +277,27 @@ export function ReportChat({
       )}
       {active && !permission && (gate || supplement) && (
         <div className="shrink-0 space-y-2 border-t pt-2">
-          {gate && produce && <p className="text-muted-foreground">{t("report.studio.missing")}</p>}
+          {gate && produce && <p className="text-muted-foreground">{gate.draft || t("report.studio.missing")}</p>}
+          {!!reserve.length && (
+            <details className="rounded-lg border px-3 py-2 text-sm">
+              <summary className="cursor-pointer">
+                {t("reportAssets.attach", { selected: selected.length, total: reserve.length })}
+              </summary>
+              <div className="mt-2 grid max-h-32 gap-2 overflow-y-auto overscroll-contain sm:grid-cols-2">
+                {reserve.map((item) => (
+                  <label key={item.id} className="flex cursor-pointer items-center gap-2">
+                    <Checkbox
+                      checked={selected.includes(item.id)}
+                      onCheckedChange={(v) => setChoices(new Map(choices).set(item.id, v === true))}
+                    />
+                    <span className="truncate" title={item.label}>
+                      {item.id} · {item.label}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
           <Textarea
             placeholder={t(produce ? "report.studio.add" : "report.studio.changes")}
             aria-label={t("report.studio.add")}
@@ -257,7 +321,10 @@ export function ReportChat({
               </span>
             )}
             {gate && !produce && !input.trim() ? (
-              <Button disabled={!draft.trim()} onClick={() => gate.respond(draft)}>
+              <Button
+                disabled={!draft.trim()}
+                onClick={() => (reserve.length ? gate.respond(draft, undefined, selected) : gate.respond(draft))}
+              >
                 {t(phase === "summary" ? "report.studio.approveSummary" : "report.studio.approveOutline")}
               </Button>
             ) : (

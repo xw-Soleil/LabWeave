@@ -1,7 +1,7 @@
 import { lstat, readFile } from "@tauri-apps/plugin-fs";
 import md5 from "md5";
 import { z } from "zod";
-import { documentKey } from "./DocumentFile";
+import { documentKey, documentPath } from "./DocumentFile";
 import { readSlideDeck, type DeckRun, type DeckSlide, type SlideDeck } from "./SlideDeck";
 
 const pct = z.number().min(0).max(100);
@@ -56,6 +56,26 @@ export function readReportStyle(root: string): ReportStyle | undefined {
 export function saveReportStyle(root: string, style?: ReportStyle) {
   if (style) localStorage.setItem(key(root), JSON.stringify(schema.parse(style)));
   else localStorage.removeItem(key(root));
+}
+
+// 只记项目内的相对位置。旧稿须再次由用户点选，不能被自动附到下次会话。
+const finalDeck = /^汇报\/[^/\\:*?"<>|]+\/汇报(?:-[1-9]\d*)?\.pptx$/;
+export function rememberFinal(root: string, path: string) {
+  const base = documentPath(root).replace(/\/$/, "") + "/";
+  const file = documentPath(path);
+  const relative = file.slice(base.length);
+  if (documentKey(file.slice(0, base.length)) !== documentKey(root) || !finalDeck.test(relative))
+    throw new Error("styleStorage");
+  localStorage.setItem(key(root) + ".final", relative);
+}
+export function previousFinal(root: string) {
+  try {
+    const relative = localStorage.getItem(key(root) + ".final");
+    if (!relative || !finalDeck.test(relative) || /[. ]$/.test(relative.split("/")[1])) return;
+    return documentPath(root).replace(/\/$/, "") + "/" + relative;
+  } catch {
+    return undefined;
+  }
 }
 
 class Frequency<T> {

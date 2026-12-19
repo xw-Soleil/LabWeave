@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { assertImageSize } from "./ReportImageSafety";
 import type { ReportModel, ReportPermission } from "./ReportModel";
 import type { ContentBlock } from "@agentclientprotocol/sdk";
 import {
@@ -62,7 +63,11 @@ export interface ReportConversation {
   messages: { role: "user" | "assistant" | "tool"; text: string }[];
   phase?: "summary" | "outline" | "produce";
   permission?: ReportPermission;
-  gate?: { draft: string; respond: (text: string, feedback?: string) => void };
+  gate?: {
+    draft: string;
+    reserve?: { id: string; label: string }[];
+    respond: (text: string, feedback?: string, images?: string[]) => void;
+  };
   supplement?: (text: string) => void;
 }
 
@@ -157,6 +162,7 @@ export async function assertReportAiConfigured(selection?: ReportModel): Promise
 
 /** 缩成给 AI 看的大小，白底 JPEG 的 data URL（透明的地方不会变黑） */
 export async function modelImage(bytes: Uint8Array): Promise<string> {
+  assertImageSize(bytes);
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
   const canvas = document.createElement("canvas");
   try {
@@ -192,8 +198,13 @@ function pictureLabel(image: ReportImage) {
 }
 
 /** 编辑和生成共用同一路由。模型不可用时交给界面处理，不能自动改走付费 API。 */
-export async function askReportModel(model: ReportModel, prompt: string, signal: AbortSignal): Promise<string> {
-  return (await executeReportModel(model, prompt, signal, [], true)).text;
+export async function askReportModel(
+  model: ReportModel,
+  prompt: string,
+  signal: AbortSignal,
+  images: readonly ReportImage[] = [],
+): Promise<string> {
+  return (await executeReportModel(model, prompt, signal, images, true)).text;
 }
 
 async function executeReportModel(
@@ -756,7 +767,8 @@ export function reportImageDimensions(
   return undefined;
 }
 
-async function normalizeReportImage(bytes: Uint8Array) {
+export async function normalizeReportImage(bytes: Uint8Array) {
+  assertImageSize(bytes);
   const dimensions = reportImageDimensions(bytes);
   if (dimensions) return { bytes, ...dimensions };
   // Canvas/PDF excerpt attachments use WebP, which PowerPoint cannot embed directly.
@@ -788,6 +800,9 @@ async function normalizeReportImage(bytes: Uint8Array) {
 export interface ReportMaterials {
   evidence: ReportEvidence[];
   images: ReportImage[];
+  requiredImages?: string[];
+  reserve?: { id: string; sourceId: string; load: () => Promise<ReportImage> }[];
+  files?: { sourceId: string; filename: string; text: string }[];
   /** 没放进来的、截短了的、要用户核对的：原样写进报告末尾的「待核对项」 */
   warnings: string[];
   /** 取材料时程序自己查出来的对不上的地方（手记里关联的东西已经不在了）：直接写进报告的那一节 */
@@ -836,7 +851,7 @@ export function collectReportMaterials(signal?: AbortSignal) {
       sourceId: string,
       label: string,
       options?: { background?: boolean },
-    ): Promise<void> {
+    ): Promise<string | undefined> {
       if (bytes.length > MAX_ENTRY_BYTES || images.length >= MAX_IMAGES || imageBytes >= MAX_IMAGE_BYTES) {
         if (options?.background) leftImages++;
         else warnings.push(`图片未纳入导出（数量或大小限制）：${label}`);
@@ -864,6 +879,7 @@ export function collectReportMaterials(signal?: AbortSignal) {
         height: normalized.height,
         filename: `${id}.${normalized.extension}`,
       });
+      return id;
     },
     warn(text: string) {
       warnings.push(text);
@@ -916,6 +932,7 @@ export function reportExcludedTitles(skip: readonly string[] = []) {
 /** 只保留清单和计数，避免在任务结束后仍然持有全部图片。 */
 export function reportMaterialSummary(materials: ReportMaterials, imageCount = materials.images.length) {
   return {
+    reserveCount: materials.reserve?.length,
     entries: materials.evidence.map(({ id, label, background }) => ({ id, label, background })),
     background: materials.evidence.filter((entry) => entry.background).length,
     images: imageCount,
@@ -977,6 +994,9 @@ export function reportPrompt(
         : "这次 AI 看不到图片，只能根据图片配着的那条材料的文字判断要不要用它，不能编造图里的内容。",
     ),
     strategyPrompts[effectiveStrategy(request)],
+    ...(materials.requiredImages?.length
+      ? ["必须使用以下图片，每张至少安排在一页：" + materials.requiredImages.join("、")]
+      : []),
     `<evidence>${JSON.stringify(materials.evidence.map(({ id, label, text }) => ({ id, label, text })))}</evidence>`,
     `可用图片：${JSON.stringify(materials.images.map(({ id, sourceId }) => ({ id, sourceId })))}`,
   ].join("\n\n");
@@ -1257,7 +1277,10 @@ export async function generateResearchReport(
       notices.push("这次用的模型没有接收图片，AI 只读了文字、没有看图；PPT 里的图是照图片配着的文字挑的。");
       reply = await send("textOnly");
     }
-    return parseReportDraft(reply, materials.evidence, materials.images);
+    const parsed = parseReportDraft(reply, materials.evidence, materials.images);
+    const used = new Set(parsed.slides.flatMap((s) => (s.visual.kind === "image" ? s.visual.imageIds : [])));
+    if (materials.requiredImages?.some((id) => !used.has(id))) throw failure("invalidResponse");
+    return parsed;
   };
   let draft: ReportDraft;
   let asked = 1;

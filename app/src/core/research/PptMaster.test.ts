@@ -25,7 +25,7 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   mkdir: mock.mkdir,
   exists: mock.exists,
 }));
-vi.mock("./SlideDeck", () => ({ readSlideDeck: mock.read }));
+vi.mock("./SlideDeck", () => ({ readSlideCount: mock.read }));
 vi.mock("./ReportModel", () => ({ runReportAgent: mock.session }));
 vi.mock("./PptMasterDelivery", () => ({ MAX_MASTER_PPTX_BYTES: 96 * 1024 * 1024, readMasterDelivery: mock.result }));
 
@@ -55,7 +55,7 @@ beforeEach(() => {
   mock.invoke.mockResolvedValue({ skill: "/external/skill", python: "/tools/python", version: "7.3.0" });
   mock.stat.mockResolvedValue({ isFile: true, isSymlink: false, size: 2 });
   mock.file.mockResolvedValue(new Uint8Array([1, 2]));
-  mock.read.mockResolvedValue({ slides: [{}] });
+  mock.read.mockResolvedValue(1);
   mock.write.mockImplementation(async (path: string, bytes: Uint8Array, options: unknown) => {
     expect(options).toEqual({ createNew: true });
     expect(saved.has(path)).toBe(false);
@@ -93,6 +93,7 @@ describe("PPT Master conversation", () => {
     expect(mock.send).toHaveBeenCalledOnce();
     expect(mock.send.mock.calls[0][0]).toContain("论文字体");
     expect(mock.send.mock.calls[0][0]).not.toContain("/elsewhere");
+    expect(mock.send.mock.calls[0][0]).toContain("Edit Native PPTX");
     expect(content("materials.json")).not.toContain("/private/path");
     expect(JSON.parse(content("materials.json"))).toMatchObject({
       excludedTitles: ["暂不汇报"],
@@ -111,6 +112,13 @@ describe("PPT Master conversation", () => {
     chat()!.gate!.respond("确认的大纲");
     const result = await pending;
     expect(mock.send.mock.calls[3][0]).toContain("确认的大纲");
+    expect(mock.send.mock.calls.flat().join("\n")).not.toMatch(
+      /project_manager\.py init|spec_lock\.md|finalize_svg\.py|generate-pptx\.md/,
+    );
+    expect(mock.result).toHaveBeenCalledWith(expect.anything(), expect.any(String), {
+      route: "native",
+      reference: new Uint8Array([1, 2]),
+    });
     expect(mock.session).toHaveBeenCalledOnce();
     expect(result.pptxPath).toMatch(/汇报-2\.pptx$/);
     expect(saved.get(result.pptxPath)).toEqual(delivery.bytes);
@@ -126,6 +134,86 @@ describe("PPT Master conversation", () => {
       unused: [{ id: "S2" }],
     });
     expect(chat()?.messages.some((m) => m.role === "assistant" && m.text === "演讲大纲")).toBe(true);
+  });
+  it("uses only the selected workspace, stages the full data file and loads requested images after approval", async () => {
+    const csv = "step,value\n" + "1,2\n".repeat(5000);
+    const load = vi.fn(async () => ({ ...materials.images[0], id: "I2", filename: "I2.png" }));
+    const never = vi.fn();
+    mock.send.mockResolvedValueOnce("本周实验").mockResolvedValueOnce("## 01 结果\n对照图 I2，略去 I3");
+    const pending = generateWithPptMaster(
+      {
+        meta,
+        model,
+        signal: new AbortController().signal,
+        root: "/workspace",
+        onProgress: ({ conversation: c }) => {
+          if (!c?.gate) return;
+          expect(load).not.toHaveBeenCalled();
+          expect(find("I2.png")).toBeUndefined();
+          expect(c.gate.reserve?.map((item) => item.id)).toEqual(["I2", "I3"]);
+          c.gate.respond(c.gate.draft, undefined, c.phase === "outline" ? ["I2"] : []);
+        },
+      },
+      {
+        ...materials,
+        files: [{ sourceId: "S1", filename: "S1.csv", text: csv }],
+        reserve: [
+          { id: "I2", sourceId: "S1", load },
+          { id: "I3", sourceId: "S2", load: never },
+        ],
+      },
+      { preferences: "", layout: "presentation_core" },
+    );
+    await pending;
+    expect(load).toHaveBeenCalledOnce();
+    expect(never).not.toHaveBeenCalled();
+    expect(find("I2.png")).toBeDefined();
+    expect(content("S1.csv")).toBe(csv);
+    expect(content("report_plot.py")).toContain("matplotlib");
+    expect(content("materials.json")).not.toContain(csv);
+    expect(JSON.parse(content("materials.json")).evidence[0].file).toBe("S1.csv");
+    expect(mock.send.mock.calls[0][0]).toContain("/external/skill/templates/layouts/presentation_core");
+    expect(mock.send.mock.calls[2][0]).toContain("report_plot.py");
+    expect(mock.send.mock.calls[2][0]).toContain("I2.png");
+    expect(mock.send.mock.calls.flat().join("\n")).not.toMatch(/labweave_native|--roundtrip/);
+    expect(mock.result).toHaveBeenCalledWith(expect.anything(), expect.any(String), { route: "generate" });
+  });
+  it("rejects path traversal before handing files to the agent", async () => {
+    await expect(
+      generateWithPptMaster(
+        { meta, model, signal: new AbortController().signal, root: "/workspace", onProgress: vi.fn() },
+        { ...materials, files: [{ sourceId: "S1", filename: "../S1.csv", text: "unsafe" }] },
+        { preferences: "" },
+      ),
+    ).rejects.toThrow("unsafeOutput");
+    expect(mock.session).not.toHaveBeenCalled();
+    expect(saved.size).toBe(0);
+  });
+  it("asks for a corrected deck when a required image is absent from both the media and notes", async () => {
+    mock.result.mockResolvedValueOnce({ ...delivery, unverified: ["I1"] });
+    let retries = 0;
+    await generateWithPptMaster(
+      {
+        meta,
+        model,
+        signal: new AbortController().signal,
+        root: "/workspace",
+        onProgress: ({ conversation: c }) => {
+          if (!c?.gate) return;
+          if (c.phase === "produce") {
+            expect(c.gate.draft).toContain("I1");
+            expect(mock.mark).not.toHaveBeenCalled();
+            retries++;
+          }
+          c.gate.respond("继续");
+        },
+      },
+      { ...materials, requiredImages: ["I1"] },
+      { preferences: "" },
+    );
+    expect(retries).toBe(1);
+    expect(mock.send.mock.calls[3][0]).toContain("必用图");
+    expect(mock.mark).toHaveBeenCalledOnce();
   });
   it("keeps successfully delivered files if registering the job fails", async () => {
     mock.mark.mockRejectedValueOnce(new Error("disk full"));

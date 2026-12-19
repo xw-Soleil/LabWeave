@@ -25,6 +25,12 @@ const manifestSchema = z.object({
   unused: z.array(sourceSchema).max(180).default([]),
   strategy: z.enum(["auto", "creative", "guided", "template"]).optional(),
   engine: z.literal("ppt-master").optional(),
+  referenceName: short.optional(),
+  layout: z.enum(["presentation_core", "editorial_bleed", "free"]).optional(),
+  nativePages: z
+    .array(z.object({ source: z.number().int().positive(), status: z.enum(["edited", "reused"]) }))
+    .max(4096)
+    .optional(),
   version: z
     .string()
     .regex(/^\d+\.\d+\.\d+$/)
@@ -106,10 +112,22 @@ export async function copySlideSources(path: string, target: string) {
   if (!match || destination.slice(0, match.index) !== source.slice(0, source.lastIndexOf("/"))) return;
   const data = await loadSources(source).catch(() => null);
   if (!data || ResearchFolder.getRoot() !== data.root) return;
-  const { used, unused, project, model, strategy, engine, version } = data;
+  const { used, unused, project, model, strategy, engine, version, referenceName, layout, nativePages } = data;
   const bytes = new TextEncoder().encode(
     JSON.stringify(
-      { used, unused, project, model, strategy, engine, version, editedFrom: source.split("/").at(-1) },
+      {
+        used,
+        unused,
+        project,
+        model,
+        strategy,
+        engine,
+        version,
+        referenceName,
+        layout,
+        nativePages,
+        editedFrom: source.split("/").at(-1),
+      },
       null,
       2,
     ),
@@ -140,7 +158,7 @@ function destination(item: Source, root: string) {
   return { path, library: !!link?.library, url: `rwb://open?${query}` };
 }
 
-export default function SlideSources({ path, slide }: { path: string; slide: DeckSlide }) {
+export default function SlideSources({ path, slide, page }: { path: string; slide: DeckSlide; page?: number }) {
   const { t } = useTranslation("research", { keyPrefix: "document.slides.sources" });
   const { t: research } = useTranslation("research");
   const [data, setData] = useState<Manifest | null>();
@@ -180,6 +198,7 @@ export default function SlideSources({ path, slide }: { path: string; slide: Dec
       </div>
     );
   const all = [...data.used, ...data.unused];
+  const original = page && data.nativePages?.[page - 1];
   const cited = new Set(
     data.engine === "ppt-master"
       ? slide.notes.match(/\bS[1-9]\d{0,5}\b/g)
@@ -237,6 +256,19 @@ export default function SlideSources({ path, slide }: { path: string; slide: Dec
               ? research(`stageReview.strategies.${data.strategy}`)
               : t("unknown")}
         </dd>
+        {(data.referenceName || data.layout) && (
+          <>
+            <dt className="text-muted-foreground">{research("stageReview.layout")}</dt>
+            <dd className="break-words">
+              {data.referenceName ?? research("stageReview.layouts." + data.layout)}
+              {original && (
+                <span className="text-muted-foreground block">
+                  {research("reportAssets." + original.status, { page: original.source })}
+                </span>
+              )}
+            </dd>
+          </>
+        )}
       </dl>
       <div>
         <h3 className="mb-2 flex items-center gap-1.5 font-medium">

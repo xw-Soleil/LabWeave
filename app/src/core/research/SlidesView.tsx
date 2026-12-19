@@ -185,7 +185,9 @@ function Shape({ shape, deck, urls }: { shape: DeckShape; deck: SlideDeck; urls:
   };
   if (shape.kind === "picture") {
     const url = urls.get(shape.image);
-    return url ? <img src={url} alt={shape.alt} draggable={false} style={frame} /> : null;
+    return url ? (
+      <img src={url} alt={shape.alt} loading="lazy" decoding="async" draggable={false} style={frame} />
+    ) : null;
   }
   if (shape.kind === "missing")
     return (
@@ -881,7 +883,7 @@ export default function SlidesView({ tab }: { tab: DocumentTab }) {
                 {panel === "history" ? (
                   <SlideVersions path={tab.path} onOpen={(path) => void openDocumentFile(path).catch(fail)} />
                 ) : panel === "sources" ? (
-                  <SlideSources path={tab.path} slide={slide} />
+                  <SlideSources path={tab.path} slide={slide} page={current + 1} />
                 ) : comparing ? (
                   <span className="text-muted-foreground">{t("original")}</span>
                 ) : panel === "assistant" ? (

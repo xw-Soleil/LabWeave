@@ -346,6 +346,9 @@ function ReportPanel({ task }: { task: ReportTask }) {
               {(!reviewing || showMaterials) && summary.images < summary.availableImages && (
                 <p className="text-muted-foreground mt-1">{t("imagesSkipped", { count: summary.availableImages })}</p>
               )}
+              {!!summary.reserveCount && (
+                <p className="text-muted-foreground mt-1">{t("reserveCount", { count: summary.reserveCount })}</p>
+              )}
               {showMaterials && (
                 <div className="mt-2 max-h-[32vh] space-y-1 overflow-y-auto overscroll-contain border-t pt-1 select-text">
                   {summary.entries.map((entry, index) => {
@@ -365,8 +368,16 @@ function ReportPanel({ task }: { task: ReportTask }) {
                       <details key={entry.id}>
                         <summary className="cursor-pointer">{heading}</summary>
                         <p className="text-muted-foreground py-1 break-words whitespace-pre-wrap">
-                          {review.materials.evidence[index].text}
+                          {review.materials.files?.find((file) => file.sourceId === entry.id)?.text ??
+                            review.materials.evidence[index].text}
                         </p>
+                        {review.materials.reserve
+                          ?.filter((image) => image.sourceId === entry.id)
+                          .map((image) => (
+                            <p key={image.id}>
+                              {image.id} · {translate("reportAssets.reserve")}
+                            </p>
+                          ))}
                         {attachments?.map((image) => (
                           <ImagePreview key={image.id} bytes={image.bytes} label={entry.label} />
                         ))}

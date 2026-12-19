@@ -119,6 +119,15 @@ describe("local report style", () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it("only suggests a confirmed deck in its own project, never paths outside the reports directory", () => {
+    const path = root + "/汇报/本周/汇报-2.pptx";
+    style.rememberFinal(root, path);
+    expect(style.previousFinal(root + "/")).toBe(path);
+    expect(style.previousFinal("/elsewhere")).toBeUndefined();
+    expect(() => style.rememberFinal(root, "/elsewhere/汇报/本周/汇报.pptx")).toThrow();
+    localStorage.setItem(localStorage.key(0)!, "汇报/../汇报.pptx");
+    expect(style.previousFinal(root)).toBeUndefined();
+  });
   it("isolates project profiles, strips unrelated fields and rejects corrupted style data", async () => {
     const profile = await style.learnReportStyle([sample]);
     const extra = { ...profile, text: "private" };

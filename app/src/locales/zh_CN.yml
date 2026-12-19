@@ -3107,6 +3107,40 @@ research:
         used: 本次汇报的其他引用（{{count}}）
         unused: 未引用的素材（{{count}}）
         unavailable: 无法在当前项目或文献库中定位这条素材。
+      guide:
+        title: 逐页讲稿
+        intro: 预览将分批发送给所选模型的内容。按当前页序生成中文讲稿，可另存为同目录下的 Markdown 文件，保留原 PPT 和备注。
+        dirty: 包含编辑器中尚未保存的修改。
+        notes: 演讲备注
+        comments: 批注与回复（{{total}} 条批注）
+        instruction: "可选：这次讲给谁听、重点解释哪些结果、预计讲多久？"
+        imageHint: 图片默认不发送。勾选后发送整张图片的缩略图，包含裁剪区外的内容。每页最多 4 张，支持 8 MB 以内的 PNG、JPEG、WebP。
+        localOnly: 仅本地预览
+        summary: 共 {{total}} 页 · 已选 {{images}} 张图片
+        page: 第 {{page}} 页
+        noText: 本页没有可读取的正文。
+        skipped: 有 {{total}} 个对象未完整解析，请核对图表、公式等内容。
+        comment: 批注 {{id}}
+        answer: 答复
+        reading: 怎么看这页
+        speech: 口头讲稿
+        followup: 可能的追问与答法
+        generate: 生成讲稿
+        stop: 停止
+        resume: 继续生成
+        working: 正在撰写第 {{first}}–{{last}} 页，共 {{total}} 页
+        done: 已完成 {{finished}} / {{total}} 页
+        save: 另存为 Markdown
+        saved: 已保存 {{name}}
+        open: 打开讲稿
+        reset: 重新选材
+        discard: 放弃尚未保存的讲稿？
+        discardHint: 已生成的内容将丢失。重新生成会再次调用模型。
+        invalid: 从第 {{page}} 页开始的这批讲稿缺页、漏答批注或格式不对。可重新生成这一批。
+        unsupported: 第 {{page}} 页有无法发送的图片，请重新选材。
+        tooLarge: 第 {{page}} 页素材过多，请将勾选的图片减少至 4 张以内，或将正文、备注和批注合计精简至约 2.4 万字以内。
+        outside: 请先将 PPT 保存在当前研究文件夹中，再另存讲稿。
+        noName: 同名讲稿过多，请先整理文件名。
       formula:
         title: 插入公式文本
         input: 用简易 LaTeX 输入公式
@@ -4694,12 +4728,53 @@ research:
       imageWriteFailed: 图片没存进去
       tooManyImages: 一次最多选 12 张图片
       clipboardImageFailed: 剪贴板里的图片读不出来
+  reportAssets:
+    title: 白板图片
+    automatic: 自动精选
+    custom: 已手动筛选
+    hint: 默认选本阶段最多 4 张重点图。按需图只发送编号和关联文字，在确认稿或补充要求里提到编号后才提供原图。排除图片仍保留卡片文字。
+    quick: 快速模式只发送必用图和重点图。排除图片仍保留卡片文字。
+    scope: "点右侧按钮才会把 {{count}} 张本期候选图的缩略图、标题和分组发给 {{model}}，最多 16 张。"
+    counts: "去重后 {{count}} 张 · 首轮发送 {{first}} 张"
+    ai: AI 帮我筛图 · 消耗 Token
+    filtered: "已更新重点图建议。可以继续调整，点「应用」后生效。"
+    empty: 暂无可用图片。可加入图片卡片或 PDF 框选摘录。
+    untitled: 未命名图片
+    current: 本阶段
+    background: 背景
+    copies: "合并 {{count}} 张"
+    must: 必用
+    lead: 重点
+    reserve: 按需取用
+    exclude: 排除
+    limit: 首轮最多 24 张
+    reset: 恢复自动精选
+    apply: 应用
+    edited: "改自原稿第 {{page}} 页"
+    reused: "沿用原稿第 {{page}} 页"
+    summaryHint: 核对本期发现、对照组和待验证问题
+    outlineHint: 核对每页结论、证据和图表
+    navigation: 跳到章节
+    attach: "下一轮取用 {{selected}} / {{total}} 张备用图"
+    unavailable: 无法预览
+    more: 显示更多
+    previous: 选用上次定稿
+    rememberFinal: 下次汇报时提示我使用这份定稿
+    storageError: 无法记住定稿，下次可手动选择。
   stageReview:
     engine: "制作方式"
     quick: "快速生成"
     master: "PPT Master"
     masterHint: "先确认研究进展和大纲，再逐页制作。需要本机 AI 程序和 Python 3.10+。首次生成会从 GitHub 下载并校验 v7.3.0（约 22 MB），从 PyPI 安装独立的导出依赖。"
-    reference: "选择版式参考（.pptx）"
+    reference: "用上次的 PPT 继续做"
+    masterAbout: 完整模式如何制作汇报
+    layout: 版式
+    layouts:
+      auto: 按内容推荐
+      native: 沿用原稿 · 编辑副本
+      presentation_core: 组会演示 · 16∶9
+      editorial_bleed: 满版大图 · 16∶9
+      free: 自由设计
     clearReference: "移除参考文件"
     referenceError: "请选择可读取的 .pptx 文件"
     preferences: "我的汇报习惯"
@@ -4732,7 +4807,7 @@ research:
       creative: 由 AI 选择叙述顺序，在内置版式中搭配图表和要点。
       template: 石墨灰配色，按进展、结果、问题、计划组织。仅支持内置版式。
     reviewBeforeSending: 发送给 AI 前核对材料
-    materialScope: 另含白板背景、连线和图片。分组图可能包含周围卡片。
+    materialScope: 包含白板背景文字和连线，默认不发背景图和分组截图。
     preparing: 正在准备快照…
     prepare: 保存快照并核对
     finish: 结束阶段…
@@ -4774,6 +4849,75 @@ research:
     title: 阶段总结
     errors:
       noProject: 还没有选项目文件夹
+  reportStyle:
+    add: 从历史 PPT 学习风格
+    active: 已沿用项目风格
+    title: 项目汇报风格
+    privacy: 在本机分析选中的 PPTX。确认后只保存下方统计，生成汇报时供 AI 参考。不会把旧稿、文件名、正文、图片、批注或讲稿交给 AI。
+    choose: 选择历史 PPTX
+    replace: 重新选择 PPTX
+    tip: 一次可选 1–6 份。建议选取风格一致的组会汇报。新统计会在确认后替换本项目之前保存的风格。
+    reading: 正在本机分析版式…
+    preview: 待确认的风格
+    saved: 当前项目已保存的风格
+    summary: "{{decks}} 份汇报 · {{pages}} 页可识别内容"
+    heading: 标题
+    body: 正文
+    coverage: 平均图片占比
+    fonts: 常用字体
+    colors: 常用颜色
+    background: 页面背景
+    unknown: 未识别
+    layouts: 常见版式
+    images: 图片
+    matches: "匹配 {{pages}} 页"
+    approximation: 标题优先按占位符识别，其余按位置和字号估算。示意图只展示主要内容框，图片按页面覆盖面积计算。
+    clear: 清除项目风格
+    confirm: 保存并沿用
+    cancel: 取消
+    close: 关闭
+    styleCount: 一次请选择 1–6 份历史 PPTX。
+    styleSize: 单份 PPTX 不能超过 160 MB 或 300 页。若页面结构过于复杂，请另存部分代表页再试。
+    styleInvalid: 有文件无法读取或没有可识别的文字与图片。请确认选择的是未加密、可打开的 PPTX。
+    styleStorage: 无法读取或修改本地汇报风格。请检查存储空间或重新选择文件。
+  reportSources:
+    add: 科研对话与实验数据
+    remove: "移除 {{label}}"
+    privacy: 先在本机预览。只把你确认加入的文字用于本次汇报。开始生成时，这些内容会写入任务目录并交给所选 AI。请提前移除敏感信息。
+    choose: 添加素材
+    local: 选择一个客户端后读取本机对话目录，点进单个会话才会加载问答。只显示用户和助手正文。
+    fileChoice: 选择实验文件
+    paste: 粘贴对话或数据
+    pasted: 手动摘录
+    search: 搜索标题，或粘贴 Codex 链接、Claude 恢复命令、会话 ID
+    filter: 在对话中查找实验、指标或结论…
+    noMatch: 没有找到匹配项。也可以返回后直接粘贴文字。
+    recent: 仅显示最近的 100 条匹配记录，输入关键词可搜索全部本地记录。
+    you: 我
+    preview: 预览与编辑
+    label: 素材名称
+    content: 送给 AI 的内容
+    hint: 粘贴实验结果、讨论结论或需要核实的问题…
+    budget: "本次 {{total}} / {{max}} 字"
+    count: "选中 {{n}} 条，共 {{chars}} 字"
+    partial: 部分历史内容过长或无法解析，当前显示可读取的近期问答。
+    attach: 加入本次汇报
+    save: 保存修改
+    clear: 清空选择
+    back: 返回
+    cancel: 取消
+    loading: 正在读取本机资料…
+    unavailable: 无法读取这个客户端的本地会话目录。请检查客户端和目录权限，也可以直接粘贴文字。
+    missing: 会话已移动或标识不唯一，请返回重新选择。
+    empty: 没有找到可用的正文，请改为粘贴需要的段落。
+    file: 无法读取文件，请选用 UTF-8 编码的 CSV、TSV、JSON、TXT 或 LOG 文件。
+    size: 文件超过 2 MB，请先导出本次实验相关的数据子集。
+    maximum: 本次最多添加 8 份补充资料，请先移除已有条目。
+    long: 每份最多 32,000 字，合计最多 96,000 字。请手动选取所需段落或实验数据，保留单位和表头。
+    longTitle: 请将素材名称缩短到 160 字以内。
+    duplicate: 这份内容已经加入本次汇报。
+    sensitive: 内容里可能有密钥或密码，请移除后再加入。
+    json: JSON 格式有误，请检查后再加入。
   report:
     studio:
       summary: "研究进展"
@@ -4790,6 +4934,7 @@ research:
       waiting: "等你确认"
       permission: "等待工具授权"
       postflightWarning: "PPT Master 导出检查有提醒，请查看制作会话并核对文件。"
+      missingImages: 无法在成稿中核实以下必用图。请检查是否遗漏或经过了转码。
       missingNotes: 有页面缺少演讲备注，请在汇报工作区补充。
       checkSources: 备注里缺少来源或有编号对不上，请对照素材核实。
       you: "你"
@@ -4822,6 +4967,7 @@ research:
     cancelling: 正在取消…
     materialCount: "文字 {{total}} 条（含背景 {{background}} 条） · 图片 {{images}} 张"
     imagesSkipped: "模型未接收图片，已改用纯文字。排版仍可使用 {{count}} 张图。"
+    reserveCount: "另有 {{count}} 张图按需取用，尚未提供原图。"
     reviewHint: 快照已保存。展开清单查看文字和配图，确认发送后才会请 AI 写稿。
     excludedTitles: "仅用于提醒 AI 跳过的标题 · {{count}}"
     send: 确认发送并生成
@@ -4868,6 +5014,8 @@ research:
       masterInstall: "PPT Master 初始化失败。请检查应用数据目录的权限和可用空间。"
       masterDeps: "无法准备独立的导出环境。请检查 Python venv、pip 和 PyPI 网络连接。"
       masterReference: "无法读取版式参考。请选择有效的 .pptx 文件（最大 96 MB）。"
+      assetUnavailable: 请检查图片是否可读。仅支持静态 PNG、JPEG 和 WebP，单张最多 2500 万像素、8 MB，合计最多 24 张、24 MB。
+      invalidExtra: 请重新检查对话和实验文件的格式、敏感信息及字数限制。
       masterCleanup: "未能完成清理。请检查汇报原件、来源记录和目录权限后重试。"
       agentPermissions: 请先将本机 AI 切换到需要确认文件修改的权限模式
       rateLimited: AI 接口说请求太频繁，过一会儿再试
