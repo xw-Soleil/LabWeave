@@ -228,14 +228,7 @@ class LookbackTransition {
     };
 
     // 次序和平时一样：分组底色、背景图、卡片、分组标题、涂鸦、连线
-    layer(
-      isSection,
-      (project, entity) => {
-        if (project.sectionMethods.isEntityHiddenByBigTitleSection(entity)) return;
-        project.sectionRenderer.renderBackgroundColor(entity as Section);
-      },
-      byTop,
-    );
+    layer(isSection, (project, entity) => project.sectionRenderer.renderBackgroundColor(entity as Section), byTop);
     layer(isBackdrop, card);
     layer(isCard, card);
     layer(isSection, (project, entity) => project.entityRenderer.renderSection(entity as Section));
@@ -250,11 +243,19 @@ class LookbackTransition {
       else this.paintGrowingLink(view, link, span);
     }
 
-    to.entityRenderer.renderAllSectionsBigTitle(view);
+    const names = (raised: boolean) =>
+      layer(
+        isSection,
+        (project, entity) => project.entityRenderer.renderSectionName(entity as Section, raised),
+        (a, b) => b.sectionDepth - a.sectionDepth,
+      );
+    // 蒙住的分组底色要盖在卡片和连线上面，先画里层的
+    names(false);
     to.renderer.renderTags(view);
     // 旧的标记先淡掉，新的最后浮出来
     this.faded(1 - easeOut(Math.min(1, time / 120)), () => renderSinceLast(from, view));
     this.faded(easeOut(progress(timeline.marks, time)), () => renderSinceLast(to, view));
+    names(true);
   }
 
   private faded(alpha: number, draw: () => void) {

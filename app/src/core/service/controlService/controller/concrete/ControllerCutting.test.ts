@@ -52,7 +52,7 @@ function setup() {
     effects: { addEffect: vi.fn() },
     stageStyleManager: { currentStyle: { effects: { warningShadow: Color.Transparent } } },
     stageManager: {
-      findEntityByLocation: () => undefined,
+      findEntityByLocation: vi.fn<() => unknown>(() => null),
       isEntityOnLocation: () => false,
       isAssociationOnLocation: () => false,
       getEntities: () => [card],
@@ -101,6 +101,15 @@ describe("right drag cutting", () => {
     control.mouseup({ button: 2, clientX: 100, clientY: 0 } as MouseEvent);
     expect(removed).toEqual([]);
     expect(control.warningAssociations).toEqual([]);
+    control.dispose();
+    history.dispose();
+  });
+  it("does not cut when the drag starts on a group's docked name, where nothing else is under the pointer", () => {
+    const { control, project, removed, history } = setup();
+    project.stageManager.findEntityByLocation.mockReturnValue({ uuid: "group" });
+    control.mousedown({ button: 2, clientX: 0, clientY: 0 } as MouseEvent);
+    control.mouseup({ button: 2, clientX: 100, clientY: 0 } as MouseEvent);
+    expect(removed).toEqual([]);
     control.dispose();
     history.dispose();
   });

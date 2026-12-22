@@ -216,20 +216,25 @@ export class MermaidImporter extends BaseImporter {
         return;
       }
       const columns = Math.max(1, Math.ceil(Math.sqrt(entities.length)));
+      // spacing 是最小间距；字多的框更宽更高，后面的跟着让开
+      const target = origin.clone();
+      let rowHeight = 0;
       for (let index = 0; index < entities.length; index++) {
         const entity = entities[index];
-        const row = Math.floor(index / columns);
-        const col = index % columns;
-        const target = origin.add(new Vector(col * spacing.x, row * spacing.y));
+        if (index > 0 && index % columns === 0) {
+          target.x = origin.x;
+          target.y += Math.max(spacing.y, rowHeight + 60);
+          rowHeight = 0;
+        }
 
         if (entity instanceof Section) {
-          layoutSection(entity, target);
+          layoutSection(entity, target.clone());
         } else {
-          entity.moveTo(target);
-          if (entity instanceof TextNode) {
-            entity.forceAdjustSizeByText();
-          }
+          entity.moveTo(target.clone());
         }
+        const { size } = entity.collisionBox.getRectangle();
+        target.x += Math.max(spacing.x, size.x + 40);
+        rowHeight = Math.max(rowHeight, size.y);
       }
     };
 

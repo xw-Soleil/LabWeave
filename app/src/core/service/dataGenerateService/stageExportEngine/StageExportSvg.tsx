@@ -1,6 +1,8 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
 import { isSideways } from "@/core/research/ImageRotation";
+import { textColorOf } from "@/core/research/RichTextRenderer";
+import { richTextSvg } from "@/core/research/RichTextSvg";
 import { Settings } from "@/core/service/Settings";
 import { SvgUtils } from "@/core/render/svg/SvgUtils";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
@@ -48,12 +50,6 @@ export class StageExportSvg {
       return <></>;
     }
 
-    const padding = node.getPadding();
-    const limitWidth = node.sizeAdjust === "manual" ? node.rectangle.size.x - padding * 2 : Infinity;
-
-    // 获取节点的实际字体大小（考虑 fontScaleLevel）
-    const fontSize = node.getFontSize();
-
     // 获取详细信息数据属性
     const detailsData = this.getEntityDetailsDataAttribute(node);
 
@@ -66,27 +62,7 @@ export class StageExportSvg {
           2,
         )}
 
-        {SvgUtils.multiLineTextFromLeftTopWithWrap(
-          node.text,
-          node.rectangle.leftTop.add(
-            // 2025年1月23日 晚上，对这个地方进行了微调，但还没弄懂原理，只是看上去像是加了点偏移
-            // 着急发布节点多行文本的功能，所以先这样吧
-            new Vector(0, padding + fontSize / 4),
-          ),
-          fontSize,
-          node.color.a === 1
-            ? colorInvert(node.color)
-            : colorInvert(this.project.stageStyleManager.currentStyle.Background),
-          limitWidth,
-          1.5,
-          {
-            textAlign: node.textAlign,
-            boxWidth: node.rectangle.size.x,
-            padding,
-            fontFamily: node.fontFamily || undefined,
-            fontWeight: node.fontWeight || undefined,
-          },
-        )}
+        {richTextSvg(node, textColorOf(this.project, node))}
         {this.dumpEntityDetails(node)}
       </g>
     );

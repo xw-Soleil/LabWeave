@@ -1,4 +1,5 @@
 import { Project } from "@/core/Project";
+import { Renderer } from "@/core/render/canvas2d/renderer";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { Color, Vector } from "@graphif/data-structures";
@@ -60,12 +61,10 @@ export namespace TextFileImporter {
     let importedCount = 0;
 
     const startX = 100;
-    const startY = 100;
-    const nodeWidth = 300;
-    const nodeHeight = 150;
-    const horizontalGap = 50;
-    const verticalGap = 50;
-    const nodesPerRow = 4;
+    const gap = 50;
+    // 四列，每个框接在自己那一列的最下面
+    const columnBottoms = [100, 100, 100, 100];
+    const columnWidth = TextNode.AUTO_WRAP_EM * Renderer.FONT_SIZE + Renderer.NODE_PADDING * 2;
 
     for (let i = 0; i < paths.length; i++) {
       const path = paths[i];
@@ -74,19 +73,17 @@ export namespace TextFileImporter {
         const text = new TextDecoder().decode(content);
         const fileName = path.split(/[/\\]/).pop() || "未命名";
 
-        const row = Math.floor(i / nodesPerRow);
-        const col = i % nodesPerRow;
-        const x = startX + col * (nodeWidth + horizontalGap);
-        const y = startY + row * (nodeHeight + verticalGap);
+        const col = i % columnBottoms.length;
+        const location = new Vector(startX + col * (columnWidth + gap), columnBottoms[col]);
 
         const node = new TextNode(project, {
           text: `【${fileName}】\n\n${text.slice(0, 2000)}${text.length > 2000 ? "..." : ""}`,
           color: new Color(0, 0, 0, 0),
-          collisionBox: new CollisionBox([new Rectangle(new Vector(x, y), new Vector(nodeWidth, nodeHeight))]),
-          sizeAdjust: "manual",
+          collisionBox: new CollisionBox([new Rectangle(location, Vector.getZero())]),
         });
 
         project.stageManager.add(node);
+        columnBottoms[col] = node.rectangle.bottom + gap;
         importedCount++;
       } catch (error) {
         console.error(`导入文件失败: ${path}`, error);

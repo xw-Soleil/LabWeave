@@ -14,12 +14,14 @@ const mocks = vi.hoisted(() => ({
   recent: vi.fn(),
   session: vi.fn(),
   annotations: vi.fn(),
+  keepOriginalCopy: vi.fn(),
 }));
 vi.mock("@/core/Project", () => ({ Project: class {}, ProjectState: { Unsaved: "unsaved" } }));
 vi.mock("./PdfAnnotationStore", () => ({
   moveDocumentAnnotations: mocks.annotations,
 }));
 vi.mock("./DocumentTab", () => ({ documentError: String }));
+vi.mock("./OriginalCopy", () => ({ keepOriginalCopy: mocks.keepOriginalCopy }));
 vi.mock("@/components/ui/dialog", () => ({ Dialog: { input: vi.fn() } }));
 vi.mock("@/state", () => ({ tabsAtom: {}, store: { get: () => mocks.tabs, set: vi.fn() } }));
 vi.mock("@/core/service/Settings", () => ({ Settings: { writeAiSidecarOnSave: false } }));
@@ -240,6 +242,29 @@ describe("research rename transaction", () => {
       workbench: { id: "keep-chat-id", workspacePath: "新的工作区.prg" },
     });
     expect(mocks.session).toHaveBeenCalledWith("/research/a.prg", project.uri.fsPath);
+  });
+  it("keeps the original of a rearranged open workspace before its file is renamed", async () => {
+    const before = await archive();
+    mocks.files.set("/research/a.prg", before);
+    const project = Object.assign(new Project(URI.file("/research/a.prg")), {
+      uri: URI.file("/research/a.prg"),
+      editRevision: 1,
+      reflowedOnOpen: true,
+      metadata: {},
+      getFileContent: () => archive("rearranged.pdf"),
+      rebindRenamedFile: vi.fn(async (_uri: URI, write: () => Promise<void>) => write()),
+    });
+    project.rebindRenamedFile.mockRejectedValueOnce(new Error("disk full"));
+    mocks.tabs.push(project);
+    await expect(renameResearchFile("/research/a.prg", "b")).rejects.toThrow("disk full");
+    expect(mocks.keepOriginalCopy).toHaveBeenCalledWith(project, before);
+    expect(project.reflowedOnOpen).toBe(true);
+
+    await renameResearchFile("/research/a.prg", "b");
+    expect(mocks.keepOriginalCopy.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      project.rebindRenamedFile.mock.invocationCallOrder.at(-1)!,
+    );
+    expect(project.reflowedOnOpen).toBe(false);
   });
   it("stops before creating files when scanning the research folder was incomplete", async () => {
     mocks.files.set("/research/old.pdf", new Uint8Array([1]));

@@ -37,9 +37,10 @@ function setup() {
   const project = {
     stageManager: {
       getConnectableEntity: () => [clicked, ...others],
-      findConnectableEntityByLocation: () => clicked,
+      findConnectableEntityByLocation: vi.fn<() => unknown>(() => clicked),
     },
-    renderer: { transformView2World: (point: Vector) => point },
+    renderer: { transformView2World: (point: Vector) => point.multiply(1 / project.camera.currentScale) },
+    camera: { currentScale: 1 },
     effects: { addEffect: vi.fn() },
     stageStyleManager: { currentStyle: { effects: { successShadow: { clone: () => ({}) } } } },
     controller: { isMouseDown: [false, false, true], setCursorName: vi.fn(), rectangleSelect: {}, cutting: {} },
@@ -55,6 +56,11 @@ describe("right-drag connecting", () => {
     controller.mousedown(event(10));
     expect(controller.isUsing).toBe(true);
     expect(controller.showsPreview).toBe(false);
+    controller.mousemove(event(12));
+    expect(controller.showsPreview).toBe(false);
+    // 缩得再小，手抖一两个像素也还是「点一下」
+    project.camera.currentScale = 0.2;
+    controller.mousedown(event(10));
     controller.mousemove(event(12));
     expect(controller.showsPreview).toBe(false);
     expect(project.effects.addEffect).not.toHaveBeenCalled();
@@ -73,6 +79,22 @@ describe("right-drag connecting", () => {
     expect(SoundService.play.connectLineStart).toHaveBeenCalledTimes(1);
     controller.mouseMoveOutWindowForcedShutdown(new Vector(0, 0));
     expect(controller.showsPreview).toBe(false);
+    controller.dispose();
+  });
+
+  it("snaps the preview to the same node the release will connect to, and lets go of it again", () => {
+    const { controller, project, event } = setup();
+    const group = { isSelected: false, collisionBox: {} };
+    controller.mousedown(event(10));
+    project.stageManager.findConnectableEntityByLocation.mockReturnValue(group);
+    vi.mocked(SoundService.play.connectFindTarget).mockClear();
+    controller.mousemove(event(40));
+    controller.mousemove(event(50));
+    expect(controller.connectToEntity).toBe(group);
+    expect(SoundService.play.connectFindTarget).toHaveBeenCalledTimes(1);
+    project.stageManager.findConnectableEntityByLocation.mockReturnValue(null);
+    controller.mousemove(event(60));
+    expect(controller.connectToEntity).toBeNull();
     controller.dispose();
   });
 });

@@ -294,15 +294,9 @@ addExecutor("edit_text_node", () => (project, { ref, data }, references) => {
     node.text = data.text ?? node.text;
     node.color = data.color ? new Color(...(data.color as [number, number, number, number])) : node.color;
     node.sizeAdjust = data.sizeAdjust ?? (data.width !== undefined ? "manual" : node.sizeAdjust);
-    if (data.width !== undefined) {
-      const rect = node.collisionBox.getRectangle();
-      node.collisionBox.updateShapeList([new Rectangle(rect.location.clone(), new Vector(data.width, rect.size.y))]);
-    }
-    if (node.sizeAdjust === "manual") {
-      node.forceAdjustHeightByText();
-    } else {
-      node.forceAdjustSizeByText();
-    }
+    if (data.width !== undefined) node.resizeWidthTo(data.width);
+    // 只换颜色时大小不变：命令行里量不准字，不该顺手重新量一遍
+    else if (data.text !== undefined || data.sizeAdjust !== undefined) node.fitToText();
 
     project.historyManager.recordStep();
     const finalRect = node.collisionBox.getRectangle();
@@ -710,8 +704,8 @@ addExecutor("breadth_expand_node", () => (project, { ref, texts }, references) =
 
   const sourceRect = sourceNode.collisionBox.getRectangle();
   const startX = sourceRect.location.x + sourceRect.size.x + 100; // 右侧100像素
-  const startY = sourceRect.location.y;
-  const verticalSpacing = 60;
+  const verticalGap = 20;
+  let y = sourceRect.location.y;
 
   const results: Array<{ text: string; ref?: string; success: boolean; error?: string }> = [];
 
@@ -721,12 +715,10 @@ addExecutor("breadth_expand_node", () => (project, { ref, texts }, references) =
       const node = new TextNode(project, {
         text,
         color: new Color(0, 0, 0, 0), // 透明
-        collisionBox: new CollisionBox([
-          new Rectangle(new Vector(startX, startY + i * verticalSpacing), new Vector(100, 50)),
-        ]),
-        sizeAdjust: "auto" as "auto" | "manual",
+        collisionBox: new CollisionBox([new Rectangle(new Vector(startX, y), new Vector(100, 50))]),
       });
       project.stageManager.add(node);
+      y = node.rectangle.bottom + verticalGap;
 
       // 创建连线
       project.nodeConnector.connectConnectableEntity(sourceNode, node, "");
@@ -757,7 +749,7 @@ addExecutor("depth_expand_node", () => (project, { ref, texts }, references) => 
 
   const results: Array<{ text: string; ref?: string; success: boolean; error?: string }> = [];
   let currentNode = rootNode;
-  const horizontalSpacing = 150;
+  const horizontalGap = 100;
 
   for (let i = 0; i < texts.length; i++) {
     const text = texts[i];
@@ -767,12 +759,8 @@ addExecutor("depth_expand_node", () => (project, { ref, texts }, references) => 
         text,
         color: new Color(0, 0, 0, 0), // 透明
         collisionBox: new CollisionBox([
-          new Rectangle(
-            new Vector(currentRect.location.x + horizontalSpacing, currentRect.location.y),
-            new Vector(100, 50),
-          ),
+          new Rectangle(new Vector(currentRect.right + horizontalGap, currentRect.top), new Vector(100, 50)),
         ]),
-        sizeAdjust: "auto" as "auto" | "manual",
       });
       project.stageManager.add(node);
 
@@ -846,7 +834,6 @@ addExecutor("sort_selected_nodes_by_y", () => (project, { current_order, desired
     const node = textToNode.get(text)!;
     const rect = node.collisionBox.getRectangle();
     node.collisionBox.updateShapeList([new Rectangle(new Vector(rect.location.x, currentY), rect.size)]);
-    node.forceAdjustSizeByText();
     // 下一个节点从当前节点底部开始
     currentY += node.collisionBox.getRectangle().size.y;
   }
@@ -903,7 +890,6 @@ addExecutor("sort_selected_nodes_by_x", () => (project, { current_order, desired
     const node = textToNode.get(text)!;
     const rect = node.collisionBox.getRectangle();
     node.collisionBox.updateShapeList([new Rectangle(new Vector(currentX, rect.location.y), rect.size)]);
-    node.forceAdjustSizeByText();
     // 下一个节点从当前节点右侧开始
     currentX += node.collisionBox.getRectangle().size.x;
   }

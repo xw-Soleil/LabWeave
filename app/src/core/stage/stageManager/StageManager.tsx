@@ -1,4 +1,5 @@
 import { Project, service } from "@/core/Project";
+import { findRaisedBar, findVeiledBar } from "@/core/research/SectionNames";
 import { EntityShrinkEffect } from "@/core/service/feedbackService/effectEngine/concrete/EntityShrinkEffect";
 import { PenStrokeDeletedEffect } from "@/core/service/feedbackService/effectEngine/concrete/PenStrokeDeletedEffect";
 import { SoundService } from "@/core/service/feedbackService/SoundService";
@@ -529,12 +530,16 @@ export class StageManager {
   }
 
   findConnectableEntityByLocation(location: Vector): ConnectableEntity | null {
-    return this.findEntityInHierarchyByLocation(
-      this.topLevelEntities,
-      location,
-      (entity): entity is ConnectableEntity => entity instanceof ConnectableEntity,
-      false,
-      false,
+    return (
+      findRaisedBar(this.project, location) ??
+      this.findEntityInHierarchyByLocation(
+        this.topLevelEntities,
+        location,
+        (entity): entity is ConnectableEntity => entity instanceof ConnectableEntity,
+        false,
+        false,
+      ) ??
+      findVeiledBar(this.project, location)
     );
   }
 
@@ -545,12 +550,16 @@ export class StageManager {
    * @returns
    */
   findEntityByLocation(location: Vector): Entity | null {
-    return this.findEntityInHierarchyByLocation(
-      this.topLevelEntities,
-      location,
-      (entity): entity is Entity => entity instanceof Entity,
-      true,
-      false,
+    return (
+      findRaisedBar(this.project, location) ??
+      this.findEntityInHierarchyByLocation(
+        this.topLevelEntities,
+        location,
+        (entity): entity is Entity => entity instanceof Entity,
+        true,
+        false,
+      ) ??
+      findVeiledBar(this.project, location)
     );
   }
 
@@ -989,9 +998,7 @@ export class StageManager {
     const entities = this.getEntities();
     for (const entity of entities) {
       if (entity instanceof TextNode) {
-        if (entity.sizeAdjust === "auto") {
-          entity.forceAdjustSizeByText();
-        }
+        entity.fitToText();
       } else if (entity instanceof Section) {
         entity.adjustLocationAndSize();
       }

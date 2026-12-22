@@ -6,6 +6,7 @@ import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { Association } from "@/core/stage/stageObject/abstract/Association";
+import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
@@ -188,18 +189,23 @@ export class Renderer {
     this.project.entityRenderer.renderAllSectionsBackground(viewRectangle);
     this.renderEntities(viewRectangle);
     this.renderEdges(viewRectangle); // 先渲染实体再渲染连线，因为连线要在图片上面
-    this.project.entityRenderer.renderAllSectionsBigTitle(viewRectangle, !this.forSnapshot);
+    this.project.entityRenderer.renderAllSectionNames(viewRectangle, false);
     this.renderTags(viewRectangle);
     // 开着「自上次以来」时，标出和最近一份快照比新加、改过、删掉的卡片
     renderSinceLast(this.project, viewRectangle, this.forSnapshot);
     // 「任务」页签里鼠标停在一条上时，压暗无关的卡片；导出图片时不画
     if (!this.forSnapshot) renderTaskHover(this.project, viewRectangle);
+    // 停在画布上边的名字条要盖住从下面经过的卡片，连同卡片角上的标记
+    this.project.entityRenderer.renderAllSectionNames(viewRectangle, true);
+    // debug
+
+    // debugRender();
   }
 
   /** 只画这些对象。平时是 null，出图时临时设上（renderStageForSnapshot） */
   private only: ReadonlySet<StageObject> | null = null;
-  /** 正在出图（renderStageForSnapshot）：操作时才有的标记不画 */
-  private forSnapshot = false;
+  /** 正在出图（导出、引用块的图片）：操作时才有的标记不画，分组也不蒙底色 */
+  forSnapshot = false;
   snapshotMathAsText = false;
 
   // 是否超出了视野之外
@@ -747,6 +753,9 @@ export class Renderer {
       if (!tagObject || this.isOverView(viewRectangle, tagObject)) {
         continue;
       }
+      if (tagObject instanceof Entity && this.project.sectionMethods.isEntityCoveredByBigTitleSection(tagObject)) {
+        continue;
+      }
       const rect = tagObject.collisionBox.getRectangle();
       this.project.shapeRenderer.renderPolygonAndFill(
         [
@@ -773,9 +782,6 @@ export class Renderer {
 
   renderEdge(viewRectangle: Rectangle, association: Association) {
     if (this.isOverView(viewRectangle, association)) {
-      return;
-    }
-    if (this.project.sectionMethods.isAssociationHiddenByBigTitleSection(association)) {
       return;
     }
     const ctx = this.project.canvas.ctx;

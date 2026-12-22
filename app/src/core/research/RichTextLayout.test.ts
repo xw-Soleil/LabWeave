@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { wrapTextByCharacters } from "@/utils/textWrapping";
 import { splitInlineMath } from "./InlineMath";
-import { layoutRichText, type RichTextLayoutOptions } from "./RichTextLayout";
+import { layoutRichText, textUnderHeading, withoutMarks, type RichTextLayoutOptions } from "./RichTextLayout";
 
 const measureText = (text: string) => Array.from(text).length * 10;
 const layout = (text: string, options: Partial<RichTextLayoutOptions> = {}) =>
@@ -18,18 +18,56 @@ const contents = (result: ReturnType<typeof layout>) =>
   result.lines.map((line) => line.fragments.map((part) => (part.type === "text" ? part.text : part.raw)).join(""));
 
 describe("layoutRichText", () => {
-  it("runs without a document and keeps explicit and blank lines", () => {
+  it("runs without a document and keeps explicit, blank and trailing lines", () => {
     expect(typeof document).toBe("undefined");
-    expect(contents(layout("a\n\nb\n"))).toEqual(["a", "", "b"]);
+    expect(contents(layout("a\n\nb"))).toEqual(["a", "", "b"]);
+    expect(contents(layout("a\n"))).toEqual(["a", ""]);
     expect(layout("").height).toBe(12);
   });
 
-  it.each(["中文 English😀标点，", "a  b_c-d", "超级长的中文", "averylongword"])(
-    "uses the existing TextNode character wrapping for %s",
-    (text) => {
-      expect(contents(layout(text, { maxWidth: 40 }))).toEqual(wrapTextByCharacters(text, 40, measureText));
-    },
-  );
+  it.each([
+    ["超级长的中文", 40, ["超级长的", "中文"]],
+    // 标点不跑到行首，左括号不留在行尾
+    ["一二三四，五六", 40, ["一二三", "四，五六"]],
+    ["一二三（四五）", 40, ["一二三", "（四五）"]],
+    // 英文按词折，不从单词中间断开；折行处的空格不占宽度
+    ["one two six", 70, ["one two", "six"]],
+    ["one two six", 60, ["one", "two", "six"]],
+    ["a_long-name", 60, ["a_", "long-", "name"]],
+    // 一个词比整行还长才从中间断
+    ["averylongword", 40, ["aver", "ylon", "gwor", "d"]],
+    ["中文 English😀标点，", 40, ["中文", "Engl", "ish😀", "标点，"]],
+  ])("wraps %s at %d by words and punctuation", (text, maxWidth, expected) => {
+    expect(contents(layout(text, { maxWidth }))).toEqual(expected);
+  });
+
+  it("keeps a line that just fits when the saved width was rounded, or when words sit closer together in a run", () => {
+    expect(contents(layout("one two", { maxWidth: 69.995 }))).toEqual(["one two"]);
+    expect(contents(layout("one two", { maxWidth: 69.9 }))).toEqual(["one", "two"]);
+    // 整段量时空格后面的 t 往前靠 3：整行正好是 67 宽
+    const kerned = (text: string) => measureText(text) - (text.includes(" t") ? 3 : 0);
+    expect(contents(layout("one two", { maxWidth: 67, measureText: kerned }))).toEqual(["one two"]);
+    expect(contents(layout("one two", { maxWidth: 66, measureText: kerned }))).toEqual(["one", "two"]);
+    const mixed = layout("$x$one **two** six", { maxWidth: 25 + 110 - 3, measureText: kerned, markdown: true });
+    expect(contents(mixed)).toEqual(["$x$one two", "six"]);
+    const formulaLast = layout("one two $x$", { maxWidth: 80 - 3 + 25, measureText: kerned });
+    expect(contents(formulaLast)).toEqual(["one two $x$"]);
+    // 相邻的全角标点各让出半个字：一行里有好几对时，逐块加起来会多出一个多字
+    const closeUp = (text: string) => measureText(text) - (text.match(/》、|、《/g)?.length ?? 0) * 5;
+    const titles = "《背影》、《故乡》、《边城》、《活着》";
+    const whole = closeUp(titles);
+    expect(contents(layout(titles, { maxWidth: whole, measureText: closeUp }))).toEqual([titles]);
+    expect(contents(layout(titles, { maxWidth: whole - 5, measureText: closeUp })).length).toBe(2);
+  });
+
+  it("hugs short text and fills the limit once any line had to wrap", () => {
+    expect(layout("短", { maxWidth: 40, hug: true }).width).toBe(10);
+    expect(layout("短\n一二三", { maxWidth: 40, hug: true }).width).toBe(30);
+    expect(layout("一二三四五", { maxWidth: 40, hug: true }).width).toBe(40);
+    const display = layout("ab$$x$$", { maxWidth: 100, hug: true });
+    expect(display.width).toBe(25);
+    expect(display.lines[1].fragments[0].x).toBe(0);
+  });
 
   it("keeps auto-sized text unwrapped and measures complete text runs", () => {
     const measure = (text: string) => (text === "AV" ? 15 : measureText(text));
@@ -102,7 +140,7 @@ describe("layoutRichText", () => {
   it("falls back to the complete source, including display delimiters, as one text run", () => {
     const text = "a$x$中$$y$$文";
     const result = layout(text, { maxWidth: 40, getMathMetrics: () => null });
-    expect(contents(result)).toEqual(wrapTextByCharacters(text, 40, measureText));
+    expect(contents(result).join("")).toBe(text);
     expect(result.lines.flatMap(({ fragments }) => fragments).every(({ type }) => type === "text")).toBe(true);
     expect(result.height).toBe(result.lines.length * 12);
   });
@@ -112,5 +150,80 @@ describe("layoutRichText", () => {
     expect(wrapTextByCharacters("a\n", 40, measureText)).toEqual(["a"]);
     expect(wrapTextByCharacters("\na\n\n", 40, measureText)).toEqual(["", "a", ""]);
     expect(wrapTextByCharacters("😀a", 1, measureText)).toEqual(["", "😀", "a"]);
+  });
+});
+
+describe("layoutRichText with light Markdown", () => {
+  const styled = (text: string, options: Partial<RichTextLayoutOptions> = {}) =>
+    layout(text, { fontSize: 16, lineHeight: 1.5, markdown: true, ...options });
+  const bold = (result: ReturnType<typeof layout>, line = 0) =>
+    result.lines[line].fragments.map((fragment) => !!fragment.bold);
+
+  it("hides heading marks and gives the three levels their own size and weight", () => {
+    const result = styled("# 大\n正文\n## 中\n### 小\n#### 更小");
+    expect(contents(result)).toEqual(["大", "正文", "中", "小", "更小"]);
+    expect(result.lines.map((line) => line.fragments[0].height)).toEqual([22, 16, 18, 16, 16]);
+    expect(result.lines.map((line) => line.heading)).toEqual([1, undefined, 2, 3, 3]);
+    expect(result.lines.map((_, line) => bold(result, line)[0])).toEqual([true, false, true, true, true]);
+    // 第一行上面不留空，后面的标题和上文隔开一点
+    expect(result.lines[0].y).toBe(0);
+    expect(result.lines[2].y).toBeGreaterThan(result.lines[1].y + result.lines[1].height);
+  });
+
+  it.each(["#标签", "#AND#", "# ", "价格 # 1", "-5 度", "*注", "2 ** 3", "****", "1.5 倍"])(
+    "leaves %s as it is written",
+    (text) => {
+      const result = styled(text);
+      expect(contents(result)).toEqual([text]);
+      expect(result.lines[0].heading).toBeUndefined();
+      expect(result.lines[0].fragments).toHaveLength(1);
+    },
+  );
+
+  it("draws list marks in the margin and aligns wrapped lines with the text", () => {
+    const result = styled("- 一二三四五\n  - 里层\n3. 编号", { maxWidth: 60 });
+    expect(contents(result)).toEqual(["•一二三四", "五", "•里层", "3.编号"]);
+    const [first, second, inner] = result.lines;
+    expect(first.fragments[0].x).toBe(0);
+    expect(first.fragments[1].x).toBeGreaterThan(first.fragments[0].width);
+    expect(second.fragments[0].x).toBe(first.fragments[1].x);
+    expect(inner.fragments[0].x).toBe(16);
+  });
+
+  it("hides bold marks, splits the run and keeps following punctuation off the line start", () => {
+    const result = styled("提升 **5 个点**，推理不变");
+    expect(contents(result)).toEqual(["提升 5 个点，推理不变"]);
+    expect(bold(result)).toEqual([false, true, false]);
+    expect(contents(styled("一二**三四**，五", { maxWidth: 40 }))).toEqual(["一二三", "四，五"]);
+    expect(contents(styled("**a** 和 **b**"))).toEqual(["a 和 b"]);
+  });
+
+  it("scales formulas with the heading they are written in and allows bold around them", () => {
+    expect(styled("# 损失 $x$").lines[0].fragments[1]).toMatchObject({
+      type: "inline",
+      width: 25 * (22 / 16),
+      scale: 22 / 16,
+    });
+    const result = styled("**权重 $x$ 取**中");
+    expect(contents(result)).toEqual(["权重 $x$ 取中"]);
+    expect(bold(result)).toEqual([true, false, true, false]);
+  });
+});
+
+describe("text written with light Markdown, used elsewhere", () => {
+  it("gives the plain words for a name, leaving logic nodes, tags and formulas alone", () => {
+    expect(withoutMarks("# 方法\n- 先**切碎**\n再拼")).toBe("方法\n先切碎\n再拼");
+    expect(withoutMarks("1. 背景\n2) **方法**")).toBe("1. 背景\n2) 方法");
+    expect(withoutMarks("#AND#")).toBe("#AND#");
+    expect(withoutMarks("#标签 $a_1$")).toBe("#标签 $a_1$");
+  });
+
+  it("nests a card under a heading of the export without doubling the marks", () => {
+    expect(textUnderHeading("普通的一行", 2)).toBe("## 普通的一行");
+    expect(textUnderHeading("# 损失\n正文 **重点**\n## 做法\n- 一条", 3)).toBe(
+      "### 损失\n正文 **重点**\n#### 做法\n- 一条",
+    );
+    expect(textUnderHeading("普通的一行\n# 里面的标题", 2)).toBe("## 普通的一行\n### 里面的标题");
+    expect(textUnderHeading("**深处**\n## 里面", 7)).toBe("**深处**\n###### 里面");
   });
 });

@@ -1,7 +1,7 @@
 import { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { ControllerClass } from "@/core/service/controlService/controller/ControllerClass";
-import { Section } from "@/core/stage/stageObject/entity/Section";
+import type { Section } from "@/core/stage/stageObject/entity/Section";
 import { Vector } from "@graphif/data-structures";
 
 /**
@@ -28,13 +28,11 @@ export class ControllerEntityCreateClass extends ControllerClass {
     this.project.rectangleSelect.shutDown();
 
     const pressLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
-    const clickedEntity = this.project.stageManager.findEntityByLocation(pressLocation);
-    if (clickedEntity instanceof Section && this.project.sectionMethods.isSectionBigTitleActive(clickedEntity)) {
-      return;
-    }
 
-    // 排除：在实体上双击或者在线上双击
+    // 排除：在实体上双击或者在线上双击。
+    // 分组蒙住的地方、停在画布上边的名字条也算点在分组上，那里不一定压着哪个碰撞箱
     if (
+      this.project.stageManager.findEntityByLocation(pressLocation) ||
       this.project.stageManager.isEntityOnLocation(pressLocation) ||
       this.project.stageManager.isAssociationOnLocation(pressLocation)
     ) {

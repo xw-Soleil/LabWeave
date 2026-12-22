@@ -194,6 +194,7 @@ describe("StageManager.updateReferences", () => {
           return found;
         },
       },
+      canvas: { element: { isConnected: true } },
       renderer: { transformView2World: (point: Vector) => point },
       historyManager: { recordStep: vi.fn() },
       controller: { setCursorName, camera: { isPreGrabbingWhenSpace: false } },
@@ -202,7 +203,10 @@ describe("StageManager.updateReferences", () => {
     project.stageManager = new StageManager(project);
     project.sectionInOutManager = new SectionInOutManager(project);
     const nodeAt = (x: number) =>
-      new TextNode(project, { collisionBox: new CollisionBox([new Rectangle(new Vector(x, 100), Vector.same(40))]) });
+      new TextNode(project, {
+        text: "字",
+        collisionBox: new CollisionBox([new Rectangle(new Vector(x, 100), Vector.same(40))]),
+      });
     const original = nodeAt(100);
     const added = nodeAt(300);
     const partial = nodeAt(430);

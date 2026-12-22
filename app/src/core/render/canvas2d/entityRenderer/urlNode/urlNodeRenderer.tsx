@@ -74,6 +74,7 @@ export class UrlNodeRenderer {
   }
 
   private renderHoverState(urlNode: UrlNode): void {
+    if (this.project.sectionMethods.isEntityCoveredByBigTitleSection(urlNode)) return;
     const mouseLocation = this.project.renderer.transformView2World(MouseLocation.vector());
     if (urlNode.titleRectangle.isPointIn(mouseLocation)) {
       // 鼠标在标题上

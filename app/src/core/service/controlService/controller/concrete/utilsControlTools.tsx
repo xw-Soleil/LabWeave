@@ -237,7 +237,8 @@ export class AutoCompleteManager {
   /** 根据当前输入文本决定触发哪种补全，无匹配前缀则不做任何事 */
   handle = _.debounce(
     (text: string, node: TextNode, ele: HTMLTextAreaElement, setWindowId: (id: string) => void) => {
-      if (text.startsWith("#")) {
+      // 「# 标题」和「#标签」不是逻辑节点名，不弹
+      if (/^#\w+#?$/.test(text)) {
         this.handleLogic(text, node, ele, setWindowId);
       } else if (text.startsWith("[[")) {
         this.handleReference(text, node, ele, setWindowId);
@@ -273,14 +274,14 @@ export class AutoCompleteManager {
     const fuse = new Fuse(logicNodeEntries, { keys: ["name"], threshold: 0.3 });
     const matchingNodes = fuse.search(searchText).map((r) => [r.item.key, r.item.renderName]);
 
-    const tip =
-      searchText === "" ? "暂无匹配的逻辑节点名称，请输入全大写字母" : `暂无匹配的逻辑节点名称【${searchText}】`;
-    const entries = matchingNodes.length > 0 ? Object.fromEntries(matchingNodes) : { tip };
+    const entries =
+      matchingNodes.length > 0 ? Object.fromEntries(matchingNodes) : { tip: `暂无匹配的逻辑节点名称【${searchText}】` };
     this.openWindow(
       node,
       entries,
       (value) => {
-        ele.value = value;
+        // 点的是「暂无匹配」这行提示时，不能拿它换掉已经写的字
+        if (matchingNodes.length > 0) ele.value = value;
       },
       setWindowId,
     );

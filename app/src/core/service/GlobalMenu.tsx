@@ -4,7 +4,9 @@ import { Extension } from "@/core/extension/Extension";
 import { loadAllServicesAfterInit, loadAllServicesBeforeInit } from "@/core/loadAllServices";
 import { Project, ProjectState } from "@/core/Project";
 import { loadWithProjectOwnership, ProjectOwnershipError, type ProjectOwnershipLease } from "@/core/ProjectOwnership";
+import { reflowOpenedBoard } from "@/core/research/CardReflow";
 import { isOutsideResearchFolder, ResearchFolder } from "@/core/research/ResearchFolder";
+import { readSavedBoxes } from "@/core/research/SavedBoxes";
 import { canOpenWorkspace, isTemporaryWorkspace, type WorkspaceOpenOrigin } from "@/core/research/TemporaryWorkspace";
 import { TabFactory } from "@/core/TabFactory";
 import { activeResourceTabAtom, activeTabAtom, store, tabsAtom } from "@/state";
@@ -354,7 +356,7 @@ export async function onOpenFile(
         async () => {
           await tab.init();
           if (tab instanceof Project) {
-            if (tab.projectState !== ProjectState.Saved) {
+            if (!tab.fileLoaded) {
               throw new Error("USER_CANCELLED");
             }
             loadAllServicesAfterInit(tab);
@@ -419,25 +421,22 @@ export async function onOpenFile(
                       const entities = tab.stageManager.getEntities();
 
                       // 计算外接矩形
-                      let startY = 0;
+                      let y = 0;
                       if (entities.length > 0) {
                         const boundingRect = Rectangle.getBoundingRectangle(
                           entities.map((entity: any) => entity.collisionBox.getRectangle()),
                         );
-                        startY = boundingRect.bottom;
+                        y = boundingRect.bottom;
                       }
 
                       // 创建并添加文本节点
-                      for (let i = 0; i < lines.length; i++) {
-                        const line = lines[i];
+                      for (const line of lines) {
                         const textNode = new TextNode(tab, {
                           text: line,
-                          collisionBox: new CollisionBox([
-                            new Rectangle(new Vector(0, startY + i * 100), new Vector(300, 100)),
-                          ]),
-                          sizeAdjust: "auto",
+                          collisionBox: new CollisionBox([new Rectangle(new Vector(0, y), Vector.getZero())]),
                         });
                         tab.stageManager.add(textNode);
+                        y = textNode.rectangle.bottom + 24;
                       }
 
                       // 清空TXT文件内容，避免下次打开时重复吸入
@@ -568,9 +567,11 @@ export async function onUpgradeOldJson() {
   loadAllServicesBeforeInit(tempProject);
   await tempProject.init();
   loadAllServicesAfterInit(tempProject);
+  const savedBoxes = readSavedBoxes(upgraded.data);
   tempProject.stage = deserializeStageObjects(upgraded.data, tempProject);
   tempProject.attachments = upgraded.attachments;
   tempProject.stageManager.updateReferences();
+  await reflowOpenedBoard(tempProject, savedBoxes);
   await tempProject.save();
   await tempProject.dispose();
 

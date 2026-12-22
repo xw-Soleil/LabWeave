@@ -74,6 +74,7 @@ import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
 import type { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { buildAiSidecar } from "@/core/research/AiSidecarBuilder";
 import { SIDECAR_JSON_SUFFIX, SIDECAR_MD_SUFFIX, WORKBENCH_DIR } from "@/core/research/ResearchShell";
+import { readSavedBoxes } from "@/core/research/SavedBoxes";
 import { Settings } from "@/core/service/Settings";
 import { nextProjectIdAtom, store, tabsAtom } from "@/state";
 import { createDefaultMetadata, PrgMetadata, readWorkbenchMetadata, WorkbenchMetadata } from "@/types/metadata";
@@ -312,6 +313,8 @@ export class Project extends Tab {
       );
 
       // 应用升级后的数据
+      const { reflowOpenedBoard } = await import("@/core/research/CardReflow");
+      const savedBoxes = readSavedBoxes(upgradedStageObjects);
       this.stage = deserializeStageObjects(upgradedStageObjects, this);
       this.tags = tags;
       this.references = references;
@@ -323,6 +326,8 @@ export class Project extends Tab {
       // 注意：这里需要在服务加载后才能调用，所以需要检查服务是否已加载
       if (this.getService("stageManager")) {
         this.stageManager.updateReferences();
+        // 只改内存里的位置，不因为这个标成未保存：文件等下一次要写的时候才换成新排法
+        this.reflowedOnOpen = await reflowOpenedBoard(this, savedBoxes);
       }
 
       this.wasUpgraded = currentVersion !== latestVersion;
@@ -338,6 +343,7 @@ export class Project extends Tab {
       }
       return;
     }
+    this.fileLoaded = true;
     this.projectState = ProjectState.Saved;
     // 旧文件刚补上的 id 要写回去：否则只聊天不改内容就关掉，下次打开又是新 id，这次的 AI 对话记录就找不回来了
     if (this.ensureWorkbenchId()) this.projectState = ProjectState.Unsaved;
@@ -417,7 +423,9 @@ export class Project extends Tab {
       this.isSaving = true;
       const revision = this._editRevision;
       const content = await this.getFileContent(options);
+      await this.keepOriginalCopyBefore(this.uri);
       await this.fs.write(this.uri, content);
+      this.reflowedOnOpen = false;
       this.adoptSavedWorkbench(content);
       this.markSavedIfUnchangedSince(revision);
       // 活动记录靠它知道「刚存了什么」（core/research/ActivityLog.ts）；没人听的时候（命令行）什么也不发生
@@ -441,6 +449,7 @@ export class Project extends Tab {
       this.saveAsTarget = saveAsTarget;
       const content = await this.getFileContent(options);
       this.saveAsTarget = null;
+      await this.keepOriginalCopyBefore(targetUri);
       await this.projectOwnership.saveAs(targetUri, async () => {
         if (options.createNew) {
           const { writeFile } = await import("@tauri-apps/plugin-fs");
@@ -451,6 +460,7 @@ export class Project extends Tab {
       for (const [card, sourcePath] of saveAsTarget.sourcePaths) {
         card.sourcePath = sourcePath;
       }
+      this.reflowedOnOpen = false;
       this.adoptSavedWorkbench(content);
       this.markSavedIfUnchangedSince(revision);
       this.emit("saved", { uri: targetUri, serializedStage: this.serializedStageByContent.get(content) });
@@ -497,6 +507,15 @@ export class Project extends Tab {
     return { uri: targetUri, sourcePaths, isCopy };
   }
 
+  /** 要写的就是打开的那个文件、它在磁盘上还是旧的排法时，先留一份。另存到别处不会动到它 */
+  private async keepOriginalCopyBefore(targetUri: URI) {
+    // Windows、macOS 上大小写不同也是同一个文件
+    const isSelf = targetUri.toString().toLowerCase() === this.uri.toString().toLowerCase();
+    if (!this.reflowedOnOpen || !isSelf) return;
+    const { keepOriginalCopy } = await import("@/core/research/OriginalCopy");
+    await keepOriginalCopy(this);
+  }
+
   /** 写盘期间又有新编辑就保持未保存，让自动保存下一轮把它写进去 */
   private markSavedIfUnchangedSince(revision: number) {
     if (this._editRevision !== revision) return;
@@ -515,6 +534,10 @@ export class Project extends Tab {
   public metadata: PrgMetadata = createDefaultMetadata(ProjectUpgrader.NLatestVersion);
   public readme?: string;
   public wasUpgraded = false;
+  /** 磁盘上的文件读进来了；取消升级、文件坏了时是 false。补 id 会标成未保存，不能靠保存状态判断 */
+  public fileLoaded = false;
+  /** 打开时按现在的排法重新排过，磁盘上还是旧的排法：第一次覆盖之前留一份原样 */
+  public reflowedOnOpen = false;
 
   /**
    * getFileContent 生成的字节 → 同一次 serialize 的结果。

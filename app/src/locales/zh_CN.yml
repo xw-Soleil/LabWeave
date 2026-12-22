@@ -156,7 +156,7 @@ contextMenu:
   decreaseFontSize: 减小字号
   textAlign: 文本对齐
   toggleBold: 加粗
-  wrapText: 自动换行
+  fixedWidth: 固定宽度
   rotateClockwise90: 向右旋转 90°
   rotateCounterClockwise90: 向左旋转 90°
   copyAsImage: 复制为图片
@@ -549,33 +549,6 @@ settings:
   newNodeScaleByCameraOffset:
     title: 新建文本节点时，根据视野缩放等级自动设置大小的级别修正偏移
     description: 配合"根据视野自动设置节点大小"使用。正数使新建节点更大，负数使新建节点更小。
-  sectionBitTitleRenderType:
-    title: 框的缩略大标题渲染类型
-    description: |
-      视野拉远、分组框在屏幕上变得很小时，框的标题怎么显示：不显示、在框顶部显示一行小字，或者用半透明的大字盖住整个框
-    options:
-      none: 不渲染（节省性能）
-      top: 顶部小字
-      cover: 半透明覆盖框体
-  sectionBigTitleThresholdRatio:
-    title: 框的缩略大标题显示阈值
-    description: |
-      当框的最长边小于视野范围最长边的此比例时，显示缩略大标题
-  sectionBigTitleCameraScaleThreshold:
-    title: 框的缩略大标题相机缩放阈值
-    description: |
-      当摄像机缩放比例大于此阈值时，不显示缩略大标题
-      摄像机缩放比例需要打开调试信息才能显示
-  sectionBigTitleOpacity:
-    title: 框的缩略大标题透明度
-    description: |
-      控制半透明覆盖大标题的透明度，取值范围0-1
-  hideSectionContentsWhenBigTitleActive:
-    title: 大标题形态时隐藏框内物体
-    description: |
-      开启后，当分组框进入大标题渲染形态时，不再渲染其内部的任何物体。
-      包括内部节点、图片、子分组框、涂鸦和相关连线。
-      此选项默认关闭。
   sectionBackgroundFillMode:
     title: 框的背景颜色填充方式
     description: |
@@ -1085,24 +1058,6 @@ settings:
     title: 当在编辑模式下文本节点无内容时按Backspace键自动删除整个节点
     description: |
       开启后，在编辑文本节点且内容为空时，按下Backspace键会自动删除整个节点
-  textNodeBigContentThresholdWhenPaste:
-    title: 粘贴时文本节点大内容阈值
-    description: |
-      当直接在舞台上粘贴文本时，如果文本长度超过此值，将使用手动换行模式
-  textNodePasteSizeAdjustMode:
-    title: 文本节点粘贴大小调整模式
-    description: |
-      控制粘贴文本节点时的大小调整方式
-    options:
-      auto: 总是自动调整
-      manual: 总是手动调整
-      autoByLength: 根据长度自动调整
-  textNodeManualDefaultCharWidth:
-    title: 文本节点手动模式默认宽度（中文字符数）
-    description: |
-      当使用ttt快捷键切换到手动宽度模式时，文本节点的默认宽度。
-      单位为中文字符数，例如设置为10表示宽度为10个中文字符。
-      英文字符宽度为中文字符的一半。
   textNodeAutoFormatTreeWhenInput:
     title: 文本节点输入时，实时格式化树形结构
     description: |
@@ -2452,9 +2407,10 @@ keyBinds:
       将选中的节点从树中摘出来，并重新连接前后节点
 
   toggleTextNodeSizeMode:
-    title: 将选中的文本节点，切换大小调整模式
+    title: 切换选中文本节点的固定宽度
     description: |
-      仅对文本节点生效，auto模式：输入文字不能自动换行，manual模式：宽度为框的宽度，宽度超出自动换行
+      开着时，框保持现在的宽度，改文字也不变；关掉后，宽度跟着文字走，最宽约 20 个汉字，再长就折行。
+      也可以直接拖框的右边来定宽度，双击右边恢复。
       默认快捷键说明：t代表transform（变换/调整）
   decreaseFontSize:
     title: 减小选中的文本节点字体大小
@@ -4039,6 +3995,7 @@ research:
       sidecarFailed: "白板已保存，但给 AI 读的文字版（.workbench 文件夹）没能写出来：{{error}}"
       outsideFolder: "没有保存：请把白板存到当前项目（{{root}}）里面。你选的位置是 {{path}}"
       autoSaveFailed: "自动保存失败，改动还没有写进文件：{{error}}。稍后会自动再试，也可以手动保存。"
+      originalCopyFailed: "白板会照常保存，但保存前没能给旧排法的文件留一份备份：{{error}}"
   ai:
     title: 聊天
     noWorkspace: 先选一个研究文件夹

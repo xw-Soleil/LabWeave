@@ -27,11 +27,6 @@ vi.mock("@/core/render/canvas2d/basicRenderer/msdfTextAtlas", () => ({
 }));
 vi.mock("@/utils/font", () => ({
   getTextSize: (text: string, size: number) => new Vector(Array.from(text).length * (size * 0.5), size),
-  getMultiLineTextSize: (text: string, size: number, lineHeight = 1.5) => {
-    const lines = text.split("\n");
-    const width = Math.max(...lines.map((line) => Array.from(line).length * (size * 0.5)), 0);
-    return new Vector(width, lines.length * size * lineHeight);
-  },
   textToTextArray: (text: string) => text.split("\n"),
   clampTextLines: (text: string) => text.split("\n"),
   ellipsizeEnd: (text: string) => text,
@@ -39,6 +34,7 @@ vi.mock("@/utils/font", () => ({
   getFontIdentity: (family?: string, weight?: string) => `${weight || "normal"}:${family || "sans-serif"}`,
   isBundledCanvasFont: () => false,
   replaceTextWhenProtect: (text: string) => text,
+  resolveFontFamily: (family?: string) => family || "sans-serif",
   resolveFont: (size: number, family?: string, weight?: string) =>
     `${weight || "normal"} ${size}px ${family || "sans-serif"}`,
   setCanvasFont: (ctx: { font: string }, font: string) => {
@@ -57,7 +53,6 @@ vi.mock("@/core/service/Settings", () => ({
     textNodeExitEditMode: "enter",
     textNodeExitEditModeOnWheel: false,
     textNodeAutoFormatTreeWhenInput: false,
-    textNodeManualDefaultCharWidth: 20,
     historyRecordMode: "timeEfficient",
     historySize: 20,
     showDebug: false,
@@ -71,7 +66,7 @@ vi.mock("@/core/service/Settings", () => ({
 
 import { TextRenderer } from "@/core/render/canvas2d/basicRenderer/textRenderer";
 import { TextNodeRenderer } from "@/core/render/canvas2d/entityRenderer/textNode/TextNodeRenderer";
-import { SvgUtils } from "@/core/render/svg/SvgUtils";
+import { richTextSvg } from "@/core/research/RichTextSvg";
 import { ControllerUtils } from "@/core/service/controlService/controller/concrete/utilsControl";
 import { TextNodeSmartTools } from "@/core/service/dataManageService/textNodeSmartTools";
 import { HistoryManager } from "@/core/stage/stageManager/StageHistoryManager";
@@ -140,6 +135,7 @@ describe("TextNode horizontal alignment and typography", () => {
       autoComputeUtils: { isNameIsLogicNode: () => false },
       keyboardOnlyEngine: { isOpenning: () => false },
       syncAssociationManager: { syncFrom: vi.fn(), getSyncSiblings: () => [] },
+      sectionMethods: { isEntityCoveredByBigTitleSection: () => false },
       inputElement: {
         textarea: vi.fn((_text: string, _onChange: unknown, style: Partial<CSSStyleDeclaration>) => {
           capturedStyles.push(style);
@@ -180,24 +176,7 @@ describe("TextNode horizontal alignment and typography", () => {
     node.isEditing = false;
 
     // SVG 导出在框中心 x = 100 + 124 / 2 = 162 处使用 text-anchor="middle"
-    const centerSvg = renderToStaticMarkup(
-      <svg>
-        {SvgUtils.multiLineTextFromLeftTopWithWrap(
-          node.text,
-          node.rectangle.leftTop,
-          node.getFontSize(),
-          Color.Black,
-          Infinity,
-          1.5,
-          {
-            textAlign: node.textAlign,
-            boxWidth: node.rectangle.size.x,
-            padding: node.getPadding(),
-            fontWeight: node.fontWeight,
-          },
-        )}
-      </svg>,
-    );
+    const centerSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
     expect(centerSvg).toContain('text-anchor="middle"');
     expect(centerSvg).toContain('x="162.0"');
     expect(centerSvg).toContain('font-weight="bold"');
@@ -208,21 +187,31 @@ describe("TextNode horizontal alignment and typography", () => {
     project.textNodeRenderer.renderTextNode(node);
     expect(translates).toEqual([114, 178]);
 
-    const rightSvg = renderToStaticMarkup(
-      <svg>
-        {SvgUtils.multiLineTextFromLeftTopWithWrap(
-          node.text,
-          node.rectangle.leftTop,
-          node.getFontSize(),
-          Color.Black,
-          Infinity,
-          1.5,
-          { textAlign: node.textAlign, boxWidth: node.rectangle.size.x, padding: node.getPadding() },
-        )}
-      </svg>,
-    );
+    const rightSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
     expect(rightSvg).toContain('text-anchor="end"');
     expect(rightSvg).toContain('x="210.0"');
+
+    // 居中的列表：圆点和字各放各的位置，空隙还在
+    node.setTextAlign("center");
+    node.setBold(false);
+    node.rename("- 切碎\n一行比较长的正文");
+    const [dot, words] = node.getTextLayout().lines[0].fragments;
+    const listSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
+    const xs = [...listSvg.matchAll(/<tspan x="([\d.]+)"/g)].map(([, x]) => Number(x));
+    expect(xs).toHaveLength(2);
+    expect(xs[1] - xs[0]).toBeCloseTo(words.x - dot.x, 0);
+    expect(listSvg.match(/text-anchor="(\w+)"/g)).toEqual(['text-anchor="start"', 'text-anchor="middle"']);
+
+    // 导出的 SVG 和画布用同一份排版：标题变大变粗、井号和星号不出现、长句折行
+    node.setTextAlign("left");
+    node.setBold(false);
+    node.rename(`# 方法\n先**切碎**\n${"长".repeat(45)}`);
+    const svg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
+    expect(svg).toContain('<tspan x="114.0" font-size="44" font-weight="bold">方法</tspan>');
+    expect(svg).toContain(
+      '<tspan x="114.0" font-size="32">先</tspan><tspan x="130.0" font-size="32" font-weight="bold">切碎</tspan>',
+    );
+    expect(svg.match(/长+/g)?.map((line) => line.length)).toEqual([40, 5]);
   });
 
   it("applies alignment, font size steps, and bold toggle across multiple selected TextNodes with undo", () => {
@@ -337,7 +326,7 @@ describe("TextNode horizontal alignment and typography", () => {
     expect(project.stage.map((n) => n.getFontSize())).toEqual([8, 36]);
   });
 
-  it("turning wrap on keeps a short node's width and only narrows one wider than the default", () => {
+  it("fixing the width keeps every node as wide as it is now, and releasing it follows the text again", () => {
     const project = {
       stage: [] as TextNode[],
       projectState: 0,
@@ -347,12 +336,8 @@ describe("TextNode horizontal alignment and typography", () => {
         getSelectedEntities: () => project.stage.filter((node) => node.isSelected),
         updateReferences: vi.fn(),
       },
+      syncAssociationManager: { syncFrom: vi.fn() },
       historyManager: null as unknown as HistoryManager,
-      // 固定宽度时按宽度折行量高度；这里只关心宽度
-      textRenderer: {
-        measureMultiLineTextSize: (text: string, size: number, width: number) =>
-          new Vector(Math.min(Array.from(text).length * size * 0.5, width), size * 1.5),
-      },
     };
     const make = (uuid: string, text: string) =>
       new TextNode(project as never, {
@@ -368,12 +353,15 @@ describe("TextNode horizontal alignment and typography", () => {
     const widths = () => project.stage.map((node) => node.rectangle.width);
     const fitted = widths();
 
-    TextNodeSmartTools.setSelectedTextNodesWrap(project as never, true);
+    TextNodeSmartTools.setSelectedTextNodesFixedWidth(project as never, true);
     expect(project.stage.map((node) => node.sizeAdjust)).toEqual(["manual", "manual"]);
-    expect(widths()[0]).toBe(fitted[0]);
-    expect(widths()[1]).toBeLessThan(fitted[1]);
+    expect(widths()).toEqual(fitted);
+    for (const node of project.stage) node.rename("短");
+    expect(widths()).toEqual(fitted);
+    short.rename("方法对比");
+    long.rename("字".repeat(80));
 
-    TextNodeSmartTools.setSelectedTextNodesWrap(project as never, false);
+    TextNodeSmartTools.setSelectedTextNodesFixedWidth(project as never, false);
     expect(project.stage.map((node) => node.sizeAdjust)).toEqual(["auto", "auto"]);
     expect(widths()).toEqual(fitted);
   });

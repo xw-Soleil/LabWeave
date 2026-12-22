@@ -12,7 +12,7 @@
  */
 
 import { Project, service } from "@/core/Project";
-import { Settings } from "@/core/service/Settings";
+import { isSectionWashed, washingSectionOf } from "@/core/research/SectionNames";
 import { Association } from "@/core/stage/stageObject/abstract/Association";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
@@ -23,19 +23,6 @@ import { Vector } from "@graphif/data-structures";
 
 @service("sectionMethods")
 export class SectionMethods {
-  private bigTitleCacheFrame = -1;
-  private readonly bigTitleActiveCache = new Map<Section, boolean>();
-  private readonly bigTitleCoveringAncestorCache = new Map<Entity, Section | null>();
-
-  private prepareBigTitleFrameCache(): void {
-    if (this.bigTitleCacheFrame === this.project.renderer.frameIndex) {
-      return;
-    }
-    this.bigTitleCacheFrame = this.project.renderer.frameIndex;
-    this.bigTitleActiveCache.clear();
-    this.bigTitleCoveringAncestorCache.clear();
-  }
-
   constructor(protected readonly project: Project) {}
 
   /**
@@ -130,148 +117,24 @@ export class SectionMethods {
   }
 
   /**
-   * 当前视野下，这个 Section 是否进入了大标题覆盖形态。
+   * 当前视野下，这个 Section 是否进入了大标题覆盖形态（蒙一层底色，中间写名字，见 SectionNames）。
    * 进入该形态后，交互应优先命中 Section 本身，而不是内部普通实体。
    * @complexity O(1)
    */
   isSectionBigTitleActive(section: Section): boolean {
-    this.prepareBigTitleFrameCache();
-    const cached = this.bigTitleActiveCache.get(section);
-    if (cached !== undefined) {
-      return cached;
-    }
-    if (section.isCollapsed || section.isHiddenBySectionCollapse) {
-      this.bigTitleActiveCache.set(section, false);
-      return false;
-    }
-    // 虚线边框和无边框的Section不进入大标题形态
-    if (section.borderStyle === "dashed" || section.borderStyle === "none") {
-      this.bigTitleActiveCache.set(section, false);
-      return false;
-    }
-    if (Settings.sectionBitTitleRenderType === "none") {
-      this.bigTitleActiveCache.set(section, false);
-      return false;
-    }
-    const sectionMaxSide = Math.max(section.rectangle.size.x, section.rectangle.size.y);
-    const viewMaxSide = Math.max(this.project.renderer.w, this.project.renderer.h) / this.project.camera.currentScale;
-    const active =
-      sectionMaxSide < viewMaxSide * Settings.sectionBigTitleThresholdRatio &&
-      this.project.camera.currentScale <= Settings.sectionBigTitleCameraScaleThreshold;
-    this.bigTitleActiveCache.set(section, active);
-    return active;
+    return isSectionWashed(this.project, section);
   }
 
   /**
-   * 如果某个实体被处于大标题形态的祖先 Section 覆盖，返回这个最近的祖先。
-   * 该判断只用于交互与渲染层，不会改变实体本身的可见性数据。
-   * @complexity O(d)，d 为实体祖先链深度
-   */
-  getBigTitleCoveringAncestorSection(entity: Entity): Section | null {
-    this.prepareBigTitleFrameCache();
-    if (this.bigTitleCoveringAncestorCache.has(entity)) {
-      return this.bigTitleCoveringAncestorCache.get(entity) ?? null;
-    }
-    let current = entity.parentSection;
-    while (current) {
-      if (this.isSectionBigTitleActive(current)) {
-        this.bigTitleCoveringAncestorCache.set(entity, current);
-        return current;
-      }
-      current = current.parentSection;
-    }
-    this.bigTitleCoveringAncestorCache.set(entity, null);
-    return null;
-  }
-
-  /**
-   * 判断实体是否因大标题 Section 激活而被隐藏（受设置开关控制）。
-   * @complexity O(d)，d 为实体祖先链深度
-   */
-  isEntityHiddenByBigTitleSection(entity: Entity): boolean {
-    if (!Settings.hideSectionContentsWhenBigTitleActive) {
-      return false;
-    }
-    return this.getBigTitleCoveringAncestorSection(entity) !== null;
-  }
-
-  /**
-   * 判断实体是否被某个大标题 Section 覆盖（不受设置开关控制，用于交互层）。
+   * 判断实体是否被某个大标题 Section 覆盖：看得见结构，但点不到、悬停也没有反应。
    * @complexity O(d)，d 为实体祖先链深度
    */
   isEntityCoveredByBigTitleSection(entity: Entity): boolean {
-    return this.getBigTitleCoveringAncestorSection(entity) !== null;
+    return washingSectionOf(this.project, entity) !== null;
   }
 
   /**
-   * 获取某个实体的所有处于大标题激活状态的祖先 Section（从近到远）。
-   * @complexity O(d)，d 为实体祖先链深度
-   */
-  private getBigTitleCoveringAncestorSections(entity: Entity): Section[] {
-    const result: Section[] = [];
-    let current = entity.parentSection;
-    while (current) {
-      if (this.isSectionBigTitleActive(current)) {
-        result.push(current);
-      }
-      current = current.parentSection;
-    }
-    return result;
-  }
-
-  /**
-   * 判断连线是否因大标题 Section 激活而被隐藏（受设置开关控制）。
-   * 隐藏条件：连线所有端点存在共同的大标题祖先 Section。
-   * 若两端分属不同的平级大标题 Section，连线穿越舞台，不应隐藏。
-   *
-   * 场景1：A框[a] ←→ B框[b]，A和B平级（无共同父框），都进入大标题
-   *   → a 的大标题祖先集合 = {A}，b 的大标题祖先集合 = {B}，无交集 → 不隐藏 ✅
-   *
-   * 场景2：C框{ A框[a], B框[b] }，C进入大标题（A、B也可能同时进入大标题）
-   *   → a 的大标题祖先集合 = {A, C}，b 的大标题祖先集合 = {B, C}，交集 = {C} → 隐藏 ✅
-   *
-   * 场景3：a 在 A框（大标题），b 不在任何框
-   *   → b 的大标题祖先集合为空 → 不隐藏 ✅
-   * @complexity O(k·d)，k 为端点数，d 为祖先链深度；
-   *             公共祖先查找额外 O(k·d)，整体仍为 O(k·d)
-   */
-  isAssociationHiddenByBigTitleSection(association: Association): boolean {
-    if (!Settings.hideSectionContentsWhenBigTitleActive) {
-      return false;
-    }
-    // 连线隐藏的条件：所有端点都有一个【共同的】大标题祖先 Section。
-    //
-    // 场景1：A框[a] ←→ B框[b]，A和B平级（无共同父框），都进入大标题
-    //   → a 的大标题祖先集合 = {A}，b 的大标题祖先集合 = {B}，无交集 → 不隐藏 ✅
-    //
-    // 场景2：C框{ A框[a], B框[b] }，C进入大标题（A、B也可能同时进入大标题）
-    //   → a 的大标题祖先集合 = {A, C}，b 的大标题祖先集合 = {B, C}，交集 = {C} → 隐藏 ✅
-    //
-    // 场景3：a 在 A框（大标题），b 不在任何框
-    //   → b 的大标题祖先集合为空 → 不隐藏 ✅
-    const entityEndpoints = association.associationList.filter(
-      (stageObject): stageObject is Entity => stageObject instanceof Entity,
-    );
-    if (entityEndpoints.length === 0) {
-      return false;
-    }
-    // 获取每个端点的所有大标题祖先集合
-    const ancestorSets = entityEndpoints.map((entity) => {
-      const sections = this.getBigTitleCoveringAncestorSections(entity);
-      return new Set(sections.map((s) => s.uuid));
-    });
-    // 只要有任意一端没有任何大标题祖先，连线不隐藏
-    if (ancestorSets.some((set) => set.size === 0)) {
-      return false;
-    }
-    // 检查所有端点的大标题祖先集合是否有公共元素
-    const [firstSet, ...restSets] = ancestorSets;
-    const hasCommonAncestor = [...firstSet].some((uuid) => restSets.every((set) => set.has(uuid)));
-    return hasCommonAncestor;
-  }
-
-  /**
-   * 判断连线是否被某个大标题 Section 覆盖（不受设置开关控制，用于交互层）。
+   * 判断连线是否被某个大标题 Section 覆盖。
    * 只要有任意一端被大标题覆盖，即视为连线被覆盖，鼠标交互不响应。
    * @complexity O(k·d)，k 为端点数，d 为祖先链深度
    */

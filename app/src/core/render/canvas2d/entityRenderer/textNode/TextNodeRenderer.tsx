@@ -1,6 +1,7 @@
 import { Random } from "@/core/algorithm/random";
 import { Project, service } from "@/core/Project";
 import { SyncAssociationRenderer } from "@/core/render/canvas2d/utilsRenderer/SyncAssociationRenderer";
+import { renderRichText, renderTextBars, textColorOf } from "@/core/research/RichTextRenderer";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import {
   getLogicNodeRenderName,
@@ -73,9 +74,12 @@ export class TextNodeRenderer {
       this.renderLogicNodeWarningTrap(node);
     }
 
-    // 视野缩放过小就不渲染内部文字
-    if (showText) {
+    // 字小到认不出，或者上面蒙着分组的名字时，只画横条
+    if (showText && (node.isEditing || !this.project.sectionMethods.isEntityCoveredByBigTitleSection(node))) {
       this.renderTextNodeTextLayer(node);
+    } else if (!isLogicNode) {
+      const layout = this.project.inlineMath?.getLayout(node) ?? node.getTextLayout();
+      renderTextBars(this.project, node, layout, textColorOf(this.project, node));
     }
 
     if (node.isEditing) {
@@ -102,24 +106,16 @@ export class TextNodeRenderer {
         node.collisionBox,
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
       );
-      // 改变大小的拖拽
-      if (node.sizeAdjust === "manual") {
-        const resizeHandleRect = node.getResizeHandleRect();
-        const viewResizeHandleRect = this.project.renderer.transformWorld2View(resizeHandleRect);
-        this.project.shapeRenderer.renderRect(
-          viewResizeHandleRect,
-          this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2 * this.project.camera.currentScale,
-          8 * this.project.camera.currentScale,
-        );
-        // 渲染箭头指示
-        this.project.shapeRenderer.renderResizeArrow(
-          viewResizeHandleRect,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2 * this.project.camera.currentScale,
-        );
-      }
+      // 右边外侧的小竖条：拖它改宽度，双击它回到跟着文字走的宽度
+      const handle = this.project.renderer.transformWorld2View(node.getResizeHandleRect());
+      const grip = new Vector(4, Math.min(28, handle.height * 0.5));
+      this.project.shapeRenderer.renderRect(
+        new Rectangle(handle.center.subtract(grip.multiply(0.5)), grip),
+        this.project.stageStyleManager.currentStyle.CollideBoxSelected.toNewAlpha(1),
+        Color.Transparent,
+        0,
+        2,
+      );
       // 渲染键盘树形模式方向提示（仅在键盘操作模式下且非编辑状态时显示）
       if (
         this.project.keyboardOnlyEngine.isOpenning() &&
@@ -639,30 +635,8 @@ export class TextNodeRenderer {
           node.getBorderRadius(),
         );
       }
-    } else {
-      if (this.project.inlineMath?.render(node)) return;
-      const contentWidthView = Math.max(
-        0,
-        (node.rectangle.size.x - node.getPadding() * 2) * this.project.camera.currentScale,
-      );
-      this.project.textRenderer.renderMultiLineText(
-        node.text,
-        this.project.renderer.transformWorld2View(
-          node.rectangle.location.add(Vector.same(node.getPadding())).add(new Vector(0, node.getFontSize() / 4)),
-        ),
-        fontSize,
-        // Infinity,
-        node.sizeAdjust === "manual" ? contentWidthView : Infinity,
-        node.color.a === 1
-          ? colorInvert(node.color)
-          : colorInvert(this.project.stageStyleManager.currentStyle.Background),
-        1.5,
-        undefined,
-        node.fontFamily || undefined,
-        node.fontWeight || undefined,
-        node.textAlign,
-        contentWidthView,
-      );
+    } else if (!this.project.inlineMath?.render(node)) {
+      renderRichText(this.project, node, node.getTextLayout(), textColorOf(this.project, node));
     }
   }
 }

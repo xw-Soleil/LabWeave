@@ -61,6 +61,7 @@ export namespace GenerateScreenshot {
       // 更新渲染器尺寸
       project.renderer.w = canvasWidth;
       project.renderer.h = canvasHeight;
+      project.renderer.forSnapshot = true;
 
       // 渲染
       project.loop();
@@ -83,6 +84,7 @@ export namespace GenerateScreenshot {
       // 恢复原Canvas
       project.canvas.element = originalCanvas;
       project.canvas.ctx = originalCanvas.getContext("2d")!;
+      project.renderer.forSnapshot = false;
       // 恢复渲染器尺寸
       project.renderer.w = originalRendererWidth;
       project.renderer.h = originalRendererHeight;

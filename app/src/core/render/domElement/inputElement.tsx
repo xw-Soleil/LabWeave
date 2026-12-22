@@ -219,6 +219,8 @@ export class InputElement {
         if (style.height === undefined) {
           textareaElement.style.height = "auto";
           textareaElement.style.height = `${textareaElement.scrollHeight}px`;
+        } else if (textareaElement.scrollHeight > textareaElement.clientHeight) {
+          textareaElement.style.height = `${textareaElement.scrollHeight}px`;
         }
       };
 

@@ -1,7 +1,7 @@
 import { Settings } from "@/core/service/Settings";
 import { DEFAULT_FONT_FAMILY, MAC_DEFAULT_FONT_FAMILY } from "@/core/service/ProjectToolSettingsSchema";
 import { MaxSizeCache, Vector } from "@graphif/data-structures";
-import { wrapTextByCharacters } from "./textWrapping";
+import { longestFittingPrefix, splitIntoBreakableTokens, wrapTextByCharacters } from "./textWrapping";
 
 const _canvas = document.createElement("canvas");
 const _context = _canvas.getContext("2d");
@@ -205,65 +205,6 @@ export function textToTextArray(
 export type MeasureText = (text: string) => number;
 
 export const ELLIPSIS = "…";
-
-/** 不能出现在行首的标点：跟着前一个字走 */
-const NO_LINE_START = new Set(Array.from("，。、；：？！）》」』】〕〉…,.;:?!)]}%’”"));
-/** 不能出现在行尾的标点：跟着后一个字走 */
-const NO_LINE_END = new Set(Array.from("（《「『【〔〈([{‘“"));
-/** 中日韩文字和全角标点：任意两个字之间都能换行 */
-const CJK_CHARACTER =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u{3000}-\u{303f}\u{ff00}-\u{ffef}]/u;
-
-function isOpeningOnly(text: string): boolean {
-  return text.length > 0 && Array.from(text).every((character) => NO_LINE_END.has(character));
-}
-
-/**
- * 把一段（不含换行）切成不可再分的小块，块与块之间可以换行：
- * 拉丁文在空格、「_」「-」之后断开，中日韩文字每个字一块。
- */
-function splitIntoBreakableTokens(paragraph: string): string[] {
-  const tokens: string[] = [];
-  let current = "";
-  const flush = () => {
-    if (current) tokens.push(current);
-    current = "";
-  };
-  for (const character of paragraph) {
-    if (NO_LINE_START.has(character)) {
-      if (current) current += character;
-      else if (tokens.length > 0) tokens[tokens.length - 1] += character;
-      else current = character;
-      if (CJK_CHARACTER.test(character)) flush();
-    } else if (NO_LINE_END.has(character)) {
-      if (!isOpeningOnly(current)) flush();
-      current += character;
-    } else if (character === " " || character === "\t" || character === "-" || character === "_") {
-      current += character;
-      flush();
-    } else if (CJK_CHARACTER.test(character)) {
-      if (!isOpeningOnly(current)) flush();
-      current += character;
-      flush();
-    } else {
-      current += character;
-    }
-  }
-  flush();
-  return tokens;
-}
-
-/** 二分找最长的前缀（按码点），使 measure(前缀) 不超过 limitWidth；一个字都放不下时返回 0 */
-function longestFittingPrefix(characters: string[], limitWidth: number, measure: (length: number) => number): number {
-  let low = 0;
-  let high = characters.length;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (measure(middle) <= limitWidth) low = middle;
-    else high = middle - 1;
-  }
-  return low;
-}
 
 /**
  * 按词折行：拉丁文优先在空格、「_」「-」处换行，中日韩文字可以在任意两个字之间换行；

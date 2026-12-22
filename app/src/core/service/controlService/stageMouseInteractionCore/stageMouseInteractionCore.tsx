@@ -1,5 +1,6 @@
 import { Vector } from "@graphif/data-structures";
 import { Project, service } from "@/core/Project";
+import { findRaisedBar } from "@/core/research/SectionNames";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { Section } from "@/core/stage/stageObject/entity/Section";
@@ -74,6 +75,15 @@ export class MouseInteraction {
     const mouseWorldLocation = this.pendingLocation;
     if (!mouseWorldLocation) return;
     this.pendingLocation = null;
+    // 停在画布上边的分组名字条盖住了底下的东西，鼠标在它上面时只算悬停在这个分组上
+    const raisedBar = findRaisedBar(this.project, mouseWorldLocation);
+    if (raisedBar) {
+      this._hoverEdges = [];
+      this._hoverMultiTargetEdges = [];
+      this._hoverSections = [raisedBar];
+      this._hoverConnectPoints = [];
+      return;
+    }
     // 更新 Edge状态
     this._hoverEdges = [];
     for (const edge of this.project.stageManager.getEdges()) {

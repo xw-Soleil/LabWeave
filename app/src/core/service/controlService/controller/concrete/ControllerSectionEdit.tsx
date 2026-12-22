@@ -58,7 +58,8 @@ export class ControllerSectionEditClass extends ControllerClass {
       return;
     }
     const clickedEntity = this.project.stageManager.findEntityByLocation(worldLocation);
-    if (clickedEntity instanceof Section && this.project.sectionMethods.isSectionBigTitleActive(clickedEntity)) {
+    // 缩小以后名字条比标题条高，点在名字上不一定在标题条里，所以不能只看下面悬停的那个
+    if (clickedEntity instanceof Section) {
       this.editSectionTitle(clickedEntity);
       return;
     }

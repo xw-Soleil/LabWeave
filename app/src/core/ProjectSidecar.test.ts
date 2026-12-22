@@ -8,7 +8,15 @@ const toastWarning = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { warning: toastWarning, error: vi.fn(), success: vi.fn() } }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => true), isTauri: vi.fn(() => false) }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
-vi.mock("@tauri-apps/plugin-fs", () => ({ writeFile: vi.fn() }));
+vi.mock("@tauri-apps/plugin-fs", () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false), mkdir: vi.fn() }));
+vi.mock("@tauri-apps/api/path", () => ({
+  appCacheDir: async () => "/cache",
+  join: async (...parts: string[]) => parts.join("/"),
+}));
+vi.mock("@/core/research/CardReflow", async (original) => {
+  const actual = await original<typeof import("@/core/research/CardReflow")>();
+  return { ...actual, reflowOpenedBoard: vi.fn(actual.reflowOpenedBoard) };
+});
 vi.mock("@/core/stage/ProjectUpgrader", () => ({
   ProjectUpgrader: class ProjectUpgrader {
     static NLatestVersion = "2.7.0";
@@ -67,10 +75,11 @@ import { Section } from "@/core/stage/stageObject/entity/Section";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { parseProjectFile } from "@/core/ProjectFile";
 import { Settings } from "@/core/service/Settings";
+import { reflowOpenedBoard } from "@/core/research/CardReflow";
 import { isTemporaryWorkspace } from "@/core/research/TemporaryWorkspace";
 import { Decoder, encode } from "@msgpack/msgpack";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { writeFile } from "@tauri-apps/plugin-fs";
+import { exists, writeFile } from "@tauri-apps/plugin-fs";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { toast } from "sonner";
 import { URI } from "vscode-uri";
@@ -79,6 +88,7 @@ const files = new Map<string, Uint8Array>();
 const directories = new Set<string>();
 let failSidecarWrites = false;
 let failPrgWrites = false;
+let failCopyWrites = false;
 /** 写 .prg 之前调用：模拟写盘期间用户又做了编辑 */
 let beforePrgWrite: (() => void) | undefined;
 
@@ -93,6 +103,7 @@ class MemoryFileSystemProvider {
     if (failSidecarWrites && uri.path.includes("/.workbench/")) throw new Error("disk full");
     if (uri.path.endsWith(".prg")) {
       if (failPrgWrites) throw new Error("volume unplugged");
+      if (failCopyWrites && uri.path.startsWith("/cache/")) throw new Error("disk full");
       beforePrgWrite?.();
     }
     files.set(uri.path, content);
@@ -120,9 +131,73 @@ afterEach(() => {
   directories.clear();
   failSidecarWrites = false;
   failPrgWrites = false;
+  failCopyWrites = false;
   beforePrgWrite = undefined;
   toastWarning.mockClear();
   Object.assign(Settings, { writeAiSidecarOnSave: true });
+});
+
+describe("a board drawn with the old box sizes", () => {
+  const path = "/research/old.prg";
+  async function openBoard(rearranged: boolean) {
+    const project = makeProject(path);
+    const stageManager = new StageManager(project);
+    Object.assign(project, { stageManager });
+    (project as unknown as { services: Map<string, unknown> }).services.set("stageManager", stageManager);
+    vi.mocked(reflowOpenedBoard).mockResolvedValueOnce(rearranged);
+    await project.init();
+    return project;
+  }
+  async function writeBoard() {
+    const project = makeProject(path);
+    await project.save({ includeThumbnail: false });
+    return files.get(path)!;
+  }
+  const copies = () => [...files].filter(([name]) => name.startsWith("/cache/"));
+
+  it("stays saved when it is rearranged on opening, and keeps the original once before the first save", async () => {
+    const original = await writeBoard();
+    const project = await openBoard(true);
+    expect(project.projectState).toBe(ProjectState.Saved);
+    expect(files.get(path)).toBe(original);
+    expect(copies()).toEqual([]);
+
+    await project.save({ includeThumbnail: false });
+    const kept = [[expect.stringMatching(/^\/cache\/before-new-layout\/old-[0-9a-f]{8}\.prg$/), original]];
+    expect(copies()).toEqual(kept);
+    await project.save({ includeThumbnail: false });
+    expect(copies()).toEqual(kept);
+  });
+
+  it("keeps the original when saving over the same file under Save As, not when saving somewhere else", async () => {
+    const original = await writeBoard();
+    const elsewhere = await openBoard(true);
+    await elsewhere.saveAs(URI.file("/research/new.prg"), { includeThumbnail: false });
+    expect(copies()).toEqual([]);
+    expect(files.get(path)).toBe(original);
+
+    const project = await openBoard(true);
+    await project.saveAs(URI.file("/research/OLD.prg"), { includeThumbnail: false });
+    expect(copies()).toEqual([[expect.any(String), original]]);
+  });
+
+  it("does not replace a copy that is already there, and makes none for boards that did not change", async () => {
+    await writeBoard();
+    vi.mocked(exists).mockResolvedValueOnce(true);
+    await (await openBoard(true)).save({ includeThumbnail: false });
+    await (await openBoard(false)).save({ includeThumbnail: false });
+    expect(copies()).toEqual([]);
+  });
+
+  it("still saves when the copy cannot be written, and says so", async () => {
+    const original = await writeBoard();
+    failCopyWrites = true;
+    const project = await openBoard(true);
+    await project.save({ includeThumbnail: false });
+    expect(files.get(path)).not.toBe(original);
+    expect(project.projectState).toBe(ProjectState.Saved);
+    expect(toastWarning).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("saving a workspace", () => {
@@ -353,6 +428,22 @@ describe("workbench id", () => {
     await reopened.init();
     expect(reopened.metadata.workbench?.id).toBe(id);
     expect(reopened.projectState).toBe(ProjectState.Saved);
+  });
+
+  it("counts a legacy .prg as opened even though the new id leaves it unsaved, but not when the upgrade is declined", async () => {
+    await writeLegacyFile("/research/old.prg");
+    const project = makeProject("/research/old.prg");
+    await project.init();
+    expect(project.projectState).toBe(ProjectState.Unsaved);
+    expect(project.fileLoaded).toBe(true);
+
+    const declined = makeProject("/research/old.prg");
+    vi.spyOn(
+      declined as unknown as { checkAndConfirmUpgrade: () => Promise<boolean> },
+      "checkAndConfirmUpgrade",
+    ).mockResolvedValue(false);
+    await declined.init();
+    expect(declined.fileLoaded).toBe(false);
   });
 
   it("is not changed by backups, which also leave the in-memory metadata alone", async () => {

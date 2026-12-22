@@ -1,6 +1,7 @@
 // import { Section } from "@/core/stageObject/entity/Section";
 // import { Entity } from "@/core/stageObject/StageEntity";
 import { Project, service } from "@/core/Project";
+import { withoutMarks } from "@/core/research/RichTextLayout";
 import { Settings } from "@/core/service/Settings";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
@@ -201,7 +202,7 @@ export class SectionPackManager {
     // 获取这个节点的父级Section
     const fatherSection = textNode.parentSection;
     const newSection = new Section(this.project, {
-      text: textNode.text,
+      text: withoutMarks(textNode.text),
       collisionBox: textNode.collisionBox,
       color: textNode.color,
       details: textNode.details,
@@ -456,6 +457,6 @@ export class SectionPackManager {
 
     const root = this.project.graphMethods.getTreeRootByNodes(connectableEntities);
     if (!root || !(root instanceof TextNode)) return "";
-    return root.text;
+    return withoutMarks(root.text);
   }
 }

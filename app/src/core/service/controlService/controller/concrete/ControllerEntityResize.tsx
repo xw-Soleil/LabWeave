@@ -11,13 +11,11 @@ import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 
 export function isResizableEntity(entity: StageObject): entity is Entity & ResizeAble {
-  if (entity instanceof TextNode) {
-    return entity.sizeAdjust !== "auto";
-  }
   if (entity instanceof FileCardNode) {
     return entity.canResize;
   }
   return (
+    entity instanceof TextNode ||
     entity instanceof ImageNode ||
     entity instanceof SvgNode ||
     entity instanceof MediaNode ||
@@ -63,11 +61,33 @@ export class ControllerEntityResizeClass extends ControllerClass {
     }
   };
 
+  /** 双击文字框右边的拖柄：宽度回到跟着文字走。双击的不是它时返回 false */
+  public resetWidthAt(event: MouseEvent): boolean {
+    if (event.button !== 0) return false;
+    const location = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
+    const node = this.project.stageManager
+      .getSelectedEntities()
+      .find(
+        (entity): entity is TextNode => entity instanceof TextNode && entity.getResizeHandleRect().isPointIn(location),
+      );
+    if (!node) return false;
+    if (node.fitWidthToText()) this.project.historyManager.recordStep();
+    return true;
+  }
+
   public mousemove: (event: MouseEvent) => void = (event) => {
     if (this.changeSizeEntity === null) {
       return;
     }
     const pressWorldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
+    // 点一下时手会抖一两个像素，不能就这样把文字框的宽度定住
+    if (
+      this.changeSizeEntity instanceof TextNode &&
+      this.changeSizeEntity.sizeAdjust !== "manual" &&
+      Math.abs(pressWorldLocation.x - this.lastMoveLocation.x) * this.project.camera.currentScale < 4
+    ) {
+      return;
+    }
     const diff = pressWorldLocation.subtract(this.lastMoveLocation);
     this.changeSizeEntity.resizeHandle(diff);
     this.lastMoveLocation = pressWorldLocation.clone();

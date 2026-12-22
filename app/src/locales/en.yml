@@ -659,24 +659,6 @@ settings:
     title: Delete Text Node When Backspace Pressed on Empty Content
     description: |
       When enabled, pressing the Backspace key on an empty text node in edit mode will delete the entire node.
-  textNodeBigContentThresholdWhenPaste:
-    title: Text Node Big Content Threshold When Paste
-    description: |
-      When pasting directly onto the stage, if the text length exceeds this value, manual line break mode will be used.
-  textNodePasteSizeAdjustMode:
-    title: Text Node Paste Size Adjust Mode
-    description: |
-      Control how text nodes adjust their size when pasted.
-    options:
-      auto: Always Auto Adjust
-      manual: Always Manual Adjust
-      autoByLength: Auto Adjust By Length
-  textNodeManualDefaultCharWidth:
-    title: Text Node Manual Mode Default Width (Chinese Characters)
-    description: |
-      The default width of text nodes when switching to manual width mode using the ttt shortcut.
-      Unit is Chinese characters, e.g. setting to 10 means width of 10 Chinese characters.
-      English character width is half of Chinese character width.
   textNodeAutoFormatTreeWhenInput:
     title: Realtime Format Tree Structure While Typing in Text Nodes
     description: |
@@ -899,34 +881,6 @@ settings:
       scroll with each click, which may depend on whether you have installed 
       mouse modification software like Mos
     title: Is the mouse scroll wheel of MacBook smooth
-  sectionBitTitleRenderType:
-    options:
-      none: No Rendering (Improve Performance)
-      top: Small text at the top
-      cover: Semi-transparent overlay frame
-    title: The rendering type of the abbreviated main title in the frame
-    description: |
-      When you zoom out and a section becomes small on screen, how its title is shown: not at all, as a line of small text at the top, or as large semi-transparent text covering the whole section.
-  sectionBigTitleThresholdRatio:
-    title: Section Big Title Display Threshold
-    description: |
-      When the longest side of the section is less than this ratio of the longest side of the viewport, the big title will be displayed.
-      Range: 0-1
-  sectionBigTitleCameraScaleThreshold:
-    title: Section Big Title Camera Scale Threshold
-    description: |
-      When the camera scale is greater than this threshold, the big title will not be displayed.
-      The camera scale needs debugging information to be displayed.
-  sectionBigTitleOpacity:
-    title: Section Big Title Opacity
-    description: |
-      Control the opacity of the semi-transparent cover big title, range 0-1
-  hideSectionContentsWhenBigTitleActive:
-    title: Hide Contents in Big Title Mode
-    description: |
-      When enabled, once a section enters the big title rendering mode, none of its inner objects are rendered.
-      This includes inner nodes, images, child sections, pen strokes, and related edges.
-      Disabled by default.
   sectionBackgroundFillMode:
     title: Section Background Fill Mode
     description: |
@@ -1390,7 +1344,7 @@ contextMenu:
   decreaseFontSize: Decrease Font Size
   textAlign: Text Alignment
   toggleBold: Bold
-  wrapText: Wrap Text
+  fixedWidth: Fixed Width
   rotateClockwise90: Rotate Right 90°
   rotateCounterClockwise90: Rotate Left 90°
   copyAsImage: Copy as Image
@@ -2012,6 +1966,11 @@ keyBinds:
   exitSoftware:
     title: Exit Software
     description: Exit the software when pressed
+  toggleTextNodeSizeMode:
+    title: Toggle Fixed Width of Selected Text Nodes
+    description: |
+      When on, the box keeps its current width while you edit. When off, the width follows the text, up to about 20 Chinese characters, then the text wraps.
+      You can also drag the right edge of a box to fix its width, and double-click that edge to undo it.
   decreaseFontSize:
     title: Decrease Font Size
     description: Decrease the font size of selected text nodes. Only works on text nodes. Press Ctrl+- to decrease.
@@ -3824,6 +3783,7 @@ research:
       sidecarFailed: "The board was saved, but its AI-readable copy (in the .workbench folder) couldn't be written: {{error}}"
       outsideFolder: "Not saved: please save the board inside the current project ({{root}}). You picked {{path}}"
       autoSaveFailed: "Autosave failed, so your changes are not in the file yet: {{error}}. It will try again later, or you can save manually."
+      originalCopyFailed: "The board will still be saved, but a backup of the file with its old layout couldn't be made first: {{error}}"
   ai:
     title: Chat
     noWorkspace: Choose a research folder first

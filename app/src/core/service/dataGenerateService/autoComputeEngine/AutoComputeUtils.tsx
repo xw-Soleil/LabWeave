@@ -112,6 +112,22 @@ export class AutoComputeUtils {
     }
   }
 
+  /** 把结果从上到下写进这些框。长的折行以后会变高，被它压到的往下让开；没变高的不动，免得打乱自己摆的位置 */
+  private writeResults(nodes: TextNode[], texts: string[]) {
+    const results = nodes.slice(0, texts.length);
+    const before = results.map((node) => node.rectangle.clone());
+    results.forEach((node, index) => node.rename(texts[index]));
+    results.forEach((node, index) => {
+      for (let above = 0; above < index; above++) {
+        const { left, right, bottom } = results[above].rectangle;
+        const { location, top } = node.rectangle;
+        const covered = left < node.rectangle.right && node.rectangle.left < right && top < bottom + 24;
+        if (bottom <= before[above].bottom || !covered || before[above].isCollideWith(before[index])) continue;
+        node.moveTo(new Vector(location.x, bottom + 24));
+      }
+    });
+  }
+
   getSectionMultiResult(section: Section, resultTextList: string[]) {
     let childrenList = this.project.graphMethods.nodeChildrenArray(section).filter((node) => node instanceof TextNode);
     if (childrenList.length < resultTextList.length) {
@@ -142,9 +158,7 @@ export class AutoComputeUtils {
         (node1, node2) => node1.collisionBox.getRectangle().location.y - node2.collisionBox.getRectangle().location.y,
       );
     // 开始修改
-    for (let i = 0; i < resultTextList.length; i++) {
-      childrenList[i].rename(resultTextList[i]);
-    }
+    this.writeResults(childrenList, resultTextList);
   }
 
   /**
@@ -188,9 +202,7 @@ export class AutoComputeUtils {
         (node1, node2) => node1.collisionBox.getRectangle().location.y - node2.collisionBox.getRectangle().location.y,
       );
     // 开始修改
-    for (let i = 0; i < resultTextList.length; i++) {
-      childrenList[i].rename(resultTextList[i]);
-    }
+    this.writeResults(childrenList, resultTextList);
   }
 
   /**

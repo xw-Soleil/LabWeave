@@ -12,8 +12,6 @@ import { allKeyBinds } from "@/core/service/controlService/shortcutKeysEngine/sh
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 // 快捷键分组定义（从SettingsWindow/keybinds.tsx复制）
 
-import { Renderer } from "@/core/render/canvas2d/renderer";
-import { getMultiLineTextSize } from "@/utils/font";
 import i18next from "i18next";
 import { shortcutKeysGroups } from "@/sub/SettingsWindow/keybinds";
 
@@ -87,8 +85,6 @@ export class GenerateFromFolder {
       // 暂时保持一致，文件夹透明，文件有颜色
 
       this.project.stageManager.add(node, true);
-      // 自动调整大小
-      node.forceAdjustSizeByText();
 
       if (parentNode) {
         // 创建连线
@@ -426,11 +422,6 @@ export async function generateKeyboardLayout(project: Project): Promise<void> {
       // 创建标注节点文本
       const annotationText = `${info.title}\n${info.keySequence}`;
 
-      // 计算文本实际大小
-      const fontSize = Renderer.FONT_SIZE;
-      const textSize = getMultiLineTextSize(annotationText, fontSize, 1.5);
-      const nodeSize = textSize.add(Vector.same(Renderer.NODE_PADDING).multiply(2));
-
       // 计算节点位置
       const nodeX = currentX;
       const nodeY = currentY;
@@ -439,11 +430,8 @@ export async function generateKeyboardLayout(project: Project): Promise<void> {
       const annotationNode = new TextNode(project, {
         text: annotationText,
         details: info.description ? DetailsManager.markdownToDetails(info.description) : [],
-        collisionBox: new CollisionBox([new Rectangle(new Vector(nodeX, nodeY), nodeSize)]),
+        collisionBox: new CollisionBox([new Rectangle(new Vector(nodeX, nodeY), Vector.getZero())]),
       });
-
-      // 强制调整大小以确保正确
-      annotationNode.forceAdjustSizeByText();
 
       // 获取实际大小
       const actualSize = annotationNode.collisionBox.getRectangle().size;

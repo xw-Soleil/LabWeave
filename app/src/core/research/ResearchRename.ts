@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { URI, Utils } from "vscode-uri";
 import { moveDocumentAnnotations } from "./PdfAnnotationStore";
 import { documentError } from "./DocumentTab";
+import { keepOriginalCopy } from "./OriginalCopy";
 
 const fs = new FileSystemProviderFile();
 let busy = false;
@@ -134,6 +135,9 @@ async function relocateResearchFile(oldPath: string, newPath: string): Promise<s
         if (project.closing || project.editRevision !== revision) throw new Error(text("changed"));
       }
     };
+    for (const { project, before } of plans) {
+      if (project?.reflowedOnOpen) await keepOriginalCopy(project, before);
+    }
     checkRevisions();
     if (owner) await owner.rebindRenamedFile(URI.file(newPath), create);
     else await create();
@@ -146,6 +150,7 @@ async function relocateResearchFile(oldPath: string, newPath: string): Promise<s
     checkRevisions();
     await moveDocumentAnnotations(oldPath, newPath, () => remove(oldPath));
     committed = true;
+    for (const { project } of plans) if (project) project.reflowedOnOpen = false;
     for (const [project, rewrite] of liveRewrites) {
       let changed = false;
       for (const card of project.stageManager.getFileCardNodes()) {

@@ -88,8 +88,6 @@ export class StageSyncAssociationManager {
     });
     // 复制 details（富文本详情）
     twin.details = source.details;
-    // 调整大小使其与内容匹配
-    twin.forceAdjustSizeByText();
 
     this.project.stageManager.add(twin);
 

@@ -3,7 +3,11 @@ import type { Project } from "@/core/Project";
 import { Color, colorInvert, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 
-vi.mock("@/core/Project", () => ({ Project: class {}, service: () => (value: unknown) => value }));
+vi.mock("@/core/Project", () => ({
+  Project: class {},
+  ProjectState: { Saved: 0, Stashed: 1, Unsaved: 2 },
+  service: () => (value: unknown) => value,
+}));
 vi.mock("@/core/TabWorkspace", () => ({ TabWorkspace: { close: vi.fn() } }));
 vi.mock("@/core/service/controlService/controller/concrete/utilsControlTools", () => ({
   autoChangeTextNodeToReferenceBlock: vi.fn(),
@@ -62,18 +66,7 @@ vi.mock("@/utils/font", async () => {
       (text: string, size: number, family?: string, weight?: string) =>
         new Vector(width(text, size, family, weight), size),
     ),
-    getMultiLineTextSize: (
-      text: string,
-      size: number,
-      height: number,
-      _limitWidth?: number,
-      family?: string,
-      weight?: string,
-    ) =>
-      new Vector(
-        Math.max(...text.split("\n").map((line) => width(line, size, family, weight))),
-        text.split("\n").length * size * height,
-      ),
+    resolveFontFamily: (family?: string) => family || Settings.defaultFontFamily,
     textToTextArray: (text: string, size: number, limitWidth: number, family?: string, weight?: string) =>
       text
         .split("\n")
@@ -146,6 +139,7 @@ function setup(
     autoComputeUtils: { isNameIsLogicNode: () => false },
     controller: { resetCountdownTimer: vi.fn() },
     syncAssociationManager: { syncFrom: vi.fn() },
+    sectionCollisionSolver: { solveOverlaps: vi.fn() },
     textNodeRenderer: { renderTextNode: vi.fn() },
     textRenderer: undefined as unknown as TextRenderer,
     inlineMath: undefined as unknown as InlineMathService,
@@ -179,8 +173,9 @@ describe("inline math on text cards", () => {
   it("exits the real text editor without replacing a whole-formula card", async () => {
     const { add, project } = setup();
     const node = add(String.raw`$\TeX$`);
-    let exit!: () => void;
-    const editing = new Promise<void>((resolve) => {
+    const state = Object.assign(project, { projectState: 2 });
+    let exit!: (text: string) => void;
+    const editing = new Promise<string>((resolve) => {
       exit = resolve;
     });
     Object.assign(project, {
@@ -194,10 +189,13 @@ describe("inline math on text cards", () => {
     Object.assign(project.renderer, { transformWorld2View: (value: unknown) => value });
     new ControllerUtils(project as unknown as Project).editTextNode(node);
     expect(node.isEditing).toBe(true);
-    exit();
+    // 编辑时自动保存了一次，存下的是原文的大小：没改字也要再存一次
+    state.projectState = 0;
+    exit(node.text);
     await editing;
     await Promise.resolve();
     expect(node.isEditing).toBe(false);
+    expect(state.projectState).toBe(2);
     expect(project.stage).toEqual([node]);
     expect(node).toBeInstanceOf(TextNode);
     node.rename(String.raw`前文 $\TeX$ 后文`);
@@ -232,7 +230,7 @@ describe("inline math on text cards", () => {
     const { add, finish, draw, ctx } = setup(async () => value);
     const node = add(`$$${source}$$`);
     vi.spyOn(node, "getFontSize").mockReturnValue(32);
-    node.forceAdjustSizeByText();
+    node.fitToText();
     await finish(source, "display");
     for (const integer of [false, true]) {
       Settings.textIntegerLocationAndSizeRender = integer;
@@ -446,7 +444,7 @@ describe("inline math on text cards", () => {
     draw(node);
     expect(node.rectangle).toBe(rectangle);
     expect(adjust).not.toHaveBeenCalled();
-    node.forceAdjustSizeByText();
+    node.fitToText();
     expect(node.rectangle.width).toBeGreaterThan(rectangle.width);
     expect(adjust).toHaveBeenCalledOnce();
   });
@@ -484,8 +482,6 @@ describe("inline math on text cards", () => {
       const { add, finish, draw } = setup();
       const node = add("ab$x$cd", mode);
       await finish();
-      const resizeAfterFontEdit = () =>
-        mode === "auto" ? node.forceAdjustSizeByText() : node.forceAdjustHeightByText();
       const check = (change: () => void) => {
         const before = node.rectangle.size.clone();
         change();
@@ -496,11 +492,11 @@ describe("inline math on text cards", () => {
       };
       check(() => {
         node.fontFamily = "wide";
-        resizeAfterFontEdit();
+        node.fitToText();
       });
       check(() => {
         node.fontWeight = "bold";
-        resizeAfterFontEdit();
+        node.fitToText();
       });
       check(() => node.setFontScaleLevel(2));
       check(() => node.rename("abcdef$x$ghijkl"));
@@ -614,15 +610,15 @@ describe("inline math caches and lifecycle", () => {
       ctx.measureText.mock.calls.length,
     ]).toEqual(counts);
     node.fontFamily = "serif";
-    node.forceAdjustSizeByText();
+    node.fitToText();
     draw(node);
     node.fontWeight = "bold";
-    node.forceAdjustSizeByText();
+    node.fitToText();
     draw(node);
     Settings.defaultFontFamily = "monospace";
     await Promise.resolve();
     node.fontFamily = "";
-    node.forceAdjustSizeByText();
+    node.fitToText();
     draw(node);
     expect(layoutSpy).toHaveBeenCalledTimes(counts[1] + 3);
   });
@@ -630,7 +626,7 @@ describe("inline math caches and lifecycle", () => {
   it("bounds both parsing and layout caches at 1000 entries", () => {
     const { add, service } = setup(() => new Promise(() => {}));
     const node = add("a$x$b");
-    for (let i = 0; i < 1005; i++) service.resize(node, 100 + i);
+    for (let i = 0; i < 1005; i++) node.resizeWidthTo(100 + i);
     for (let i = 0; i < 1005; i++) {
       node.text = `plain ${i}`;
       service.render(node);
@@ -700,14 +696,12 @@ describe("inline math caches and lifecycle", () => {
   });
 });
 
-describe("unchanged plain text path", () => {
+describe("plain text cards", () => {
   it.each(["auto", "manual"] as const)(
-    "keeps source sizing and drawing identical with and without the service (%s)",
+    "keeps sizing and drawing identical with and without the service, and lays out only once (%s)",
     (mode) => {
       const { add, project, service, draw, ctx } = setup();
-      const node = add("中文 alpha\nbeta", mode);
-      node.fontFamily = "serif";
-      node.fontWeight = "bold";
+      const node = add("# 标题 alpha\n正文 **beta** gamma", mode);
       const split = vi.spyOn(parsing, "splitInlineMath");
       const layoutSpy = vi.spyOn(layout, "layoutRichText");
       const parsedGet = vi.spyOn(service["parsed"], "get");
@@ -735,13 +729,69 @@ describe("unchanged plain text path", () => {
           ctx.scale.mockClear();
           draw(node);
           expect([ctx.translate.mock.calls, ctx.fillText.mock.calls, ctx.scale.mock.calls, ctx.font]).toEqual(actual);
-          const legacy = add(node.text, mode);
-          expect(legacy.rectangle.size).toEqual(size);
+          expect(layoutSpy).not.toHaveBeenCalled();
+          expect(add(node.text, mode).rectangle.size).toEqual(size);
+          layoutSpy.mockClear();
           project.inlineMath = service;
         }
-      expect(layoutSpy).not.toHaveBeenCalled();
       expect(split).not.toHaveBeenCalled();
-      expect(getTextSize).toHaveBeenCalled();
     },
   );
+
+  it("wraps long text at 20 characters of its own font size, hides heading marks and shows the source while editing", () => {
+    const { add, draw, ctx, project } = setup();
+    // 这里字宽是字号的一半：20 个字宽 = 480，加两边内边距 20
+    const node = add("字".repeat(90));
+    expect(node.rectangle.size).toEqual(new Vector(500, 3 * 36 + 20));
+    node.setFontSize(48);
+    expect(node.rectangle.size).toEqual(new Vector(1000, 3 * 72 + 40));
+
+    const short = add("# 方法\n一句话");
+    const adjust = vi.fn();
+    short.parentSection = { adjustLocationAndSize: adjust, parentSection: null } as never;
+    draw(short);
+    expect(ctx.fillText.mock.calls.map(([text]) => text)).toEqual(["方法", "一句话"]);
+    const rendered = short.rectangle.size;
+    short.isEditing = true;
+    expect(short.rectangle.size).toEqual(new Vector(4 * 12 + 20, 2 * 36 + 20));
+    // 只是打开来看：外面的框跟着变，不去推旁边的分组
+    expect(adjust).toHaveBeenCalledTimes(1);
+    expect(project.sectionCollisionSolver.solveOverlaps).not.toHaveBeenCalled();
+    short.isEditing = false;
+    expect(short.rectangle.size).toEqual(rendered);
+    expect(adjust).toHaveBeenCalledTimes(2);
+
+    // 没变化时不推旁边的分组：拖动画布会反复重量所有框
+    const { rectangle } = short;
+    short.fitToText();
+    expect(short.rectangle).toBe(rectangle);
+    expect(adjust).toHaveBeenCalledTimes(2);
+    expect(project.syncAssociationManager.syncFrom).not.toHaveBeenCalled();
+  });
+
+  it("keeps the dragged width while the text changes, and goes back to following the text", () => {
+    const { add } = setup();
+    const node = add("字".repeat(30));
+    node.resizeHandle(new Vector(-180, 0));
+    expect(node.sizeAdjust).toBe("manual");
+    expect(node.rectangle.size).toEqual(new Vector(200, 2 * 36 + 20));
+    node.rename("短");
+    expect(node.rectangle.size).toEqual(new Vector(200, 36 + 20));
+    expect(node.fitWidthToText()).toBe(true);
+    expect(node.rectangle.size).toEqual(new Vector(32, 36 + 20));
+    expect(node.fitWidthToText()).toBe(false);
+  });
+
+  it("waits for formulas to be measured, but not longer than asked", async () => {
+    const { add, service } = setup();
+    const node = add("a$x$b");
+    expect(node.rectangle.width).toBe(80);
+    expect(await service.whenMeasured(1000)).toEqual([]);
+    expect(node.rectangle.width).toBe(68);
+
+    const stuck = setup(() => new Promise(() => {}));
+    stuck.add("没有公式");
+    const waiting = stuck.add("a$x$b");
+    expect(await stuck.service.whenMeasured(5)).toEqual([waiting]);
+  });
 });

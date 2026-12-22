@@ -131,6 +131,15 @@ const edgeRefSchema = z
   .string()
   .regex(/^e[1-9]\d*$/)
   .describe("当前项目中的连线引用，例如e1");
+const cardTextSchema = z
+  .string()
+  .describe("卡片文字。行首的 #、##、###（后面空一格）显示成标题，- 和 1. 显示成列表，**粗体** 和 $公式$ 也认");
+const sizeAdjustSchema = z
+  .union([
+    z.literal("auto").describe("默认：宽度随文字，最多约 20 个汉字宽，再长自动换行、往下变高"),
+    z.literal("manual").describe("宽度由width字段定义，文本自动换行"),
+  ])
+  .optional();
 
 const output = Object.freeze({ contract: "existing-handler-result" as const });
 
@@ -218,15 +227,10 @@ const definitions: BuiltInToolDefinition[] = [
     inputSchema: z.object({
       ref: nodeRefSchema,
       data: z.object({
-        text: z.string().optional(),
+        text: cardTextSchema.optional(),
         color: z.array(z.number()).optional().describe("[255,255,255,1]"),
         width: z.number().min(16).max(4096).optional(),
-        sizeAdjust: z
-          .union([
-            z.literal("auto").describe("自动调整宽度"),
-            z.literal("manual").describe("宽度由width字段定义，文本自动换行"),
-          ])
-          .optional(),
+        sizeAdjust: sizeAdjustSchema,
       }),
     }),
     capabilities: ["project", "references", "history", "text", "dom", "settings"],
@@ -273,15 +277,10 @@ const definitions: BuiltInToolDefinition[] = [
     name: "create_text_node",
     description: "创建 TextNode。节点会插入到当前视野中心；完成连线后使用 auto_layout_dag 整体整理，不要尝试提供坐标。",
     inputSchema: z.object({
-      text: z.string(),
+      text: cardTextSchema,
       color: z.array(z.number()).optional().describe("[R,G,B,A]，不填写时使用透明色"),
       width: z.number().min(16).max(4096).optional().describe("手动宽度模式下的文本框宽度"),
-      sizeAdjust: z
-        .union([
-          z.literal("auto").describe("自动调整宽度"),
-          z.literal("manual").describe("宽度由width字段定义，文本自动换行"),
-        ])
-        .optional(),
+      sizeAdjust: sizeAdjustSchema,
     }),
     capabilities: ["project", "references", "history", "dom", "settings", "viewport"],
     projectReferences: { reads: false, allocates: true },
@@ -592,17 +591,12 @@ const researchDefinitions: BuiltInToolDefinition[] = [
     description:
       "在指定的世界坐标创建 TextNode（x 向右、y 向下，x、y 是卡片左上角）。不依赖视野，工作区没在桌面端打开时也能用。返回新卡片的引用和尺寸，可以据此排下一张卡片的位置。",
     inputSchema: z.object({
-      text: z.string(),
+      text: cardTextSchema,
       x: z.number().describe("卡片左上角的世界坐标 x"),
       y: z.number().describe("卡片左上角的世界坐标 y"),
       color: z.array(z.number()).optional().describe("[R,G,B,A]，不填写时使用透明色"),
       width: z.number().min(16).max(4096).optional().describe("手动宽度模式下的文本框宽度"),
-      sizeAdjust: z
-        .union([
-          z.literal("auto").describe("自动调整宽度"),
-          z.literal("manual").describe("宽度由width字段定义，文本自动换行"),
-        ])
-        .optional(),
+      sizeAdjust: sizeAdjustSchema,
     }),
     capabilities: ["project", "references", "history", "dom", "settings"],
     projectReferences: { reads: false, allocates: true },

@@ -44,11 +44,6 @@ export class Section extends ConnectableEntity {
     this.project.sectionRenderer.render(this);
   }
 
-  /**
-   * 小于多少的情况下，开始渲染大标题
-   */
-  static bigTitleCameraScale = 0.2;
-
   public get collisionBox(): CollisionBox {
     if (this.isCollapsed) {
       return this._collisionBoxWhenCollapsed;

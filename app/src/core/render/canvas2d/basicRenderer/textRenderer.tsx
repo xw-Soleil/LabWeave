@@ -366,6 +366,8 @@ export class TextRenderer {
     lineHeight: number = 1.2,
     fontFamily?: string,
     fontWeight?: string,
+    /** 描边有多粗，按字号的倍数 */
+    strokeWidth: number = 0.4,
   ): void {
     if (text.trim().length === 0 || !Number.isFinite(size) || size <= 0) return;
     if (Settings.textIntegerLocationAndSizeRender) {
@@ -417,7 +419,7 @@ export class TextRenderer {
     setCanvasFont(ctx, resolveFont(TEXT_RENDER_SIZE, fontFamily, fontWeight));
     ctx.lineJoin = "round";
     ctx.strokeStyle = strokeColor.toString();
-    ctx.lineWidth = TEXT_RENDER_SIZE * 0.4;
+    ctx.lineWidth = TEXT_RENDER_SIZE * strokeWidth;
     ctx.fillStyle = fillColor.toString();
 
     for (const { line, offset } of fallbackLines) {

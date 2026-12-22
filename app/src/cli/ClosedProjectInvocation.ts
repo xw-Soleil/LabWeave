@@ -22,6 +22,7 @@ import { canClosedProjectProvideCapabilities } from "@/core/service/dataManageSe
 import "@/core/stage/stageObject/association/LineEdge";
 import { StageManager } from "@/core/stage/stageManager/StageManager";
 import { deserializeStageObjects } from "@/core/research/LegacyMathCards";
+import { keepSavedSizes, keepSavedSizesOfGrown, readSavedBoxes } from "@/core/research/SavedBoxes";
 import { Decoder } from "@msgpack/msgpack";
 import { URI } from "vscode-uri";
 import {
@@ -189,6 +190,8 @@ function createClosedProject(
   canonicalPath: string,
 ): {
   project: Project;
+  /** 存盘之前跑：框的大小怎么存 */
+  settleSizes(): void;
   dispose(): Promise<void>;
 } {
   const project = new Project(URI.file(canonicalPath));
@@ -200,11 +203,15 @@ function createClosedProject(
   project.readme = parsed.readme;
   // 和桌面端一样先有 StageManager 再读舞台：分组在读出来时就要量自己的大小，会问 StageManager 要连线
   project.loadService(StageManager);
+  const savedBoxes = readSavedBoxes(parsed.serializedStageObjects);
   project.stage = deserializeStageObjects(parsed.serializedStageObjects, project);
   project.stageManager.updateReferences();
+  // 这里量不准字，也不重新排：没改到的文字框照原来的大小存回去，留到界面里打开时再排
+  keepSavedSizes(project, savedBoxes, project.stageManager.getTextNodes());
   project.projectState = ProjectState.Saved;
   return {
     project,
+    settleSizes: () => keepSavedSizesOfGrown(project, savedBoxes),
     async dispose() {
       await project.dispose();
       project.stage.length = 0;
@@ -350,6 +357,7 @@ async function executeClosedProjectTool(
   let projectSaved = false;
   if (project.projectState === ProjectState.Unsaved) {
     try {
+      loadedProject.settleSizes();
       await project.save({ includeThumbnail: false });
       projectSaved = true;
     } catch (error) {

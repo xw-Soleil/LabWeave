@@ -210,7 +210,6 @@ export class LayoutManager {
       selectedTextNode.reduce((acc, cur) => acc + cur.collisionBox.getRectangle().width, 0) / selectedTextNode.length;
 
     for (const textNode of selectedTextNode) {
-      textNode.sizeAdjust = "manual";
       switch (mode) {
         case "maxWidth":
           textNode.resizeWidthTo(maxWidth);

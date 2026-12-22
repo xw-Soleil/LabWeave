@@ -357,8 +357,7 @@ export function dropTextAtClientPoint(text: string, clientX: number, clientY: nu
   project.stageManager.add(
     new TextNode(project, {
       text: trimmed,
-      collisionBox: new CollisionBox([new Rectangle(worldPos, new Vector(300, 150))]),
-      sizeAdjust: "manual",
+      collisionBox: new CollisionBox([new Rectangle(worldPos, Vector.getZero())]),
     }),
   );
   // 只有 recordStep 会把工程标成未保存，自动保存才会存它

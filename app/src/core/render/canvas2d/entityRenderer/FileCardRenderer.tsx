@@ -522,7 +522,8 @@ function renderCardContent(project: Project, card: FileCardNode, textColor: Colo
 /** 「文件名 · 双击打开」：宽度不超过卡片，放不下时省略文件名中间，扩展名和后面的话保留 */
 function renderHoverState(project: Project, card: FileCardNode) {
   const mouseLocation = project.renderer.transformView2World(MouseLocation.vector());
-  const hovered = card.collisionBox.isContainsPoint(mouseLocation);
+  const hovered =
+    card.collisionBox.isContainsPoint(mouseLocation) && !project.sectionMethods.isEntityCoveredByBigTitleSection(card);
   // 图片卡片的图上不压字，「原文件不见了」只能靠这行字说，所以不等鼠标移上去就显示
   if (!hovered && !(card.missing && card.canCaption)) return;
   const style = project.stageStyleManager.currentStyle;

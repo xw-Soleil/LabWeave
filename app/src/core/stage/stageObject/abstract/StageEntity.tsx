@@ -91,8 +91,8 @@ export abstract class Entity extends StageObject {
     let current = this.parentSection;
     while (current) {
       current.adjustLocationAndSize();
-      // 父框增大后，检测并推移与其重叠的同级 Section 分支
-      this.project.sectionCollisionSolver.solveOverlaps(current);
+      // 父框增大后，检测并推移与其重叠的同级 Section 分支。命令行里不推，也没有这个服务
+      this.project.sectionCollisionSolver?.solveOverlaps(current);
       current = current.parentSection;
     }
   }

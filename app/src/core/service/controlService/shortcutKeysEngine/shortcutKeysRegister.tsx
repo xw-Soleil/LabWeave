@@ -3347,11 +3347,7 @@ export const allKeyBinds: KeyBindItem[] = [
 
       for (const node of selectedTextNodes) {
         node.fontFamily = fontFamily;
-        if (node.sizeAdjust === "auto") {
-          node.forceAdjustSizeByText();
-        } else if (node.sizeAdjust === "manual") {
-          node.forceAdjustHeightByText();
-        }
+        node.fitToText();
         project!.textNodeRenderer.renderTextNode(node);
       }
       project!.historyManager.recordStep();
@@ -3378,11 +3374,7 @@ export const allKeyBinds: KeyBindItem[] = [
 
       for (const node of selectedTextNodes) {
         node.fontWeight = fontWeight;
-        if (node.sizeAdjust === "auto") {
-          node.forceAdjustSizeByText();
-        } else if (node.sizeAdjust === "manual") {
-          node.forceAdjustHeightByText();
-        }
+        node.fitToText();
         project!.textNodeRenderer.renderTextNode(node);
       }
       project!.historyManager.recordStep();

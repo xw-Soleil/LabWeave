@@ -126,18 +126,10 @@ export class ControllerCuttingClass extends ControllerClass {
   private mouseDownEvent(event: MouseEvent) {
     const pressWorldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
     this.lastMoveLocation = pressWorldLocation.clone();
-    const clickedEntity = this.project.stageManager.findEntityByLocation(pressWorldLocation);
-
-    if (
-      event.button === 2 &&
-      clickedEntity instanceof Section &&
-      this.project.sectionMethods.isSectionBigTitleActive(clickedEntity)
-    ) {
-      this.isUsing = false;
-      return;
-    }
-
-    const isClickedEntity = this.project.stageManager.isEntityOnLocation(pressWorldLocation);
+    // 分组蒙住的地方、停在画布上边的名字条都算点在分组上，那里不一定压着哪个碰撞箱
+    const isClickedEntity =
+      this.project.stageManager.findEntityByLocation(pressWorldLocation) !== null ||
+      this.project.stageManager.isEntityOnLocation(pressWorldLocation);
     const isClickedAssociation = this.project.stageManager.isAssociationOnLocation(pressWorldLocation);
 
     if (!isClickedEntity && !isClickedAssociation) {

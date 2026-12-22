@@ -1,4 +1,10 @@
-import { setViewInsetsProvider, type ViewInsets } from "@/core/research/ViewInsets";
+import type { Project } from "@/core/Project";
+import {
+  setNameEdgesProvider,
+  setViewInsetsProvider,
+  type NameEdges,
+  type ViewInsets,
+} from "@/core/research/ViewInsets";
 import { findTabGroupByTabId, FIXED_SIDE_GROUP_IDS, type FixedSideEdge } from "@/core/TabGroup";
 import { activeTabAtom, store, tabGroupRootAtom } from "@/state";
 import { atom, useAtomValue } from "jotai";
@@ -24,6 +30,8 @@ export const SIDE_HIDE_DELAY = 500;
 const HOLD_RECHECK_DELAY = 250;
 /** 面板和窗口边之间的空隙（像素）；镜头避让时目标也离面板这么远 */
 export const SIDE_PANEL_GAP = 8;
+/** 白板上边浮着标签的那一条（6 到 34 像素，见 activity-rail 的 DOCKED_TOP），下面再空一点 */
+const TAB_STRIP_HEIGHT = 40;
 
 const PINNED_STORAGE_KEY = {
   left: "pg-research-side-pinned-left",
@@ -327,10 +335,33 @@ export function registerSidePanels() {
     const scale = rect.width / element.clientWidth || 1;
     return { left: insets.left / scale, right: insets.right / scale };
   });
+  const nameEdges = new WeakMap<Project, { at: number; edges: NameEdges }>();
+  setNameEdgesProvider((project) => {
+    const element = project.canvas.element;
+    if (!element.isConnected || element.clientWidth === 0) return null;
+    // 每帧、每个分组都会问：隔一小会儿才重新量一次
+    const now = performance.now();
+    const kept = nameEdges.get(project);
+    if (kept && now - kept.at < 200) return kept.edges;
+    const rect = element.getBoundingClientRect();
+    const scale = rect.width / element.clientWidth || 1;
+    const rail = Array.from(document.querySelectorAll("[data-pg-rail]"), (bar) => ({
+      edge: "left" as const,
+      rect: bar.getBoundingClientRect(),
+    }));
+    const { left } = occludedInsets(rect, [...rail, ...visiblePanels()]);
+    const edges = {
+      left: Math.max(left, SIDE_PANEL_GAP) / scale,
+      top: (element.closest("[data-pg-tab-group-id]") ? TAB_STRIP_HEIGHT : 0) / scale,
+    };
+    nameEdges.set(project, { at: now, edges });
+    return edges;
+  });
   return () => {
     stops.forEach((stop) => stop());
     window.removeEventListener("pointermove", trackPointer, true);
     setViewInsetsProvider(null);
+    setNameEdgesProvider(null);
     for (const edge of ["left", "right"] as const) cancelTimers(edge);
   };
 }

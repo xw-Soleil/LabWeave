@@ -1,12 +1,13 @@
 import type { Project } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { layoutRichText, type RichTextLayout, type RichTextLayoutOptions } from "@/core/research/RichTextLayout";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import type { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Section } from "@/core/stage/stageObject/entity/Section";
-import { getMultiLineTextSize } from "@/utils/font";
+import { getTextSize } from "@/utils/font";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
 import { Rectangle } from "@graphif/shapes";
@@ -43,12 +44,15 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   @serializable
   public fontScaleLevel: number = 0;
 
-  public static enableResizeCharCount = 20;
+  /** 没定过宽度的框一行最多放这么多个字（按自己的字号算），更长的折行往下长 */
+  static readonly AUTO_WRAP_EM = 20;
+  /** 拖右边最窄能拖到多窄 */
+  private static readonly MIN_WIDTH = 75;
 
   /**
    * 调整大小的模式
-   * auto：自动缩紧
-   * manual：手动调整宽度，高度自动撑开。
+   * auto：短文字贴着字，长文字到 AUTO_WRAP_EM 个字宽就折行
+   * manual：宽度由用户拖出来定住，高度自动撑开。
    */
   @serializable
   public sizeAdjust: string = "auto";
@@ -116,7 +120,12 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
 
   public set isEditing(value: boolean) {
     this._isEditing = value;
-    this.project.inlineMath?.editingChanged(this);
+    // 编辑时框里是原文，退出后才排出标题、列表和公式，两种样子大小不同
+    if (!value) this.fitToText();
+    else if (this.resizeToText()) {
+      // 只是打开来看，不推旁边的分组：退出时推走的不会自己回来
+      for (let section = this.parentSection; section; section = section.parentSection) section.adjustLocationAndSize();
+    }
     this.project.textNodeRenderer.renderTextNode(this);
     // 再主动渲染一次，确保即使渲染引擎停止，文字也能显示出来
   }
@@ -165,15 +174,8 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     this.textAlign = textAlign;
     // 初始化字体大小缓存
     this.updateFontSizeCache();
-    // if (this.text.length < TextNode.enableResizeCharCount) {
-    //   this.adjustSizeByText();
-    // }
-    if (this.sizeAdjust === "auto") {
-      this.adjustSizeByText();
-    } else if (this.sizeAdjust === "manual" && this.project.textRenderer) {
-      // 命令行直接读没打开的白板时，还没有量文字的部件：保留存下来的尺寸，不重新量
-      this.resizeHandle(Vector.getZero());
-    }
+    // 旧文件存的是旧规则下的尺寸，打开时在这里就按现在的规则重新量
+    this.fitToText();
   }
 
   /**
@@ -233,29 +235,16 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   public setFontSize(size: number, anchorRate?: Vector): void {
     this.fontScaleLevel = 2 * Math.log2(size / Renderer.FONT_SIZE);
     this.updateFontSizeCache();
-    if (this.sizeAdjust === "auto") {
-      const oldRect = this.rectangle.clone();
-      this.adjustSizeByText();
-      if (anchorRate) {
-        this._adjustLocationToKeepAnchor(oldRect, anchorRate);
-      }
-    } else if (this.sizeAdjust === "manual") {
-      this.resizeHandle(Vector.getZero());
-      if (anchorRate) {
-        const oldRect = this.rectangle.clone();
-        this._adjustLocationToKeepAnchor(oldRect, new Vector(anchorRate.x, 0));
-      }
-    }
+    const oldRect = this.rectangle.clone();
+    this.fitToText();
+    // 定过宽度的框改字号时只有高度变，上边不动
+    if (anchorRate && this.sizeAdjust !== "manual") this._adjustLocationToKeepAnchor(oldRect, anchorRate);
   }
 
   public setFontScaleLevel(level: number) {
     this.fontScaleLevel = level;
     this.updateFontSizeCache();
-    if (this.sizeAdjust === "auto") {
-      this.adjustSizeByText();
-    } else if (this.sizeAdjust === "manual") {
-      this.resizeHandle(Vector.getZero());
-    }
+    this.fitToText();
   }
 
   public setTextAlign(align: TextNodeAlign): void {
@@ -274,12 +263,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     const next = bold ? "bold" : "";
     if (this.fontWeight === next) return;
     this.fontWeight = next;
-    if (this.sizeAdjust === "auto") {
-      this.adjustSizeByText();
-      this.updateFatherSectionByMove();
-    } else if (this.sizeAdjust === "manual") {
-      this.adjustHeightByText();
-    }
+    this.fitToText();
   }
 
   /** 放大到常用字号里的下一档；已经是最大一档就不动 */
@@ -306,101 +290,109 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     this.moveTo(oldRect.location.clone().add(locationDelta));
   }
 
-  /**
-   * 调整后的矩形是当前文字加了一圈padding之后的大小
-   */
-  private adjustSizeByText() {
-    if (this.project.inlineMath?.resize(this, Infinity)) return;
-    this.collisionBox.shapes[0] = new Rectangle(
-      this.rectangle.location.clone(),
-      getMultiLineTextSize(this.text, this.getFontSize(), 1.5, undefined, this.fontFamily, this.fontWeight).add(
-        Vector.same(this.getPadding()).multiply(2),
-      ),
-    );
+  /** 文字一行最多能放多宽，不含内边距 */
+  public get wrapWidth(): number {
+    return this.sizeAdjust === "manual"
+      ? Math.max(TextNode.MIN_WIDTH, this.rectangle.size.x) - this.getPadding() * 2
+      : TextNode.AUTO_WRAP_EM * this.getFontSize();
   }
-  private adjustHeightByText() {
-    const wrapWidth = this.rectangle.size.x - this.getPadding() * 2;
-    if (this.project.inlineMath?.resize(this, wrapWidth)) return;
-    const newTextSize = this.project.textRenderer.measureMultiLineTextSize(
+
+  /** 排版规则。纯文字和带公式的框共用一套；编辑时看到的是原文，不排标题和列表 */
+  public get textLayoutOptions(): Omit<RichTextLayoutOptions, "segments" | "getMathMetrics"> {
+    return {
+      fontSize: this.getFontSize(),
+      lineHeight: 1.5,
+      maxWidth: this.wrapWidth,
+      markdown: !this.isEditing,
+      hug: this.sizeAdjust !== "manual",
+      measureText: (text, fontSize, bold) => getTextSize(text, fontSize, this.fontFamily, this.getFontWeight(bold)).x,
+    };
+  }
+
+  /** 一段字用的字重：标题和加粗的字用粗体，框本身已经是粗体就用它自己的 */
+  public getFontWeight(bold = false): string {
+    return bold && !this.isBold() ? "bold" : this.fontWeight;
+  }
+
+  private textLayout: { inputs: unknown[]; layout: RichTextLayout } | null = null;
+
+  /** 一行一行的排版。量尺寸、画布、导出 SVG 都用这一份，折行才不会对不上 */
+  public getTextLayout(): RichTextLayout {
+    const inputs = [
       this.text,
       this.getFontSize(),
-      wrapWidth,
-      1.5,
-      this.fontFamily,
+      this.fontFamily || Settings.defaultFontFamily,
       this.fontWeight,
-    );
-    this.collisionBox.shapes[0] = new Rectangle(
-      this.rectangle.location.clone(),
-      new Vector(this.rectangle.size.x, newTextSize.y + this.getPadding() * 2),
-    );
-    this.updateFatherSectionByMove();
-  }
-  /**
-   * 强制触发自动调整大小
-   */
-  public forceAdjustSizeByText() {
-    this.adjustSizeByText();
-  }
-
-  /**
-   * 强制触发手动模式下的高度调整
-   */
-  public forceAdjustHeightByText() {
-    this.adjustHeightByText();
+      this.wrapWidth,
+      this.sizeAdjust,
+      this.isEditing,
+    ];
+    if (this.textLayout?.inputs.every((input, index) => input === inputs[index])) return this.textLayout.layout;
+    const layout = layoutRichText({
+      ...this.textLayoutOptions,
+      segments: [{ type: "text", text: this.text ?? "" }],
+      getMathMetrics: () => null,
+    });
+    this.textLayout = { inputs, layout };
+    return layout;
   }
 
-  // private adjustSizeByTextWidthLimitWidth(width: number) {
-  //   const currentSize = this.project.textRenderer.measureMultiLineTextSize(this.text, Renderer.FONT_SIZE, width, 1.5);
-  //   this.collisionBox.shapes[0] = new Rectangle(
-  //     this.rectangle.location.clone(),
-  //     currentSize.clone().add(Vector.same(Renderer.NODE_PADDING).multiply(2)),
-  //   );
-  // }
+  /** 按文字重新量一遍：没定过宽度的贴着文字，最多 20 个字宽；定过宽度的只重算高度 */
+  public fitToText() {
+    if (this.resizeToText()) this.updateFatherSectionByMove();
+  }
+
+  /** 只改自己的大小；外面的框还要跟着变时返回 true */
+  private resizeToText(): boolean {
+    if (this.project.inlineMath?.resize(this)) return false;
+    const layout = this.getTextLayout();
+    const size = Vector.same(this.getPadding() * 2).add(
+      new Vector(this.sizeAdjust === "manual" ? this.wrapWidth : layout.width, layout.height),
+    );
+    // 没变就不动：拖动画布时会把所有框重新量一遍，不能每次都去推旁边的分组
+    if (this.rectangle.size.equals(size)) return false;
+    this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), size);
+    return true;
+  }
 
   rename(text: string) {
     this.text = text;
-    // if (this.text.length < TextNode.enableResizeCharCount) {
-    //   this.adjustSizeByText();
-    // }
-    if (this.sizeAdjust === "auto") {
-      this.adjustSizeByText();
-    } else if (this.sizeAdjust === "manual") {
-      this.adjustHeightByText();
-    }
+    this.fitToText();
     // 向孪生兄弟同步 text（_isSyncing 为 true 时说明自己正在被同步写入，跳过避免循环）
     if (!this._isSyncing) {
       this.project.syncAssociationManager.syncFrom(this, "text");
     }
   }
 
+  /** 拖右边改宽度，高度跟着文字走。拖过以后宽度就定住了 */
   resizeHandle(delta: Vector) {
-    const currentRect: Rectangle = this.collisionBox.shapes[0] as Rectangle;
-    const newRectangle = currentRect.clone();
-    // todo：宽度能自定义控制，但是高度不能
-    const newSize = newRectangle.size.add(delta);
-    newSize.x = Math.max(75, newSize.x);
-    if (this.project.inlineMath?.resize(this, newSize.x - this.getPadding() * 2)) return;
-    const newTextSize = this.project.textRenderer.measureMultiLineTextSize(
-      this.text,
-      this.getFontSize(),
-      newSize.x - this.getPadding() * 2,
-      1.5,
-    );
-    newSize.y = newTextSize.y + this.getPadding() * 2;
-    newRectangle.size = newSize;
-
-    this.collisionBox.shapes[0] = newRectangle;
-    this.updateFatherSectionByMove();
+    if (delta.x === 0) return;
+    this.resizeWidthTo(this.rectangle.size.x + delta.x);
   }
 
   resizeWidthTo(width: number) {
-    const currentWidth = this.rectangle.size.x;
-    this.resizeHandle(new Vector(width - currentWidth, 0));
+    this.sizeAdjust = "manual";
+    this.collisionBox.shapes[0] = new Rectangle(
+      this.rectangle.location.clone(),
+      new Vector(Math.max(TextNode.MIN_WIDTH, width), this.rectangle.size.y),
+    );
+    this.fitToText();
+    this.updateFatherSectionByMove();
   }
 
+  /** 回到跟着文字走的宽度。本来就是的返回 false */
+  fitWidthToText(): boolean {
+    if (this.sizeAdjust !== "manual") return false;
+    this.sizeAdjust = "auto";
+    this.fitToText();
+    return true;
+  }
+
+  /** 右边外侧用来拖宽度的一条，在屏幕上大约 14 像素宽 */
   getResizeHandleRect(): Rectangle {
     const rect = this.collisionBox.getRectangle();
-    return new Rectangle(rect.rightTop, new Vector(25, rect.size.y));
+    const width = Math.min(25, 14 / this.project.camera.currentScale);
+    return new Rectangle(rect.rightTop, new Vector(width, rect.size.y));
   }
 
   /**

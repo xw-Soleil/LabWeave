@@ -1,3 +1,4 @@
+import { textUnderHeading } from "@/core/research/RichTextLayout";
 import type { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { DetailsManager } from "@/core/stage/stageObject/tools/entityDetailsManager";
 import { BaseExporter } from "./BaseExporter";
@@ -23,12 +24,7 @@ export class MarkdownExporter extends BaseExporter {
    * @returns 该节点的 Markdown 字符串
    */
   private getNodeMarkdown(node: TextNode, level: number): string {
-    let stringResult = "";
-    if (level <= 6) {
-      stringResult += `${"#".repeat(level)} ${node.text}\n\n`;
-    } else {
-      stringResult += `**${node.text}**\n\n`;
-    }
+    let stringResult = `${textUnderHeading(node.text, level)}\n\n`;
     if (!node.detailsManager.isEmpty()) {
       stringResult += `${DetailsManager.detailsToMarkdown(node.details)}\n\n`;
     }

@@ -1,8 +1,8 @@
 import { service, type Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import type { TextNode } from "@/core/stage/stageObject/entity/TextNode";
-import { getFontIdentity, getTextSize, resolveFont, setCanvasFont } from "@/utils/font";
-import { colorInvert, LruCache, Vector } from "@graphif/data-structures";
+import { getFontIdentity, resolveFont, setCanvasFont } from "@/utils/font";
+import { LruCache, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { splitInlineMath, type MathSegment } from "./InlineMath";
 import {
@@ -15,6 +15,7 @@ import {
   type MathImageResult,
 } from "./MathImage";
 import { layoutRichText, type RichTextLayout } from "./RichTextLayout";
+import { renderRichText, textColorOf } from "./RichTextRenderer";
 
 interface FormulaUsers {
   nodes: Set<TextNode>;
@@ -59,8 +60,7 @@ export class InlineMathService {
     if (this.disposed) return;
     for (const node of this.project.stageManager.getTextNodes()) {
       if ((defaultOnly && node.fontFamily) || !this.segments(node.text)) continue;
-      if (node.sizeAdjust === "manual") node.forceAdjustHeightByText();
-      else node.forceAdjustSizeByText();
+      node.fitToText();
     }
     this.project.controller.resetCountdownTimer();
   }
@@ -72,14 +72,6 @@ export class InlineMathService {
     const value = segments.some((segment) => segment.type !== "text") ? segments : null;
     this.parsed.set(text, value);
     return value;
-  }
-
-  private color(node: TextNode) {
-    return colorInvert(node.color.a === 1 ? node.color : this.project.stageStyleManager.currentStyle.Background);
-  }
-
-  private wrapWidth(node: TextNode) {
-    return node.sizeAdjust === "manual" ? node.rectangle.width - node.getPadding() * 2 : Infinity;
   }
 
   private textDescent(node: TextNode): number {
@@ -95,8 +87,8 @@ export class InlineMathService {
     return node.getFontSize() * (Number.isFinite(middle - alphabetic) ? 0.5 - (middle - alphabetic) / 100 : 0.2);
   }
 
-  private entry(node: TextNode, segments: MathSegment[], width: number): RichTextLayout {
-    const color = this.color(node).toString();
+  private entry(node: TextNode, segments: MathSegment[]): RichTextLayout {
+    const color = textColorOf(this.project, node).toString();
     const requests = new Map<string, MathImageRequest>();
     for (const segment of segments) {
       if (segment.type === "text") continue;
@@ -124,7 +116,8 @@ export class InlineMathService {
       node.text,
       node.getFontSize(),
       getFontIdentity(node.fontFamily, node.fontWeight),
-      width,
+      node.wrapWidth,
+      node.sizeAdjust,
       keys.map((key) => this.users.get(key)!.version),
     ]);
     for (const request of requests.values()) {
@@ -135,12 +128,9 @@ export class InlineMathService {
     const textDescent = this.textDescent(node);
     const scale = node.getFontSize() / MATH_REFERENCE_FONT_SIZE;
     const layout = layoutRichText({
+      ...node.textLayoutOptions,
       segments,
-      fontSize: node.getFontSize(),
-      lineHeight: 1.5,
-      maxWidth: width,
       textDescent,
-      measureText: (text) => getTextSize(text, node.getFontSize(), node.fontFamily, node.fontWeight).x,
       getMathMetrics: (segment) => {
         const metrics = this.users.get(formulaKey({ source: segment.source, mode: segment.type }))!.metrics;
         if (!metrics) return null;
@@ -152,115 +142,112 @@ export class InlineMathService {
     return layout;
   }
 
-  private applySize(node: TextNode, layout: RichTextLayout, width: number) {
+  private applySize(node: TextNode, layout: RichTextLayout) {
     const padding = node.getPadding() * 2;
-    const size = new Vector((Number.isFinite(width) ? width : layout.width) + padding, layout.height + padding);
+    const width = node.sizeAdjust === "manual" ? node.wrapWidth : layout.width;
+    const size = new Vector(width + padding, layout.height + padding);
     if (node.rectangle.size.equals(size)) return;
     node.collisionBox.shapes[0] = new Rectangle(node.rectangle.location.clone(), size);
-    this.adjustSections(node);
-  }
-
-  private adjustSections(node: TextNode) {
     for (let section = node.parentSection; section; section = section.parentSection) section.adjustLocationAndSize();
   }
 
-  resize(node: TextNode, width = this.wrapWidth(node)): boolean {
-    const segments = this.segments(node.text);
-    if (!segments || node.isEditing) {
+  resize(node: TextNode): boolean {
+    const layout = this.getLayout(node);
+    if (!layout) {
       this.forget(node);
       return false;
     }
-    this.applySize(node, this.entry(node, segments, width), width);
+    this.applySize(node, layout);
     return true;
-  }
-
-  editingChanged(node: TextNode) {
-    if (!this.segments(node.text)) return;
-    if (node.sizeAdjust === "manual") node.forceAdjustHeightByText();
-    else node.forceAdjustSizeByText();
-    this.adjustSections(node);
   }
 
   render(node: TextNode): boolean {
-    // 无公式的热路径只多一次切分缓存查询，其余绘制继续由原分支完成。
-    const segments = this.segments(node.text);
-    if (!segments || node.isEditing) return false;
-    const width = this.wrapWidth(node);
-    const entry = this.entry(node, segments, width);
-    let fontSize = node.getFontSize() * this.project.camera.currentScale;
-    let origin = this.project.renderer.transformWorld2View(
-      node.rectangle.location.add(Vector.same(node.getPadding())).add(new Vector(0, node.getFontSize() / 4)),
-    );
-    if (Settings.textIntegerLocationAndSizeRender) {
-      origin = origin.toInteger();
-      fontSize = Math.round(fontSize);
-    }
-    if (fontSize <= 0 || !Number.isFinite(fontSize)) return true;
-    const scale = fontSize / node.getFontSize();
-    const imageScale = fontSize / MATH_REFERENCE_FONT_SIZE;
-    const color = this.color(node);
+    const layout = this.getLayout(node);
+    if (!layout) return false;
+    const color = textColorOf(this.project, node);
     const ctx = this.project.canvas.ctx;
-    const contentWidth = Math.max(entry.width, node.rectangle.width - node.getPadding() * 2);
-    for (const line of entry.lines) {
-      const isDisplayBlock = line.fragments.length === 1 && line.fragments[0].type === "display";
-      const lineOffset =
-        isDisplayBlock || node.textAlign === "left"
-          ? 0
-          : node.textAlign === "center"
-            ? (contentWidth - line.width) / 2
-            : contentWidth - line.width;
-      for (const fragment of line.fragments) {
-        const location = origin.add(
-          new Vector(
-            (fragment.x + lineOffset) * scale,
-            (line.y + line.baseline - fragment.height + fragment.descent - node.getFontSize() / 4) * scale,
-          ),
-        );
-        if (fragment.type === "text") {
-          this.project.textRenderer.renderText(
-            fragment.text,
-            location,
-            fontSize,
-            color,
-            node.fontFamily || undefined,
-            node.fontWeight || undefined,
-          );
-        } else if (Settings.protectingPrivacy) {
-          const opaque = color.clone();
-          opaque.a = 1;
-          ctx.fillStyle = opaque.toString();
-          const point = Settings.textIntegerLocationAndSizeRender ? location.toInteger() : location;
-          ctx.fillRect(point.x, point.y, fragment.width * scale, fragment.height * scale);
-        } else if (this.project.renderer.snapshotMathAsText) {
-          // 部分 WebView 会拒绝把含 SVG foreignObject 的公式图导出成 PNG。
-          // 仅在截图重试时把源码画在原有公式框内，不修改卡片的布局或图片缓存。
-          ctx.save();
-          try {
-            const height = fragment.height * scale;
-            setCanvasFont(ctx, resolveFont(Math.min(fontSize, height), node.fontFamily, node.fontWeight));
-            ctx.fillStyle = color.toString();
-            ctx.textAlign = "left";
-            ctx.textBaseline = "middle";
-            ctx.fillText(fragment.source, location.x, location.y + height / 2, fragment.width * scale);
-          } finally {
-            ctx.restore();
-          }
-        } else {
-          const request = { source: fragment.source, mode: fragment.type, color: color.toString() };
-          const result = this.images.peek(request);
-          const key = formulaKey(request);
-          const painted = this.nodes.get(node)!.painted;
-          // 同一公式可能还被别的颜色的卡片使用，换色时应保留本卡片上一次画过的图。
-          const image = result?.status === "ready" ? result.value : (painted.get(key) ?? this.users.get(key)!.image);
-          if (!image) continue;
-          let point = location.subtract(new Vector(image.layoutOffset.x, image.layoutOffset.y).multiply(imageScale));
-          if (Settings.textIntegerLocationAndSizeRender) point = point.toInteger();
-          ctx.drawImage(image.image, point.x, point.y, image.width * imageScale, image.height * imageScale);
-          painted.set(key, image);
-        }
+    renderRichText(this.project, node, layout, color, (fragment, location, scale) => {
+      if (Settings.protectingPrivacy) {
+        const opaque = color.clone();
+        opaque.a = 1;
+        ctx.fillStyle = opaque.toString();
+        const point = Settings.textIntegerLocationAndSizeRender ? location.toInteger() : location;
+        ctx.fillRect(point.x, point.y, fragment.width * scale, fragment.height * scale);
+        return;
       }
-    }
+      if (this.project.renderer.snapshotMathAsText) {
+        // 部分 WebView 会拒绝把含 SVG foreignObject 的公式图导出成 PNG。
+        // 仅在截图重试时把源码画在原有公式框内，不修改卡片的布局或图片缓存。
+        ctx.save();
+        try {
+          const height = fragment.height * scale;
+          setCanvasFont(
+            ctx,
+            resolveFont(Math.min(node.getFontSize() * scale, height), node.fontFamily, node.fontWeight),
+          );
+          ctx.fillStyle = color.toString();
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(fragment.source, location.x, location.y + height / 2, fragment.width * scale);
+        } finally {
+          ctx.restore();
+        }
+        return;
+      }
+      const request = { source: fragment.source, mode: fragment.type, color: color.toString() };
+      const result = this.images.peek(request);
+      const key = formulaKey(request);
+      const painted = this.nodes.get(node)!.painted;
+      // 同一公式可能还被别的颜色的卡片使用，换色时应保留本卡片上一次画过的图。
+      const image = result?.status === "ready" ? result.value : (painted.get(key) ?? this.users.get(key)!.image);
+      if (!image) return;
+      const imageScale = (scale * node.getFontSize() * (fragment.scale ?? 1)) / MATH_REFERENCE_FONT_SIZE;
+      let point = location.subtract(new Vector(image.layoutOffset.x, image.layoutOffset.y).multiply(imageScale));
+      if (Settings.textIntegerLocationAndSizeRender) point = point.toInteger();
+      ctx.drawImage(image.image, point.x, point.y, image.width * imageScale, image.height * imageScale);
+      painted.set(key, image);
+    });
     return true;
+  }
+
+  /** 带公式的框怎么排；没有公式、或正在编辑原文时返回 null。没有公式的框只多一次切分缓存查询 */
+  getLayout(node: TextNode): RichTextLayout | null {
+    const segments = this.segments(node.text);
+    return segments && !node.isEditing ? this.entry(node, segments) : null;
+  }
+
+  /** 还没画出来、不知道多大的公式，和有这种公式的框 */
+  private unmeasured() {
+    const requests = new Map<string, MathImageRequest>();
+    const nodes: TextNode[] = [];
+    for (const node of this.nodes.keys()) {
+      const color = textColorOf(this.project, node).toString();
+      let isWaiting = false;
+      for (const segment of this.segments(node.text) ?? []) {
+        if (segment.type === "text") continue;
+        const request = { source: segment.source, mode: segment.type, color };
+        const key = formulaKey(request);
+        const state = this.images.peek(request);
+        if (this.users.get(key)?.metrics || (state && state.status !== "pending")) continue;
+        requests.set(key, request);
+        isWaiting = true;
+      }
+      if (isWaiting) nodes.push(node);
+    }
+    return { requests, nodes };
+  }
+
+  /** 等框里的公式都量出大小（或排不出来）；最多等 timeout 毫秒，没有公式时马上返回。返回到时候还没量出来的框 */
+  async whenMeasured(timeout: number): Promise<TextNode[]> {
+    const { requests: waiting } = this.unmeasured();
+    if (!waiting.size) return [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all([...waiting.values()].map((request) => this.images.load(request))),
+      new Promise((resolve) => (timer = setTimeout(resolve, timeout))),
+    ]);
+    clearTimeout(timer);
+    return this.unmeasured().nodes;
   }
 
   private imageFinished(request: MathImageRequest, result: MathImageResult) {

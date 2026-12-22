@@ -15,7 +15,9 @@ import { createServer, type Socket } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Encoder } from "@msgpack/msgpack";
+import { parseProjectFile } from "@/core/ProjectFile";
+import { readSavedBoxes } from "@/core/research/SavedBoxes";
+import { Decoder, Encoder } from "@msgpack/msgpack";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { URI } from "vscode-uri";
@@ -1582,6 +1584,14 @@ process.stdout.write(JSON.stringify({ status: "error", code: "PROJECT_LOAD_FAILE
       stderr: "",
     });
     expect(readFileSync(projectPath)).not.toEqual(before);
+    // 没改到的卡片照文件里原来的大小存：界面里打开时才看得出要给它让位置
+    const saved = await parseProjectFile(new Uint8Array(readFileSync(projectPath)), new Decoder(), new Map());
+    expect(readSavedBoxes(saved.serializedStageObjects).get("11111111-1111-4111-8111-111111111111")).toEqual({
+      left: 10,
+      top: 20,
+      right: 110,
+      bottom: 70,
+    });
 
     const reloaded = runCli("tool", "invoke", "get_all_nodes", "--project", projectPath, "--input", "{}");
     const value = JSON.parse(reloaded.stdout) as { objects: Array<Record<string, unknown>> };
@@ -1590,6 +1600,34 @@ process.stdout.write(JSON.stringify({ status: "error", code: "PROJECT_LOAD_FAILE
     expect(value.objects).toContainEqual(
       expect.objectContaining({ ref: "e1", type: "LineEdge", sourceRef: "n1", targetRef: "n2", text: "persisted" }),
     );
+  });
+
+  it("edits text inside a group of a closed Project and leaves room-making to the next open in the app", async () => {
+    const projectPath = await createProjectFixture("2.7.0", createMutationStage());
+    const invoke = (tool: string, input: unknown) =>
+      runCli("tool", "invoke", tool, "--project", projectPath, "--input", JSON.stringify(input));
+    const savedBoxes = async () => {
+      const file = await parseProjectFile(new Uint8Array(readFileSync(projectPath)), new Decoder(), new Map());
+      return readSavedBoxes(file.serializedStageObjects);
+    };
+    const [first, second] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    invoke("get_all_nodes", {});
+    expect(JSON.parse(invoke("create_section", { refs: ["n1", "n2"], title: "Group" }).stdout)).toMatchObject({
+      success: true,
+    });
+    const before = await savedBoxes();
+
+    // 分组里的卡片改长了：命令行不推别的卡片，照原来的大小存，界面里打开时才让开
+    const longer = invoke("edit_text_node", { ref: "n1", data: { text: "检索增强生成".repeat(12) } });
+    expect(longer).toMatchObject({ status: 0, stderr: "" });
+    expect(JSON.parse(longer.stdout)).toMatchObject({ success: true, size: { width: 668 } });
+    expect(JSON.parse(invoke("edit_text_node", { ref: "n2", data: { color: [255, 0, 0, 1] } }).stdout)).toMatchObject({
+      success: true,
+      size: { width: 100, height: 50 },
+    });
+    const after = await savedBoxes();
+    expect(after.get(first)).toEqual(before.get(first));
+    expect(after.get(second)).toEqual(before.get(second));
   });
 
   it("places text at coordinates and groups it in a closed Project, then reopens the Project with the group", async () => {

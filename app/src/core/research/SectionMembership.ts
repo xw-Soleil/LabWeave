@@ -4,6 +4,7 @@ import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import type { Vector } from "@graphif/data-structures";
 import { nudgeEntitiesOutOfOverlap } from "./OverlapResolver";
+import { isSectionWashed } from "./SectionNames";
 
 /** 选中的节点里能「移出分组」的：在某个分组框里，那个分组框没被一起选中，外面也没有锁住的分组框 */
 export function selectedEntitiesInSection(project: Project): Entity[] {
@@ -79,6 +80,8 @@ export function findDropSection(project: Project, dragged: readonly Entity[], po
   const hit = (section: Section): Section | null => {
     if (carried.has(section) || section.isCollapsed || section.isHiddenBySectionCollapse) return null;
     if (!section.collisionBox.getRectangle().isPointIn(point)) return null;
+    // 蒙住时里层的框点不到，也不能往里放
+    if (isSectionWashed(project, section)) return section;
     // 后画的盖在上面，叠在一起时先看它
     for (let index = section.children.length - 1; index >= 0; index--) {
       const child = section.children[index];

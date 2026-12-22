@@ -167,6 +167,9 @@ export class RectangleSelect {
         if (entity instanceof ImageNode && (entity as ImageNode).isBackground) {
           continue;
         }
+        if (this.project.sectionMethods.isEntityCoveredByBigTitleSection(entity)) {
+          continue;
+        }
         if (this.isSelectWithEntity(entity)) {
           if (this.project.controller.lastSelectedEntityUUID.has(entity.uuid)) {
             entity.isSelected = false;
@@ -176,6 +179,9 @@ export class RectangleSelect {
         }
       }
       for (const association of this.project.stageManager.getAssociations()) {
+        if (this.project.sectionMethods.isAssociationCoveredByBigTitleSection(association)) {
+          continue;
+        }
         if (this.isSelectWithEntity(association)) {
           if (this.project.controller.lastSelectedEdgeUUID.has(association.uuid)) {
             association.isSelected = false;
@@ -204,6 +210,11 @@ export class RectangleSelect {
             continue;
           }
 
+          // 分组缩小蒙住以后，里面的点不到，也框不到
+          if (this.project.sectionMethods.isEntityCoveredByBigTitleSection(otherEntities)) {
+            continue;
+          }
+
           if (this.isSelectWithEntity(otherEntities)) {
             otherEntities.isSelected = true;
             isHaveEntity = true;
@@ -216,6 +227,9 @@ export class RectangleSelect {
         // 如果已经有节点被选择了，则不能再选择边了
         for (const edge of this.project.stageManager.getAssociations()) {
           if (edge instanceof Edge && edge.isHiddenBySectionCollapse) {
+            continue;
+          }
+          if (this.project.sectionMethods.isAssociationCoveredByBigTitleSection(edge)) {
             continue;
           }
           if (this.isSelectWithEntity(edge)) {

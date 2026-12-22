@@ -18,6 +18,7 @@ import { refreshFileCardMissing, resolveFileCardPath } from "@/core/research/Fil
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
 import { findEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
 import { openDocumentFile } from "@/core/research/DocumentTab";
+import { findRaisedBar } from "@/core/research/SectionNames";
 import { toast } from "sonner";
 /**
  * 包含编辑节点文字，编辑详细信息等功能的控制器
@@ -132,7 +133,11 @@ export class ControllerNodeEditClass extends ControllerClass {
     }
 
     const pressLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
+    // 停住的分组名字条盖住了底下卡片角上的按钮，看不见的不能点到
+    const bar = findRaisedBar(this.project, pressLocation);
     for (const entity of this.project.stageManager.getEntities()) {
+      if (bar && entity !== bar) continue;
+      if (this.project.sectionMethods.isEntityCoveredByBigTitleSection(entity)) continue;
       // 必须有详细信息才显示详细信息按钮，进而点进去，否则会误触
       if (
         entity.isMouseInDetailsButton(pressLocation) &&
@@ -177,6 +182,7 @@ export class ControllerNodeEditClass extends ControllerClass {
         return;
       }
     }
+    if (bar) return;
     // 处理引用按钮点击事件
     this.project.referenceManager.onClickReferenceNumber(
       this.project.renderer.transformView2World(MouseLocation.vector()),
@@ -193,11 +199,12 @@ export class ControllerNodeEditClass extends ControllerClass {
     }
 
     const location = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
+    const isOnBar = findRaisedBar(this.project, location) !== null;
     for (const node of this.project.stageManager.getTextNodes()) {
-      node.isMouseHover = false;
-      if (node.collisionBox.isContainsPoint(location)) {
-        node.isMouseHover = true;
-      }
+      node.isMouseHover =
+        !isOnBar &&
+        node.collisionBox.isContainsPoint(location) &&
+        !this.project.sectionMethods.isEntityCoveredByBigTitleSection(node);
     }
   };
 

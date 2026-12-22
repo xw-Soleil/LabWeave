@@ -8,6 +8,7 @@ import { ExtensionEntity } from "@/core/stage/stageObject/entity/ExtensionEntity
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { renderInspirationCard } from "@/core/research/InspirationCardRenderer";
+import { renderCutNameHint } from "@/core/research/SectionNameRenderer";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
@@ -63,9 +64,6 @@ export class EntityRenderer {
       if (this.project.renderer.isOverView(viewRectangle, section)) {
         continue;
       }
-      if (this.project.sectionMethods.isEntityHiddenByBigTitleSection(section)) {
-        continue;
-      }
       this.project.sectionRenderer.renderBackgroundColor(section);
     }
     // 最后更新帧
@@ -73,53 +71,21 @@ export class EntityRenderer {
   }
 
   /**
-   * 统一渲染全部框的大标题
+   * 盖在卡片和连线上面的分组名字。先画里层的，外层停在画布上边的名字条才能盖住它们。
+   * raised 是停在画布上边的那些，要等卡片角上的标记画完再画，连标记一起盖住
    */
-  renderAllSectionsBigTitle(viewRectangle: Rectangle, interactive = false) {
-    if (
-      Settings.sectionBitTitleRenderType === "none" ||
-      this.project.camera.currentScale > Settings.sectionBigTitleCameraScaleThreshold
-    ) {
-      return;
-    }
-    const overview: Section[] = [];
-    // 从最深层的最小框开始渲染
-    // 目前的层级排序是假的，是直接按y轴从上往下判定
-    // 认为最靠上的才是最底下的
-    for (let z = this.sectionSortedZIndex.length - 1; z >= 0; z--) {
-      const section = this.sectionSortedZIndex[z];
-      if (this.project.renderer.isOverView(viewRectangle, section)) {
-        continue;
-      }
-      if (section.isHiddenBySectionCollapse) {
-        continue;
-      }
-      if (this.project.sectionMethods.isEntityHiddenByBigTitleSection(section)) {
-        continue;
-      }
-      if (Settings.sectionBitTitleRenderType === "cover") {
-        this.project.sectionRenderer.renderBigCoveredTitle(section);
-      } else if (Settings.sectionBitTitleRenderType === "top") {
-        overview.push(section);
+  renderAllSectionNames(viewRectangle: Rectangle, raised: boolean) {
+    const sections = [...this.project.stageManager.getSections()].sort((a, b) => b.sectionDepth - a.sectionDepth);
+    for (const section of sections) {
+      if (!this.project.renderer.isOverView(viewRectangle, section)) {
+        this.renderSectionName(section, raised);
       }
     }
-    if (overview.length)
-      this.project.sectionRenderer.renderOverviewTitles(overview, this.overviewObstacles(viewRectangle), interactive);
+    if (raised) renderCutNameHint(this.project);
   }
 
-  private *overviewObstacles(view: Rectangle) {
-    for (const entity of this.project.stageManager.getEntities()) {
-      // 分组本身已经占位，只需再避让没有外框的卡片。
-      if (
-        entity.parentSection ||
-        entity instanceof Section ||
-        entity instanceof PenStroke ||
-        this.isBackgroundImageNode(entity)
-      )
-        continue;
-      if (!this.project.renderer.isOverView(view, entity))
-        yield this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle());
-    }
+  renderSectionName(section: Section, raised: boolean) {
+    if (this.project.sectionRenderer.renderName(section, raised)) this.renderSectionMarks(section);
   }
 
   /**
@@ -129,7 +95,6 @@ export class EntityRenderer {
     return (
       entity instanceof Section ||
       entity instanceof PenStroke ||
-      this.project.sectionMethods.isEntityHiddenByBigTitleSection(entity) ||
       this.project.renderer.isOverView(viewRectangle, entity)
     );
   }
@@ -170,19 +135,16 @@ export class EntityRenderer {
       if (this.project.renderer.isOverView(viewRectangle, penStroke)) {
         continue;
       }
-      if (this.project.sectionMethods.isEntityHiddenByBigTitleSection(penStroke)) {
-        continue;
-      }
       this.renderEntity(penStroke);
     }
     this.renderOverlapHints(viewRectangle);
   }
 
   renderSection(section: Section) {
-    if (this.project.sectionMethods.isEntityHiddenByBigTitleSection(section)) {
-      return;
-    }
-    this.project.sectionRenderer.render(section);
+    if (!this.project.sectionRenderer.render(section)) this.renderSectionMarks(section);
+  }
+
+  private renderSectionMarks(section: Section) {
     // details右上角小按钮
     if (this.project.camera.currentScale > 0.065 && !section.isHiddenBySectionCollapse) {
       this.project.entityDetailsButtonRenderer.render(section);
@@ -217,9 +179,6 @@ export class EntityRenderer {
   renderEntity(entity: Entity) {
     // section 折叠不画
     if (entity.isHiddenBySectionCollapse) {
-      return;
-    }
-    if (this.project.sectionMethods.isEntityHiddenByBigTitleSection(entity)) {
       return;
     }
     if (entity instanceof TextNode) {

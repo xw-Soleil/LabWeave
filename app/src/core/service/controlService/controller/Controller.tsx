@@ -165,7 +165,8 @@ export class Controller {
       },
       doubleClick: (event) => {
         if (this.isCameraPointerGesture) this.camera.mouseDoubleClick(event);
-        else this.dispatch((c) => c.mouseDoubleClick(event));
+        // 恢复宽度后框会变宽或变窄，不能再让后面的控制器按新的位置去开编辑或新建
+        else if (!this.entityResize.resetWidthAt(event)) this.dispatch((c) => c.mouseDoubleClick(event));
       },
       wheel: (event) => {
         this.mousewheel(event);

@@ -247,8 +247,7 @@ export namespace DragFileIntoStageEngine {
     const content = new TextDecoder().decode(fileData);
     const textNode = new TextNode(project, {
       text: content,
-      collisionBox: new CollisionBox([new Rectangle(project.camera.location.clone(), new Vector(300, 150))]),
-      sizeAdjust: "manual",
+      collisionBox: new CollisionBox([new Rectangle(project.camera.location.clone(), Vector.getZero())]),
     });
 
     project.stageManager.add(textNode);

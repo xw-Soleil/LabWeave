@@ -147,7 +147,7 @@ export const settingsPages: SettingsPage[] = [
     id: "card",
     icon: RectangleHorizontal,
     sections: [
-      { id: "style", items: ["textNodeInitBorderStyle", "forceHideTextNodeBorder", "textNodeManualDefaultCharWidth"] },
+      { id: "style", items: ["textNodeInitBorderStyle", "forceHideTextNodeBorder"] },
       {
         id: "edit",
         items: [
@@ -187,7 +187,6 @@ export const settingsPages: SettingsPage[] = [
         items: [
           "sectionInitBorderStyle",
           "sectionBackgroundFillMode",
-          "sectionBitTitleRenderType",
           "autoEnterSectionEditMode",
           "isEnableSectionCollision",
         ],

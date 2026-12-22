@@ -29,6 +29,7 @@ import {
   toggleFocusMode,
   type SidePanelStates,
 } from "./SidePanels";
+import { getNameEdges } from "./ViewInsets";
 
 describe("temporary sidebar layout", () => {
   it("groups files and records on the left, with chat on the right, unless customized", () => {
@@ -248,5 +249,41 @@ describe("keeping a peeking panel open while its context menu is open", () => {
     } finally {
       panel.remove();
     }
+  });
+});
+
+describe("where a group name may sit when its box runs off the canvas", () => {
+  it("keeps clear of the rail and the tabs, and measures again only after a moment", () => {
+    const rect = (left: number, top: number, width: number, height: number) => new DOMRect(left, top, width, height);
+    const place = (element: HTMLElement, box: DOMRect) => {
+      element.getBoundingClientRect = () => box;
+      document.body.append(element);
+    };
+    const pane = document.createElement("div");
+    pane.dataset.pgTabGroupId = "main";
+    const element = document.createElement("canvas");
+    Object.defineProperty(element, "clientWidth", { value: 1200 });
+    place(pane, rect(0, 0, 1200, 800));
+    pane.append(element);
+    element.getBoundingClientRect = () => rect(0, 0, 1200, 800);
+    const rail = document.createElement("nav");
+    rail.dataset.pgRail = "floating";
+    place(rail, rect(8, 44, 36, 270));
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const stop = registerSidePanels();
+    const project = { canvas: { element } } as never;
+    try {
+      expect(getNameEdges(project)).toEqual({ left: 52, top: 40 });
+      rail.remove();
+      expect(getNameEdges(project)).toEqual({ left: 52, top: 40 });
+      clock.mockReturnValue(1300);
+      expect(getNameEdges(project)).toEqual({ left: 8, top: 40 });
+    } finally {
+      stop();
+      clock.mockRestore();
+      pane.remove();
+      rail.remove();
+    }
+    expect(getNameEdges(project)).toBeNull();
   });
 });

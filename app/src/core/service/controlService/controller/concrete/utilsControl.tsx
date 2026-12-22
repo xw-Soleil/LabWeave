@@ -1,6 +1,7 @@
-import { Project, service } from "@/core/Project";
+import { Project, ProjectState, service } from "@/core/Project";
 import { TabWorkspace } from "@/core/TabWorkspace";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { sectionNameInput } from "@/core/research/SectionNames";
 import { Settings } from "@/core/service/Settings";
 import { EntityCreateFlashEffect } from "@/core/service/feedbackService/effectEngine/concrete/EntityCreateFlashEffect";
 import { RectangleLittleNoteEffect } from "@/core/service/feedbackService/effectEngine/concrete/RectangleLittleNoteEffect";
@@ -12,6 +13,7 @@ import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import type { Direction } from "@/types/directions";
+import { resolveFontFamily } from "@/utils/font";
 import { colorInvert, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
@@ -49,6 +51,7 @@ export class ControllerUtils {
     this.project.entityMoveManager.stopImmediately();
     // 编辑节点
     const textBeforeEdit = clickedNode.text;
+    const hadUnsavedChanges = this.project.projectState === ProjectState.Unsaved;
     // 进入编辑状态时，取消所有其他节点的选中，只保留当前节点选中
     this.project.stageManager.clearSelectAll();
     clickedNode.isSelected = true;
@@ -77,6 +80,8 @@ export class ControllerUtils {
       if (clickedNode.sizeAdjust === "manual") {
         ele.style.width = `${currentRectClient.width.toFixed(2)}px`;
       }
+      // 网页输入框折行的位置可能和画布差一点，多出来的行也要看得见
+      if (ele.scrollHeight > ele.clientHeight) ele.style.height = `${ele.scrollHeight}px`;
     };
     const relayoutTreeWhileEditing = () => {
       const rootNodes = this.project.graphMethods.getRoots(clickedNode, true);
@@ -146,20 +151,25 @@ export class ControllerUtils {
           boxSizing: "border-box",
           overflow: "hidden",
           whiteSpace: "pre-wrap",
-          wordBreak: "break-all",
+          overflowWrap: "anywhere",
           left: `${rectClient.left.toFixed(2)}px`,
           top: `${rectClient.top.toFixed(2)}px`,
           // ====
-          // auto 模式：初始给节点宽度+8作为起始值，adjustSize 会用镜像 div 立即修正
+          // auto 模式：初始给节点宽度+8作为起始值，adjustSize 会用镜像 div 立即修正，最宽到折行的宽度
           // manual 模式：宽度固定为节点当前宽度，不扩展
+          ...(clickedNode.sizeAdjust !== "manual" && {
+            maxWidth: `${((clickedNode.wrapWidth + clickedNode.getPadding() * 2) * this.project.camera.currentScale * clientScale.x + 2).toFixed(2)}px`,
+          }),
           width: `${(clickedNode.sizeAdjust === "manual" ? rectClient.width : rectClient.width + 8 * clientScale.x).toFixed(2)}px`,
           minWidth: `${rectClient.width.toFixed(2)}px`,
           minHeight: `${rectClient.height.toFixed(2)}px`,
           height: `${rectClient.height.toFixed(2)}px`,
           padding: `${clickedNode.getPadding() * this.project.camera.currentScale * clientScale.x}px`,
           fontSize: `${clickedNode.getFontSize() * this.project.camera.currentScale * clientScale.x}px`,
+          lineHeight: "1.5",
           fontWeight: clickedNode.fontWeight || "normal",
-          ...(clickedNode.fontFamily ? { fontFamily: clickedNode.fontFamily } : {}),
+          // 和画布用同一种字体，折行的位置才对得上
+          fontFamily: resolveFontFamily(clickedNode.fontFamily, clickedNode.fontWeight),
           textAlign: clickedNode.textAlign,
           backgroundColor: "transparent",
           color: (clickedNode.color.a === 1
@@ -176,14 +186,19 @@ export class ControllerUtils {
         // fixedWidth：manual 模式宽度固定为节点当前视图宽度，auto 模式不传（自动扩展）
         clickedNode.sizeAdjust === "manual" ? rectClient.width : undefined,
       )
-      .then(async () => {
+      .then(async (text) => {
         void TabWorkspace.close(lastAutoCompleteTabId);
         // 移除 LaTeX 实时预览 div
         latexPreview.dismiss();
+        // 最后一次输入的回调可能还没跑到改名那一步，先写进去再按排好的样子量大小
+        if (clickedNode.text !== text) clickedNode.rename(text);
         clickedNode!.isEditing = false;
         this.project.controller.isCameraLocked = false;
         if (clickedNode.text !== textBeforeEdit) {
           this.project.historyManager.recordStep();
+        } else if (hadUnsavedChanges) {
+          // 编辑时框是原文的大小，自动保存可能已经把它存进了文件，再存一次
+          this.project.projectState = ProjectState.Unsaved;
         }
 
         await autoChangeTextNodeToReferenceBlock(this.project, clickedNode);
@@ -363,34 +378,24 @@ export class ControllerUtils {
     }
     this.project.controller.isCameraLocked = true;
     this.project.camera.stopImmediately();
+    const place = sectionNameInput(this.project, section);
     section.isEditingTitle = true;
-    const inputViewLocation = this.project.renderer
-      .transformWorld2View(section.rectangle.location.subtract(new Vector(0, section.text === "" ? 50 : 0)))
-      .add(Vector.same(Renderer.NODE_PADDING).multiply(this.project.camera.currentScale));
     const clientScale = this.project.canvas.viewToClientScale();
-    const titleWidth = () =>
-      `${Math.max(1, section.rectangle.size.x - Renderer.NODE_PADDING * 2) * this.project.camera.currentScale * clientScale.x}px`;
     this.project.inputElement
-      .input(
-        this.project.canvas.viewToClient(inputViewLocation),
-        section.text,
-        (text, element) => {
-          section.rename(text);
-          element.style.width = titleWidth();
-        },
-        {
-          position: "fixed",
-          resize: "none",
-          boxSizing: "border-box",
-          width: titleWidth(),
-          fontSize: `${Renderer.FONT_SIZE * this.project.camera.currentScale * clientScale.x}px`,
-          borderRadius: `${Renderer.NODE_ROUNDED_RADIUS * this.project.camera.currentScale * clientScale.x}px`,
-          backgroundColor: "transparent",
-          color: this.project.stageStyleManager.currentStyle.StageObjectBorder.toString(),
-          outline: `solid ${2 * this.project.camera.currentScale * clientScale.x}px ${this.project.stageStyleManager.currentStyle.effects.successShadow.toNewAlpha(0.25).toString()}`,
-          marginTop: `${-8 * this.project.camera.currentScale * clientScale.y}px`,
-        },
-      )
+      .input(this.project.canvas.viewToClient(place.location), section.text, (text) => section.rename(text), {
+        position: "fixed",
+        resize: "none",
+        boxSizing: "border-box",
+        padding: "0",
+        width: `${place.width * clientScale.x}px`,
+        fontSize: `${place.size * clientScale.x}px`,
+        lineHeight: "1.5",
+        textAlign: place.align,
+        borderRadius: "4px",
+        backgroundColor: "transparent",
+        color: this.project.stageStyleManager.currentStyle.StageObjectBorder.toString(),
+        outline: `solid 2px ${this.project.stageStyleManager.currentStyle.effects.successShadow.toNewAlpha(0.25).toString()}`,
+      })
       .then(() => {
         section.isEditingTitle = false;
         this.project.controller.isCameraLocked = false;

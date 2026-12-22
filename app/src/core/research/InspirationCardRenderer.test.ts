@@ -42,6 +42,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
       renderTextFromCenter: vi.fn(),
       renderFittedText: vi.fn(),
     },
+    sectionMethods: { isEntityCoveredByBigTitleSection: () => false },
     shapeRenderer: { renderRect: vi.fn() },
     collisionBoxRenderer: { render: vi.fn() },
     imageRenderer: { renderImageElement: vi.fn() },

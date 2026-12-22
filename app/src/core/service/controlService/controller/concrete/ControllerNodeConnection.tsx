@@ -292,11 +292,15 @@ export class ControllerNodeConnectionClass extends ControllerClass {
     }
   };
 
+  /** 离按下的地方不到 5 个屏幕像素，算「点一下」而不是「拖过去」；右键菜单也按这个距离弹出来 */
+  private isClickAt(location: Vector): boolean {
+    return location.distance(this._lastRightMousePressLocation) * this.project.camera.currentScale < 5;
+  }
+
   private mouseMove(event: MouseEvent) {
     const worldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
     if (!this._dragStarted) {
-      // 和松开时分辨「点一下」还是「拖过去」用的是同一个距离
-      if (worldLocation.distance(this._lastRightMousePressLocation) < 5) return;
+      if (this.isClickAt(worldLocation)) return;
       this.startDrag();
     }
     // 添加轨迹
@@ -306,36 +310,20 @@ export class ControllerNodeConnectionClass extends ControllerClass {
     ) {
       this.mouseLocations.push(worldLocation.clone());
     }
-    // 连接线
-    let isFindConnectToNode = false;
-    for (const entity of this.project.stageManager.getConnectableEntity()) {
-      // 检查实体是否是背景图片
-      if (entity instanceof ImageNode && (entity as ImageNode).isBackground) {
-        continue;
-      }
-      if (entity.collisionBox.isContainsPoint(worldLocation)) {
-        // 找到了连接的节点，吸附上去
-        this.connectToEntity = entity;
-        isFindConnectToNode = true;
-        this._hoverImageLocation = null;
-        if (aimsAtPointerLocation(entity)) {
-          const rect = entity.collisionBox.getRectangle();
-          const relativeX = (worldLocation.x - rect.location.x) / rect.size.x;
-          const relativeY = (worldLocation.y - rect.location.y) / rect.size.y;
-          this._hoverImageLocation = new Vector(relativeX, relativeY);
-        }
-        if (!this.isMouseHoverOnTarget) {
-          SoundService.play.connectFindTarget();
-        }
-        this.isMouseHoverOnTarget = true;
-        break;
-      }
+    // 找到了连接的节点就吸附上去。和松手时用同一种找法，预览连到哪个，松手就连到哪个
+    const target = this.project.stageManager.findConnectableEntityByLocation(worldLocation);
+    this.connectToEntity = target;
+    this._hoverImageLocation = null;
+    if (target && aimsAtPointerLocation(target)) {
+      const rect = target.collisionBox.getRectangle();
+      const relativeX = (worldLocation.x - rect.location.x) / rect.size.x;
+      const relativeY = (worldLocation.y - rect.location.y) / rect.size.y;
+      this._hoverImageLocation = new Vector(relativeX, relativeY);
     }
-    if (!isFindConnectToNode) {
-      this.connectToEntity = null;
-      this.isMouseHoverOnTarget = false;
-      this._hoverImageLocation = null;
+    if (target && !this.isMouseHoverOnTarget) {
+      SoundService.play.connectFindTarget();
     }
+    this.isMouseHoverOnTarget = target !== null;
     this.updatePreviewDirections();
     // 由于连接线要被渲染器绘制，所以需要更新总控制里的lastMoveLocation
     this.project.controller.lastMoveLocation = worldLocation.clone();
@@ -398,7 +386,7 @@ export class ControllerNodeConnectionClass extends ControllerClass {
       if (releaseTargetEntity.isSelected) {
         // 如果鼠标释放的节点上是已经选中的节点
         // 区分是拖拽松开连线还是点击松开连线
-        if (releaseWorldLocation.distance(this._lastRightMousePressLocation) < 5) {
+        if (this.isClickAt(releaseWorldLocation)) {
           // 距离过近，说明是点击事件，不触发连接，让右键菜单触发
         } else {
           // 距离足够远，说明是拖拽事件，完成连线
@@ -410,7 +398,7 @@ export class ControllerNodeConnectionClass extends ControllerClass {
         // 在目标节点上弹起
 
         // 区分是拖拽松开连线还是点击松开连线
-        if (releaseWorldLocation.distance(this._lastRightMousePressLocation) < 5) {
+        if (this.isClickAt(releaseWorldLocation)) {
           // 距离过近，说明是点击事件，而不是拖拽事件
           // 这个可能歪打误撞地被用户触发
           this.clickMultiConnect(releaseWorldLocation);

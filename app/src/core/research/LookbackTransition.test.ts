@@ -89,11 +89,10 @@ function board(name: string, entities: ReturnType<typeof card>[], links: unknown
         });
       }),
       renderSection: vi.fn(),
-      renderAllSectionsBigTitle: vi.fn(),
+      renderSectionName: vi.fn(),
       sortSectionsByZIndex: vi.fn(),
     },
     sectionRenderer: { renderBackgroundColor: vi.fn() },
-    sectionMethods: { isEntityHiddenByBigTitleSection: () => false },
     controller: { resetCountdownTimer: vi.fn() },
   };
   return project;

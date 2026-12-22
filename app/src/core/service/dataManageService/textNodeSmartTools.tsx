@@ -2,7 +2,6 @@ import { Dialog } from "@/components/ui/dialog";
 import { loadAllServicesBeforeInit } from "@/core/loadAllServices";
 import { Project } from "@/core/Project";
 import { RecentFileManager } from "@/core/service/dataFileService/RecentFileManager";
-import { Settings } from "@/core/service/Settings";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
@@ -39,15 +38,14 @@ export namespace TextNodeSmartTools {
     project.historyManager.recordStep();
   }
 
-  /** 自动换行：开着时宽度固定、文字到边折行；关掉后宽度跟着文字走。和 ttt 是同一个开关，这里把选中的一次设成一样 */
-  export function setSelectedTextNodesWrap(project: Project, wrap: boolean): void {
+  /** 固定宽度：开着时宽度就是现在这么宽，改文字也不变；关掉后宽度跟着文字走。和 ttt 是同一个开关，这里把选中的一次设成一样 */
+  export function setSelectedTextNodesFixedWidth(project: Project, fixed: boolean): void {
     const textNodes = project.stageManager
       .getSelectedEntities()
       .filter((node): node is TextNode => node instanceof TextNode)
-      .filter((node) => (node.sizeAdjust === "manual") !== wrap);
+      .filter((node) => (node.sizeAdjust === "manual") !== fixed);
     if (textNodes.length === 0) return;
-    // 菜单里叫「自动换行」，打开它不该把短文字的节点撑宽（ttt 快捷键照旧设成默认宽度）
-    for (const node of textNodes) toggleSizeMode(node, true);
+    for (const node of textNodes) toggleFixedWidth(node);
     project.historyManager.recordStep();
   }
 
@@ -84,33 +82,16 @@ export namespace TextNodeSmartTools {
     project.historyManager.recordStep();
   }
 
-  /**
-   * 切换文本节点的宽度调整模式（ttt 快捷键）
-   *
-   * - auto → manual：将宽度设为「textNodeManualDefaultCharWidth」设置项指定的字符数对应的像素值
-   *   换算公式：pixelWidth = charWidth × FONT_SIZE + NODE_PADDING × 2
-   * - manual → auto：根据文本内容自动调整宽度
-   */
+  /** 逐个切换「固定宽度」（ttt 快捷键） */
   export function ttt(project: Project) {
     project.stageManager
       .getSelectedEntities()
       .filter((node) => node instanceof TextNode)
-      .forEach((node) => toggleSizeMode(node));
+      .forEach(toggleFixedWidth);
   }
 
-  /** keepNarrower：文字本来就比默认宽度窄时保持现在的宽度，只有超出的才收到默认宽度去折行 */
-  function toggleSizeMode(node: TextNode, keepNarrower = false) {
-    if (node.sizeAdjust === "auto") {
-      const fitted = node.collisionBox.getRectangle().width;
-      node.sizeAdjust = "manual";
-      const charWidth = Settings.textNodeManualDefaultCharWidth;
-      // FONT_SIZE = 32（一个中文字符的宽度），NODE_PADDING = 14（节点内边距）
-      const pixelWidth = charWidth * node.getFontSize() + node.getPadding() * 2;
-      node.resizeWidthTo(keepNarrower ? Math.min(fitted, pixelWidth) : pixelWidth);
-    } else if (node.sizeAdjust === "manual") {
-      node.sizeAdjust = "auto";
-      node.forceAdjustSizeByText();
-    }
+  function toggleFixedWidth(node: TextNode) {
+    if (!node.fitWidthToText()) node.resizeWidthTo(node.rectangle.width);
   }
   /**
    * 揉成一个
@@ -217,9 +198,8 @@ export namespace TextNodeSmartTools {
     return new TextNode(project, {
       uuid: v4(),
       text: mergeText,
-      collisionBox: new CollisionBox([new Rectangle(new Vector(leftTop.x, leftTop.y), new Vector(400, 1))]),
+      collisionBox: new CollisionBox([new Rectangle(new Vector(leftTop.x, leftTop.y), Vector.getZero())]),
       color: avgColor.clone(),
-      sizeAdjust: userInput.includes("\n") ? "manual" : "auto",
       details: DetailsManager.mergeDetails(detailsList),
     });
   }
@@ -392,7 +372,7 @@ export namespace TextNodeSmartTools {
       const text = node.text;
       node.details = DetailsManager.markdownToDetails(text);
       node.text = DetailsManager.detailsToMarkdown(details);
-      node.forceAdjustSizeByText();
+      node.fitToText();
     }
     project.historyManager.recordStep();
   }

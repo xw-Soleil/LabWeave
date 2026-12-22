@@ -251,7 +251,9 @@ function renderContent(project: Project, card: InspirationCardNode, textColor: C
 /** 鼠标移上去：描一圈，卡片上方写「灵感库里的卡片 · 点一下看详情」 */
 function renderHoverState(project: Project, card: InspirationCardNode) {
   const mouse = project.renderer.transformView2World(MouseLocation.vector());
-  if (!card.collisionBox.isContainsPoint(mouse)) return;
+  if (!card.collisionBox.isContainsPoint(mouse) || project.sectionMethods.isEntityCoveredByBigTitleSection(card)) {
+    return;
+  }
   const style = project.stageStyleManager.currentStyle;
   const cameraScale = project.camera.currentScale;
   if (!card.isSelected) project.collisionBoxRenderer.render(card.collisionBox, style.CollideBoxPreSelected);

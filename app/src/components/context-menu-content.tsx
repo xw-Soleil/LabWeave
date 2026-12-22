@@ -73,7 +73,6 @@ import {
   SunMedium,
   Target,
   Ungroup,
-  WrapText,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -520,7 +519,7 @@ export default function MyContextMenuContent() {
       ? fileCard
       : undefined;
   const allBold = textNodes.every((node) => node.isBold());
-  const allWrap = textNodes.every((node) => node.sizeAdjust === "manual");
+  const allFixedWidth = textNodes.every((node) => node.sizeAdjust === "manual");
   const canRotateImages = imageNodes.some((node) => node.canRotate());
 
   return (
@@ -577,8 +576,8 @@ export default function MyContextMenuContent() {
               toggle("bold", <Bold />, t("toggleBold"), allBold, () =>
                 TextNodeSmartTools.toggleSelectedTextNodesBold(p),
               ),
-              toggle("wrap", <WrapText />, t("wrapText"), allWrap, () =>
-                TextNodeSmartTools.setSelectedTextNodesWrap(p, !allWrap),
+              toggle("fixedWidth", <MoveHorizontal />, t("fixedWidth"), allFixedWidth, () =>
+                TextNodeSmartTools.setSelectedTextNodesFixedWidth(p, !allFixedWidth),
               ),
               submenu("textBorder", "border", <SquareDashed />, commands(BOARD_MENU.textBorder)),
             ]

@@ -26,6 +26,7 @@ vi.mock("@/components/global-menu-content", () => ({ default: () => null }));
 vi.mock("@/sub/CollaborationWindow", () => ({ default: {} }));
 vi.mock("@/core/extension/Extension", () => ({ Extension: class {} }));
 vi.mock("@/core/loadAllServices", () => ({ loadAllServicesBeforeInit: vi.fn(), loadAllServicesAfterInit: vi.fn() }));
+vi.mock("@/core/research/CardReflow", () => ({ readSavedBoxes: vi.fn(), reflowOpenedBoard: vi.fn() }));
 vi.mock("@/core/research/FileCardFactory", () => ({
   createFileCards: vi.fn(),
   listFailureLines: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock("@/core/Project", () => ({
   ProjectState: { Saved: "saved" },
   Project: class {
     projectState = "saved";
+    fileLoaded = true;
     stage = [];
     attachments = new Map();
     fs = {};
