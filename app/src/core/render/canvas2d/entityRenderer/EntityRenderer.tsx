@@ -1,5 +1,5 @@
 import { Project, service } from "@/core/Project";
-import { cornerRadius } from "@/core/research/CardLook";
+import { cardLookOf, cornerRadius, pictureRadius, renderFilledCard } from "@/core/research/CardLook";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
@@ -288,13 +288,20 @@ export class EntityRenderer {
         this.project.stageStyleManager.currentStyle.StageObjectBorder,
       );
     } else if (imageNode.state === "success") {
-      this.project.imageRenderer.renderImageElement(
-        imageNode.bitmap!,
-        this.project.renderer.transformWorld2View(imageNode.rectangle.location),
-        imageNode.scale,
-        cornerRadius(this.project),
-        imageNode.rotation,
-      );
+      const rect = this.project.renderer.transformWorld2View(imageNode.rectangle);
+      const renderImage = () =>
+        this.project.imageRenderer.renderImageElement(
+          imageNode.bitmap!,
+          rect.location,
+          imageNode.scale,
+          0,
+          imageNode.rotation,
+        );
+      if (imageNode.isBackground) renderImage();
+      else {
+        const look = cardLookOf(this.project, Color.Transparent);
+        renderFilledCard(this.project, rect, look, { radius: pictureRadius(this.project) }, renderImage);
+      }
     } else if (imageNode.state === "notFound") {
       this.project.textRenderer.renderTextFromCenter(
         `图片未找到：${imageNode.attachmentId}`,
@@ -321,6 +328,8 @@ export class EntityRenderer {
       this.project.collisionBoxRenderer.render(
         imageNode.collisionBox,
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
+        false,
+        pictureRadius(this.project),
       );
       // 渲染右下角缩放控制点
       const resizeHandleRect = imageNode.getResizeHandleRect();

@@ -4,23 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const settings = vi.hoisted(() => ({ protectingPrivacy: false, ignoreTextNodeTextRenderLessThanFontSize: 0 }));
 vi.mock("@/core/service/Settings", () => ({ Settings: settings }));
-vi.mock("@/core/research/FileCardFactory", () => ({
-  fileNameOf: (path: string) => path.split("/").at(-1),
-  resolveFileCardPath: () => "/r/a.pdf",
-  scheduleFileCardMissingCheck: vi.fn(),
-}));
-vi.mock("@/core/research/ResearchFolder", () => ({ ResearchFolder: { getRoot: () => "/r", isInside: () => true } }));
-vi.mock("@/core/research/FileCardContent", () => ({
-  cardText: (key: string) => key,
-  stripExtension: (name: string) => name.replace(/\.[^.]+$/, ""),
-  joinPdfLines: (text: string) => text.replace(/\n/g, " "),
-}));
 vi.mock("@/core/service/controlService/MouseLocation", () => ({ MouseLocation: { vector: () => Vector.getZero() } }));
-// 每个字 6 宽：标签宽 = 字数 × 6 + 左右各 6
+// 每个字 6 宽
 vi.mock("@/utils/font", () => ({ getTextSize: (text: string) => new Vector(text.length * 6, 12) }));
 vi.mock("@/utils/superellipse", () => ({ superellipseRect: vi.fn() }));
 vi.mock("i18next", () => ({ default: { t: (key: string) => key.replace(/^inspiration\./, "") } }));
 import { renderInspirationCard } from "./InspirationCardRenderer";
+
+vi.stubGlobal("Path2D", class {});
 
 function fixture(overrides: Record<string, unknown> = {}) {
   const project = {
@@ -39,14 +30,25 @@ function fixture(overrides: Record<string, unknown> = {}) {
       layoutClampedLines: (text: string, _size: number, _width: number, limit: number) =>
         text.split("\n").slice(0, limit),
       renderClampedMultiLineText: vi.fn(),
-      renderTextFromCenter: vi.fn(),
+      renderText: vi.fn(),
       renderFittedText: vi.fn(),
     },
     sectionMethods: { isEntityCoveredByBigTitleSection: () => false },
     shapeRenderer: { renderRect: vi.fn() },
     collisionBoxRenderer: { render: vi.fn() },
     imageRenderer: { renderImageElement: vi.fn() },
-    canvas: { ctx: { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), clip: vi.fn(), rect: vi.fn() } },
+    canvas: {
+      ctx: {
+        save: vi.fn(),
+        restore: vi.fn(),
+        beginPath: vi.fn(),
+        clip: vi.fn(),
+        rect: vi.fn(),
+        translate: vi.fn(),
+        scale: vi.fn(),
+        stroke: vi.fn(),
+      },
+    },
   };
   const card = {
     kind: "idea",
@@ -66,8 +68,9 @@ function fixture(overrides: Record<string, unknown> = {}) {
   return { project, card };
 }
 
-const badges = (project: ReturnType<typeof fixture>["project"]) =>
-  project.textRenderer.renderTextFromCenter.mock.calls.map(([text]) => text);
+type Drawn = ReturnType<typeof fixture>["project"];
+/** 种类、「已完成」和标签 */
+const small = (project: Drawn) => project.textRenderer.renderText.mock.calls.map(([text]) => text);
 
 describe("an inspiration card on a board", () => {
   beforeEach(() => {
@@ -84,7 +87,7 @@ describe("an inspiration card on a board", () => {
     expect(scale).toBeCloseTo(280 / 1280);
     expect(location.x).toBeCloseTo(0);
     expect(location.y).toBeLessThan(0);
-    expect(badges(project)).toEqual(["kinds.idea"]);
+    expect(small(project)).toEqual(["kinds.idea"]);
     expect(project.textRenderer.renderClampedMultiLineText.mock.calls.map(([text]) => text)).toEqual([
       "换个损失函数",
       "先在小数据集上试",
@@ -96,17 +99,22 @@ describe("an inspiration card on a board", () => {
     expect(project.textRenderer.renderClampedMultiLineText.mock.calls[0][1].y).toBeGreaterThan(124);
   });
 
-  it("shows as many tags as fit on one line and counts the rest", () => {
-    const { project, card } = fixture({
-      tags: ["很长很长很长很长很长的标签一", "很长很长很长很长很长的标签二", "三", "四"],
-    });
+  it("shows as many tags as fit on the last line and counts the rest", () => {
+    const tags = ["很长很长很长很长很长的标签一", "很长很长很长很长很长的标签二", "三", "四"];
+    const alone = fixture({ source: "", tags: [...tags, "第五个比较长的标签"] });
+    renderInspirationCard(alone.project as never, alone.card as never);
+    expect(small(alone.project)).toEqual(["kinds.idea", `#${tags[0]}`, `#${tags[1]}`, "#三", "+2"]);
+
+    // 有出处时写在它后面：标签最多占一半，出处省略到剩下的宽度
+    const { project, card } = fixture({ tags });
     renderInspirationCard(project as never, card as never);
-    expect(badges(project)).toEqual([
-      "kinds.idea",
-      "#很长很长很长很长很长的标签一",
-      "#很长很长很长很长很长的标签二",
-      "+2",
-    ]);
+    expect(small(project)).toEqual(["kinds.idea", `#${tags[0]}`, "+3"]);
+    const [, source, , sourceRoom] = project.textRenderer.renderFittedText.mock.calls[0];
+    const places = project.textRenderer.renderText.mock.calls.slice(1).map(([text, { x }]) => [x, x + text.length * 6]);
+    expect(source.x).toBe(15);
+    expect(places[0][0]).toBeCloseTo(15 + Math.floor(sourceRoom) + 10);
+    expect(places[1][0]).toBe(places[0][1] + 10);
+    expect(places[1][1]).toBeLessThanOrEqual(280 - 15);
   });
 
   it("gives the text more lines when there is no cover", () => {
@@ -115,16 +123,40 @@ describe("an inspiration card on a board", () => {
     const without = fixture({ text: "标题\n" + "正文\n".repeat(12), attachmentId: "", bitmap: undefined });
     renderInspirationCard(without.project as never, without.card as never);
 
-    const bodyLines = (project: ReturnType<typeof fixture>["project"]) =>
-      project.textRenderer.renderClampedMultiLineText.mock.calls[1][6];
+    const bodyLines = (project: Drawn) => project.textRenderer.renderClampedMultiLineText.mock.calls[1][6];
     expect(without.project.imageRenderer.renderImageElement).not.toHaveBeenCalled();
     expect(bodyLines(without.project)).toBeGreaterThan(bodyLines(withCover.project) + 4);
+  });
+
+  it("draws a bar for every line when the text is too small to read", () => {
+    const { project, card } = fixture({ kind: "question", tags: ["实验"], source: "", attachmentId: "" });
+    project.sectionMethods.isEntityCoveredByBigTitleSection = () => true;
+    renderInspirationCard(project as never, card as never);
+    const { renderText, renderFittedText, renderClampedMultiLineText } = project.textRenderer;
+    for (const render of [renderText, renderFittedText, renderClampedMultiLineText]) {
+      expect(render).not.toHaveBeenCalled();
+    }
+    const bars = project.shapeRenderer.renderRect.mock.calls.filter(([, fill, stroke]) => fill === stroke);
+    // 种类（用那一种的颜色）、标题、正文、标签
+    expect(bars.map(([{ left, width }, { a }]) => [left, width, a])).toEqual([
+      [15, 18 + "kinds.question".length * 6, 0.5],
+      [15, "换个损失函数".length * 6, 0.5],
+      [15, "先在小数据集上试".length * 6, 0.24],
+      [15, "#实验".length * 6, 0.24],
+    ]);
+    expect(bars[0][1].r).not.toBe(bars[1][1].r);
   });
 
   it("marks a ticked to-do as done", () => {
     const { project, card } = fixture({ kind: "todo", done: true });
     renderInspirationCard(project as never, card as never);
-    expect(badges(project)).toEqual(["kinds.todo", "board.done"]);
+    expect(small(project)).toEqual(["kinds.todo", "board.done"]);
+  });
+
+  it("treats a kind it does not know as an idea", () => {
+    const { project, card } = fixture({ kind: "someday" });
+    renderInspirationCard(project as never, card as never);
+    expect(small(project)).toEqual(["kinds.idea"]);
   });
 
   it("hides the text and the cover while privacy protection is on", () => {
@@ -134,7 +166,7 @@ describe("an inspiration card on a board", () => {
     expect(project.imageRenderer.renderImageElement).not.toHaveBeenCalled();
     expect(project.textRenderer.renderClampedMultiLineText).not.toHaveBeenCalled();
     expect(project.textRenderer.renderFittedText).not.toHaveBeenCalled();
-    expect(badges(project)).toEqual(["kinds.idea"]);
+    expect(small(project)).toEqual(["kinds.idea"]);
   });
 
   it("says it can be clicked for details when the mouse is over it", () => {

@@ -102,7 +102,7 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
 
   /**
    * 卡片本身（图片卡片就是那张图）的矩形。图片卡片写了说明时，说明在它下面另占一个矩形，
-   * 两个合起来才是整张卡片的外框；原图的缩放和连线端点始终以这个矩形为准。
+   * 两个合起来才是整张卡片的外框；原图的缩放始终以这个矩形为准。
    */
   public get rectangle(): Rectangle {
     return this.collisionBox.shapes[0] as Rectangle;
@@ -113,9 +113,16 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
     return this.collisionBox.shapes[1] as Rectangle | undefined;
   }
 
-  /** 连线只认图片本身：加了说明、说明变长，箭头指的位置都不变 */
-  override get connectionRectangle(): Rectangle {
-    return this.rectangle;
+  /**
+   * 带说明的图片：自动停在边上的端点认整张卡片，不然箭头会穿过说明。
+   * 拖到图里某一处、图的左右两边上的，比例是对图片说的：加了说明、说明变长都还指着原处。
+   */
+  override connectionRectangleAt(rate: Vector): Rectangle {
+    // 0.01、0.99 是「停在这条边的中点」，见 Edge.getExactEdgePositionByRate
+    const automatic =
+      (rate.x === 0.5 && rate.y === 0.5) || [rate.x, rate.y].some((value) => value === 0.01 || value === 0.99);
+    // 拖到图的下边（y 是 1）时，停在说明下面
+    return automatic || rate.y === 1 ? this.collisionBox.getRectangle() : this.rectangle;
   }
 
   /** 能带说明的卡片：图片，和从 PDF 里框下来的图 */
@@ -137,11 +144,11 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
       ? this.project.textRenderer.layoutClampedLines(
           this.caption,
           captionFontSize,
-          rect.width - 2 * captionPadding,
+          rect.width - 2 * captionPadding.x,
           Infinity,
         ).length
       : 1;
-    const height = Math.ceil(2 * captionPadding + lines * captionFontSize * captionLineHeight);
+    const height = Math.ceil(2 * captionPadding.y + lines * captionFontSize * captionLineHeight);
     this.collisionBox.shapes[1] = new Rectangle(rect.leftBottom, new Vector(rect.width, height));
   }
 
@@ -160,8 +167,13 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
     this.updateFatherSectionByMove();
   }
 
+  /** 打开白板时调用：文件里存的是当时量的高度，按现在的字体和留白重新量。旁边的让位、分组变大由调用方管 */
+  refitCaption(): void {
+    this.layoutCaption();
+  }
+
   /**
-   * 渲染时调用：旧文件里的图片标题只有文字、没有下面那一块，第一次画的时候补上。
+   * 渲染时调用：粘贴进来的旧卡片，标题只有文字、没有下面那一块，第一次画的时候补上。
    * 量文字要用到渲染器，构造时还没有，所以放在这里。
    */
   ensureCaptionLayout(): void {

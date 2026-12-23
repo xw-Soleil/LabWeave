@@ -12,6 +12,7 @@ import { VerticalPolyEdgeRenderer } from "@/core/render/canvas2d/entityRenderer/
 import { EdgeRendererClass } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass";
 import { renderArcEdge } from "@/core/render/canvas2d/entityRenderer/edge/renderArcEdge";
 import { renderCrEdge } from "@/core/render/canvas2d/entityRenderer/edge/renderCrEdge";
+import { edgeWidthOf } from "@/core/research/CardLook";
 import { hasEndpointHandle, renderEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
@@ -250,21 +251,15 @@ export class EdgeRenderer {
    * @param size
    */
   renderArrowHead(endPoint: Vector, direction: Vector, size: number, color: Color) {
-    const reDirection = direction.clone().multiply(-1);
-    const location2 = endPoint.add(reDirection.multiply(size).rotateDegrees(15));
-    const location3 = endPoint.add(reDirection.multiply(size * 0.5));
-    const location4 = endPoint.add(reDirection.multiply(size).rotateDegrees(-15));
-    this.project.shapeRenderer.renderPolygonAndFill(
-      [
-        this.project.renderer.transformWorld2View(endPoint),
-        this.project.renderer.transformWorld2View(location2),
-        this.project.renderer.transformWorld2View(location3),
-        this.project.renderer.transformWorld2View(location4),
-      ],
-      color,
-      color,
-      0,
+    const points = arrowPoints(endPoint, direction, size).map((point) =>
+      this.project.renderer.transformWorld2View(point),
     );
+    const { ctx } = this.project.canvas;
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    this.project.curveRenderer.renderSolidLineMultiple(points, color, edgeWidthOf(this.project, size / 8));
+    ctx.restore();
   }
 
   /**
@@ -307,7 +302,6 @@ export class EdgeRenderer {
         this.renderDiamondAtSource(startPoint, diamondDirection, size, color, true, edgeWidth);
         break;
       default:
-        // "default"：原有燕尾箭头
         this.renderArrowHead(endPoint, direction, size, color);
         break;
     }
@@ -411,24 +405,30 @@ export class EdgeRenderer {
   }
 
   /**
-   * 生成箭头的SVG多边形
+   * 导出 SVG 时的箭头，和画布上一样
    * @param endPoint 世界坐标
    * @param direction
    * @param size
-   * @returns SVG多边形字符串
    */
   generateArrowHeadSvg(endPoint: Vector, direction: Vector, size: number, edgeColor: Color): React.ReactNode {
-    const reDirection = direction.clone().multiply(-1);
-    const location2 = endPoint.add(reDirection.multiply(size).rotateDegrees(15));
-    const location3 = endPoint.add(reDirection.multiply(size * 0.5));
-    const location4 = endPoint.add(reDirection.multiply(size).rotateDegrees(-15));
-
-    // 将计算得到的点转换为 SVG 坐标
-    const pointsString = [endPoint, location2, location3, location4]
+    const points = arrowPoints(endPoint, direction, size)
       .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
       .join(" ");
-
-    // 返回SVG多边形字符串
-    return <polygon points={pointsString} fill={edgeColor.toString()} stroke={edgeColor.toString()} />;
+    return (
+      <polyline
+        points={points}
+        fill="none"
+        stroke={edgeColor.toString()}
+        strokeWidth={size / 8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    );
   }
+}
+
+/** 默认的箭头是两笔：一边、尖端、另一边 */
+function arrowPoints(tip: Vector, direction: Vector, size: number): Vector[] {
+  const back = direction.multiply(-0.85 * size);
+  return [tip.add(back.rotateDegrees(30)), tip, tip.add(back.rotateDegrees(-30))];
 }

@@ -1,9 +1,11 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
 import { cardLookOf, renderCard } from "@/core/research/CardLook";
+import { renderTextBar } from "@/core/research/RichTextRenderer";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
 import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
+import { getTextSize } from "@/utils/font";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 
@@ -22,8 +24,17 @@ export class UrlNodeRenderer {
       look,
     );
     const titleFontSize = Renderer.FONT_SIZE * this.project.camera.currentScale;
-    // 视野缩放过小就不渲染内部文字和分界线
-    if (titleFontSize > Settings.ignoreTextNodeTextRenderLessThanFontSize) {
+    const url = urlNode.url.length > 35 ? urlNode.url.slice(0, 35) + "..." : urlNode.url;
+    // 视野缩放过小就不渲染内部文字和分界线，标题和网址各画一条横条
+    if (titleFontSize <= Settings.ignoreTextNodeTextRenderLessThanFontSize) {
+      const renderBar = (text: string, top: number, fontSize: number, heading: boolean) => {
+        const location = urlNode.rectangle.location.add(new Vector(Renderer.NODE_PADDING, top + Renderer.NODE_PADDING));
+        const size = new Vector(getTextSize(text, fontSize).x, fontSize);
+        renderTextBar(this.project, new Rectangle(location, size), fontSize, look.text, heading);
+      };
+      renderBar(urlNode.title, 0, Renderer.FONT_SIZE, true);
+      renderBar(url, UrlNode.titleHeight, Renderer.FONT_SIZE * 0.5, false);
+    } else {
       // 绘制标题
       if (!urlNode.isEditingTitle) {
         this.project.textRenderer.renderText(
@@ -45,7 +56,7 @@ export class UrlNodeRenderer {
       );
       // 绘制url
       this.project.textRenderer.renderText(
-        urlNode.url.length > 35 ? urlNode.url.slice(0, 35) + "..." : urlNode.url,
+        url,
         this.project.renderer.transformWorld2View(
           urlNode.rectangle.location.add(
             new Vector(Renderer.NODE_PADDING, UrlNode.titleHeight + Renderer.NODE_PADDING),

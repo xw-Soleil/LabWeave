@@ -44,10 +44,10 @@ function entity<T extends object>(prototype: T, x: number, fields: Record<string
     collisionBox: new CollisionBox([new Rectangle(new Vector(x, 0), new Vector(200, 100))]),
     isHiddenBySectionCollapse: false,
     clipConnectionToBoundary: false,
+    // 真的实体从 ConnectableEntity 继承；这里的类都换成了空壳，照它的默认做法补上
+    connectionRectangleAt: () => made.collisionBox.getRectangle(),
     ...fields,
   });
-  // 真的实体从 ConnectableEntity 继承这个属性；这里的类都换成了空壳，照它的默认做法补上
-  Object.defineProperty(made, "connectionRectangle", { get: () => made.collisionBox.getRectangle() });
   return made;
 }
 

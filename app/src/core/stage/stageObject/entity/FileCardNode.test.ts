@@ -154,7 +154,7 @@ describe("FileCardNode serialization", () => {
   });
 });
 
-it("writes the caption under the picture, grows with the text, and keeps edges anchored to the picture", async () => {
+it("writes the caption under the picture, grows with the text, and keeps hand-placed edge ends on the picture", async () => {
   const board = {
     ...project,
     camera: { currentScale: 2, stopImmediately: vi.fn() },
@@ -186,9 +186,13 @@ it("writes the caption under the picture, grows with the text, and keeps edges a
   input.value += "\nLine two\nLine three";
   input.dispatchEvent(new Event("input"));
   expect(card.captionRectangle!.height).toBeGreaterThan(oneLine);
-  // 整张卡片把说明算进去了，连线仍然只认图片本身
-  expect(card.collisionBox.getRectangle().bottom).toBe(card.captionRectangle!.bottom);
-  expect(card.connectionRectangle).toEqual(original);
+  // 整张卡片把说明算进去了：自动停在边上的连线认整张，拖到图里某一处的仍按图片算
+  const whole = card.collisionBox.getRectangle();
+  expect(whole.bottom).toBe(card.captionRectangle!.bottom);
+  for (const automatic of [Vector.same(0.5), new Vector(0.99, 0.5), new Vector(0.5, 0.01), new Vector(0.3, 1)])
+    expect(card.connectionRectangleAt(automatic)).toEqual(whole);
+  for (const placed of [new Vector(0.3, 0.4), new Vector(1, 0.25), new Vector(0.3, 0)])
+    expect(card.connectionRectangleAt(placed)).toEqual(original);
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   await editing;
   expect(input.isConnected).toBe(false);

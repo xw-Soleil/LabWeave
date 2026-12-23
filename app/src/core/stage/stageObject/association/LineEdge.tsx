@@ -1,5 +1,4 @@
 import { Project } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { EdgeCollisionBoxGetter } from "@/core/stage/stageObject/association/EdgeCollisionBoxGetter";
@@ -99,9 +98,9 @@ export class LineEdge extends Edge {
 
   get textFontSize(): number {
     if (this.labelFontSize !== undefined) return this.labelFontSize;
-    if (EdgeCollisionBoxGetter.getStyle(this) === "vertical") return Renderer.FONT_SIZE;
+    if (EdgeCollisionBoxGetter.getStyle(this) === "vertical") return LineEdge.LABEL_FONT_SIZE;
     const view = this.project.edgeRenderer?.getEdgeView(this) ?? this;
-    return Renderer.FONT_SIZE * (view.edgeWidth / 2);
+    return LineEdge.LABEL_FONT_SIZE * (view.edgeWidth / 2);
   }
 
   get textCenter(): Vector {

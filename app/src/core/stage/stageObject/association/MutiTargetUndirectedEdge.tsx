@@ -1,6 +1,5 @@
 import { Project } from "@/core/Project";
 import { ConvexHull } from "@/core/algorithm/geometry/convexHull";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import { ConnectableAssociation } from "@/core/stage/stageObject/abstract/Association";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
@@ -229,7 +228,7 @@ export class MultiTargetUndirectedEdge extends ConnectableAssociation {
   }
 
   get textFontSize(): number {
-    return this.labelFontSize ?? Renderer.FONT_SIZE;
+    return this.labelFontSize ?? MultiTargetUndirectedEdge.LABEL_FONT_SIZE;
   }
 
   get textRectangle(): Rectangle {

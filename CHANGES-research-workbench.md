@@ -2455,6 +2455,13 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 列表的字往里缩 1.4 个字，圆点紧靠着字，不贴框边。
 - 顺带修的：打 `#`、`[[` 时弹出的补全小窗用鼠标点选项没反应（一按下编辑就结束了）；改连线文字的输入框下面多空一行。
 - 去掉的设置项：分组的背景填充方式（只剩整个铺淡色这一种）、编辑状态的边框透明度（编辑时就是选中的蓝边）。
+- 其他几种卡片也照设计图重画（新文件 `CardMarks.ts`、`NotePreview.ts`，`FileCardRenderer.tsx`、`InspirationCardRenderer.ts` 重写）：
+  - 文献：上面是首页，像一张纸放在浅灰底上，放不下的从底下裁掉；下面是标题，再一行写「PDF 48 页」，「外部文件」「文件不见了」靠右。
+  - 图片的说明和图在同一张卡片里，中间一条细线；直接粘贴的图片也有白底和淡边。说明四周的留白变宽，卡片会高一点：旧白板打开时重排，给变高的让开。
+  - PDF 摘录：原文涂着那条高亮的颜色，出处在最底下一行。
+  - 笔记、灵感、疑问、待办：最上面是图标和种类，各用一种颜色；笔记里的标题、列表、加粗照着排，和文字框里一样。灵感卡片的出处和标签写在同一行，放不下的标签写成「+N」。
+  - 缩小到字认不出，或者上面蒙着分组名字时，这几种卡片和链接也像文字框一样，每行字画一条淡横条（原来是一片空白）。
+- 箭头从实心三角改成开口的两笔；导出 SVG 一样。连线停在带说明的图片卡片上时，自动选的位置按整张卡片算；用户自己拖到图里某一处的不挪。连线上的字默认从 32 调成 24，单独设过大小的不变。
 - 外部 AI 的工具说明里，文字框的宽度写成 696。
 - 文案：`zh_CN.yml`、`en.yml`；`zh_TW.yml` 用 sync-locales 生成。没有改 Rust。
-- 测试：新加 `CardLook.test.ts`、`EdgeLabel.test.tsx`、`TextNodeEditor.test.ts`（含输入法选字时按回车）、`TextNodeToolbar.test.tsx`、`TextNodeSplit.test.ts`；`RichTextLayout.test.ts`、`CardReflow.test.ts`、`TextNode.test.tsx`、`InlineMathService.test.ts`、`SectionRenderer.test.ts`、`FileCardRenderer.test.ts`、`ProjectGraphCli.test.ts` 跟着改。
+- 测试：新加 `CardLook.test.ts`、`EdgeLabel.test.tsx`、`TextNodeEditor.test.ts`（含输入法选字时按回车）、`TextNodeToolbar.test.tsx`、`TextNodeSplit.test.ts`、`NotePreview.test.ts`、`EdgeRenderer.test.ts`；`FileCardRenderer.test.ts`、`InspirationCardRenderer.test.ts` 重写；`RichTextLayout.test.ts`、`CardReflow.test.ts`、`TextNode.test.tsx`、`InlineMathService.test.ts`、`SectionRenderer.test.ts`、`FileCardNode.test.ts`、`Edge.test.ts`、`ImageEdgeEndpoints.test.ts`、`SymmetryCurveEdgeRenderer.test.ts`、`ProjectGraphCli.test.ts` 跟着改。

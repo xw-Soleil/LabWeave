@@ -1,75 +1,85 @@
 import { splitFileName } from "@/components/ui/file-name";
 import type { Project } from "@/core/Project";
-import { borderWidthOf, cardLookOf, cornerRadius, renderCard, type CardLook } from "@/core/research/CardLook";
+import { borderWidthOf, cardLookOf, cornerRadius, pictureRadius, renderFilledCard } from "@/core/research/CardLook";
+import {
+  cardInkOf,
+  cardTextLines,
+  MARK_GAP,
+  MARK_HEIGHT,
+  renderCardDivider,
+  renderCardIcon,
+  renderCardMark,
+  renderCardText,
+  renderSmallText,
+  smallTextWidth,
+  type CardInk,
+} from "@/core/research/CardMarks";
 import { cardText, joinPdfLines, stripExtension } from "@/core/research/FileCardContent";
 import { fileNameOf, resolveFileCardPath, scheduleFileCardMissingCheck } from "@/core/research/FileCardFactory";
 import { captionFontSize, captionLineHeight, captionPadding } from "@/core/research/ImageCardCaption";
+import { noteBody, renderNotePreview } from "@/core/research/NotePreview";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
-import type { FileKind } from "@/core/research/ResearchShell";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { getTextSize } from "@/utils/font";
-import { superellipseRect } from "@/utils/superellipse";
 import { Color, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 
-// 以下尺寸都是世界坐标，按 280x200 的卡片排版
-const PADDING = 12;
-const BADGE_TOP = 11;
-export const BADGE_HEIGHT = 18;
-const BADGE_RADIUS = 4;
-const BADGE_PADDING_X = 6;
-const BADGE_FONT_SIZE = 12;
-const BADGE_FONT_WEIGHT = "500";
-const TITLE_TOP = 38;
-const TITLE_FONT_SIZE = 15;
-const TITLE_LINE_HEIGHT = 1.25;
+// 以下尺寸都是世界坐标
+const TITLE_FONT_WEIGHT = "600";
 const TITLE_MAX_LINES = 2;
-/** 标题取自 PDF 元数据或 Markdown 一级标题时，标题下面再写一行文件名 */
-const FILE_NAME_FONT_SIZE = 11;
-const FILE_NAME_GAP = 3;
-const FILE_NAME_LINE_HEIGHT = 1.25;
-const BODY_TOP = 84;
-const BODY_GAP = 6;
-const EXCERPT_FONT_SIZE = 11;
-const EXCERPT_LINE_HEIGHT = 1.3;
-const EXCERPT_PREVIEW_LENGTH = 600;
 const HINT_FONT_SIZE = 11;
 const HINT_GAP = 8;
 /** 悬停提示文案里文件名的占位，用来把文件名单独拿出来做中间省略 */
 const HINT_NAME_SLOT = "\u{e000}";
-
-/** 三种类型的色相，压低了饱和度；实际颜色按主题的文字色和卡片底色调出来 */
-const KIND_HUES: Record<FileKind, Color> = {
-  pdf: new Color(190, 88, 76),
-  image: new Color(72, 140, 102),
-  markdown: new Color(82, 116, 178),
-};
 const MISSING_COLOR = new Color(220, 38, 38);
 
 /*
- * PDF 摘录卡片（圈的字）画成一段引文：原文是主体，左边一条和高亮同色的竖线，卡片带一点同色的底，
- * 出处（论文名、第几页）缩成底下一行小字。尺寸是世界坐标。
+ * 文献卡片：上面是首页，照卡片的宽度放，放不下的从底下裁掉；下面是标题，再一行写种类和页数。
  */
+const PAGE_SIDE = 24;
+const PAGE_TOP = 16;
+const PAGE_RADIUS = 3;
+const EMPTY_PAGE_ICON = 44;
+const PAPER_SIDE = 12;
+const PAPER_TOP = 11;
+const PAPER_BOTTOM = 15;
+const PAPER_GAP = 4;
+const PAPER_FONT_SIZE = 14;
+const PAPER_LINE = 20;
+
+/*
+ * 笔记卡片：种类、标题、开头几行。标题取自笔记里的一级标题时，标题下面再写一行文件名。
+ */
+const NOTE_SIDE = 15;
+const NOTE_TOP = 13;
+const NOTE_GAP = 5;
+const NOTE_FONT_SIZE = 15;
+const NOTE_LINE = 22;
+const FILE_NAME_FONT_SIZE = 11;
+const FILE_NAME_LINE = 16;
+
+/*
+ * PDF 摘录卡片（圈的字）：原文像在论文里一样涂着那条高亮的颜色，底下一行小字是出处（论文名、第几页）。
+ */
+const EXCERPT_PREVIEW_LENGTH = 600;
 const QUOTE_WIDTH = 320;
-const QUOTE_PADDING_X = 16;
-const QUOTE_PADDING_TOP = 15;
-const QUOTE_PADDING_BOTTOM = 12;
-const QUOTE_BAR_WIDTH = 3;
-const QUOTE_TEXT_LEFT = QUOTE_PADDING_X + QUOTE_BAR_WIDTH + 11;
+const QUOTE_SIDE = 16;
+const QUOTE_TOP = 15;
+const QUOTE_BOTTOM = 12;
 const QUOTE_FONT_SIZE = 13;
 const QUOTE_LINE_HEIGHT = 1.55;
 const QUOTE_MAX_LINES = 20;
-const QUOTE_SOURCE_GAP = 10;
-const QUOTE_SOURCE_FONT_SIZE = 11;
-const QUOTE_SOURCE_HEIGHT = 14;
-const QUOTE_TINT = 0.1;
+const QUOTE_SOURCE_GAP = 8;
+const HIGHLIGHT_STRENGTH = 0.3;
+/** 高亮两头比字宽出多少 */
+const HIGHLIGHT_OVERHANG = 2;
 /** 卡片没带颜色时（比如早先发上来的）用高亮的默认黄 */
 const QUOTE_DEFAULT_ACCENT = new Color(255, 212, 0);
 const quoteLine = QUOTE_FONT_SIZE * QUOTE_LINE_HEIGHT;
-const quoteFrame = QUOTE_PADDING_TOP + QUOTE_SOURCE_GAP + QUOTE_SOURCE_HEIGHT + QUOTE_PADDING_BOTTOM;
+const quoteFrame = QUOTE_TOP + QUOTE_SOURCE_GAP + MARK_HEIGHT + QUOTE_BOTTOM;
 
 /** 早先发上来的摘录还带着 PDF 里的断行，画之前接成一段；一段只接一次 */
 const joinedQuotes = new Map<string, string>();
@@ -90,24 +100,10 @@ export function quoteCardSize(project: Project, text: string): Vector {
   const lines = project.textRenderer.layoutClampedLines(
     quoteText(text),
     QUOTE_FONT_SIZE,
-    QUOTE_WIDTH - QUOTE_TEXT_LEFT - QUOTE_PADDING_X,
+    QUOTE_WIDTH - QUOTE_SIDE * 2,
     QUOTE_MAX_LINES,
   ).length;
   return new Vector(QUOTE_WIDTH, Math.ceil(quoteFrame + Math.max(1, lines) * quoteLine));
-}
-
-export interface BadgeColors {
-  background: Color;
-  text: Color;
-}
-
-/** 浅色底配同色相的字：字色往主题文字色（浅色主题是黑、深色主题是白）靠，两种主题都看得清 */
-export function tintedBadge(hue: Color, textColor: Color): BadgeColors {
-  return { background: hue.toNewAlpha(0.14), text: mixColors(hue, textColor.toSolid(), 0.3) };
-}
-
-export function neutralBadge(textColor: Color): BadgeColors {
-  return { background: textColor.toNewAlpha(0.08), text: textColor.toNewAlpha(0.7) };
 }
 
 /** 卡片直接引用的是研究文件夹外的文件(没复制进来):原文件移动、改名后卡片会断,换台电脑也打不开 */
@@ -121,391 +117,255 @@ function titleDiffersFromFileName(title: string, fileName: string): boolean {
   return trimmed !== "" && trimmed !== fileName && trimmed !== stripExtension(fileName);
 }
 
-/** 小标签画出来多宽，世界坐标 */
-export function badgeWidth(text: string): number {
-  return getTextSize(text, BADGE_FONT_SIZE, undefined, BADGE_FONT_WEIGHT).x + BADGE_PADDING_X * 2;
-}
-
-export function renderBadge(
-  project: Project,
-  text: string,
-  worldLocation: Vector,
-  colors: BadgeColors,
-  alignRight: boolean = false,
-): number {
-  const scale = project.camera.currentScale;
-  const width = badgeWidth(text);
-  const location = alignRight ? worldLocation.subtract(new Vector(width, 0)) : worldLocation;
-  const rect = new Rectangle(location, new Vector(width, BADGE_HEIGHT));
-  project.shapeRenderer.renderRect(
-    project.renderer.transformWorld2View(rect),
-    colors.background,
-    Color.Transparent,
-    0,
-    BADGE_RADIUS * scale,
-  );
-  project.textRenderer.renderTextFromCenter(
-    text,
-    project.renderer.transformWorld2View(rect.center),
-    BADGE_FONT_SIZE * scale,
-    colors.text,
-    undefined,
-    BADGE_FONT_WEIGHT,
-  );
-  return width;
-}
-
-function renderThumbnail(project: Project, card: FileCardNode, box: Rectangle) {
-  const bitmap = card.bitmap;
-  if (!bitmap || bitmap.width === 0 || bitmap.height === 0) return;
-  const scale = Math.min(box.size.x / bitmap.width, box.size.y / bitmap.height);
-  const size = new Vector(bitmap.width * scale, bitmap.height * scale);
-  const location = box.center.subtract(size.multiply(0.5));
-  const cameraScale = project.camera.currentScale;
-  if (card.fileKind === "pdf") {
-    project.shapeRenderer.renderRect(
-      project.renderer.transformWorld2View(new Rectangle(location, size)),
-      new Color(255, 255, 255),
-      Color.Transparent,
-      0,
-      4 * cameraScale,
-    );
-  }
-  project.imageRenderer.renderImageElement(
-    bitmap,
-    project.renderer.transformWorld2View(location),
-    scale,
-    4 * cameraScale,
-  );
-  project.shapeRenderer.renderRect(
-    project.renderer.transformWorld2View(new Rectangle(location, size)),
-    Color.Transparent,
-    project.stageStyleManager.currentStyle.StageObjectBorder.toNewAlpha(0.25),
-    1 * cameraScale,
-    4 * cameraScale,
-  );
-}
+/** 图片卡片整张就是图：PDF 里框下来的图和它一个画法 */
+const showsAsPicture = (card: FileCardNode) =>
+  (card.fileKind === "image" || card.pdfPage > 0) && !!card.bitmap && !Settings.protectingPrivacy;
 
 /**
- * 文件卡片。图片卡片整张就是图片；PDF、笔记（以及还没做出预览图、开着隐私保护的图片）
- * PDF 只画标题和完整首页；Markdown 画标题和开头文字。PDF 摘录卡片：框的图同图片卡片，圈的字画成一段引文。
- * 原文件不见了时卡片描红，右上角显示「文件不见了」。文件名在鼠标移上去时显示在卡片上方。
- * 图片卡片的图上不压任何字：说明写在图下面，「外部文件」并进鼠标移上去的那行字里，「文件不见了」那行字一直显示。
+ * 文件卡片。图片整张就是图，写了说明的在图下面、同一张卡片里；PDF 是首页加标题；Markdown 是标题和开头文字；
+ * PDF 摘录：框的图同图片卡片，圈的字画成涂了高亮的一段。
+ * 原文件不见了时卡片描红，并写上「文件不见了」。文件名在鼠标移上去时显示在卡片上方。
+ * 图片卡片的图上不压任何字：「外部文件」并进鼠标移上去的那行字里，「文件不见了」那行字一直显示。
  */
 export function renderFileCard(project: Project, card: FileCardNode): void {
   card.ensureThumbnail();
   card.ensureCaptionLayout();
   scheduleFileCardMissingCheck(project, card);
 
-  // PDF 里圈下来的字没有图，画成引文
-  if (card.bitmap && showsAsImage(card)) {
-    renderImageCard(project, card, card.bitmap);
-  } else if (card.pdfPage > 0 && !card.attachmentId) {
-    renderQuoteCard(project, card);
-  } else {
-    renderDocumentCard(project, card);
+  const isPicture = showsAsPicture(card);
+  const radius = isPicture ? pictureRadius(project) : cornerRadius(project);
+  // PDF 摘录带的是那条高亮的颜色，不是卡片的底色
+  const look = cardInkOf(project, card, cardLookOf(project, card.pdfPage > 0 ? Color.Transparent : card.color));
+  renderFilledCard(
+    project,
+    project.renderer.transformWorld2View(outerRectangle(card)),
+    card.missing ? { ...look, border: MISSING_COLOR } : look,
+    { radius, borderWidth: card.missing ? 3 * project.camera.currentScale : borderWidthOf(project) },
+    () => {
+      if (isPicture) renderPicture(project, card, card.bitmap!);
+      else if (card.pdfPage > 0 && !card.attachmentId) renderQuote(project, card, look);
+      else if (card.fileKind === "pdf") renderPaper(project, card, look);
+      else renderNote(project, card, look);
+      renderCaption(project, card, look);
+    },
+  );
+  if (card.isSelected) {
+    renderCardOutline(project, card, project.stageStyleManager.currentStyle.CollideBoxSelected);
+    if (card.canResize) renderResizeHandle(project, card);
   }
-  renderImageCaption(project, card);
   renderHoverState(project, card);
 }
 
-/** 选中、鼠标移上去时描的那圈框。带说明的图片卡片是图和说明两个矩形，合起来只描一圈 */
+/** 整张卡片。带说明的图片卡片是图和说明两个矩形，合起来才是一张 */
+const outerRectangle = (card: FileCardNode): Rectangle =>
+  card.captionRectangle ? card.collisionBox.getRectangle() : card.rectangle;
+
+/** 选中、鼠标移上去时描的那圈框 */
 function renderCardOutline(project: Project, card: FileCardNode, color: Color) {
   project.collisionBoxRenderer.render(
-    card.captionRectangle ? new CollisionBox([card.collisionBox.getRectangle()]) : card.collisionBox,
+    card.captionRectangle ? new CollisionBox([outerRectangle(card)]) : card.collisionBox,
     color,
     false,
-    showsAsImage(card) ? imageRadius(project) : cornerRadius(project),
+    showsAsPicture(card) ? pictureRadius(project) : cornerRadius(project),
   );
 }
 
-/** 图片卡片整张就是图：PDF 里框下来的图和它一个画法 */
-const showsAsImage = (card: FileCardNode) =>
-  (card.fileKind === "image" || card.pdfPage > 0) && !!card.bitmap && !Settings.protectingPrivacy;
-
-/** 图的四角可能有内容，圆角比别的卡片小 */
-const imageRadius = (project: Project) => Math.min(cornerRadius(project), 8 * project.camera.currentScale);
-
-const missingLook = (look: CardLook): CardLook => ({ ...look, border: MISSING_COLOR });
-
-/** 图片下面的说明：像论文里的图注，不压在图上，颜色比正文淡一点。没写就没有这一块 */
-function renderImageCaption(project: Project, card: FileCardNode) {
-  const area = card.captionRectangle;
-  if (!area || !card.caption) return;
-  const cameraScale = project.camera.currentScale;
-  if (Settings.protectingPrivacy || captionFontSize * cameraScale <= Settings.ignoreTextNodeTextRenderLessThanFontSize)
-    return;
-  project.textRenderer.renderClampedMultiLineText(
-    card.caption,
-    project.renderer.transformWorld2View(area.location.add(Vector.same(captionPadding))),
-    captionFontSize * cameraScale,
-    (area.width - 2 * captionPadding) * cameraScale,
-    project.stageStyleManager.currentStyle.StageObjectBorder.toNewAlpha(0.8),
-    captionLineHeight,
-    Infinity,
-  );
-}
-
-function renderQuoteCard(project: Project, card: FileCardNode) {
-  const cameraScale = project.camera.currentScale;
-  const rect = card.rectangle;
-  const viewRect = project.renderer.transformWorld2View(rect);
-  const radius = cornerRadius(project);
-  const toView = (x: number, y: number) => project.renderer.transformWorld2View(rect.location.add(new Vector(x, y)));
-  // 卡片颜色就是竖线的颜色：发上来时取的是那条高亮的颜色，之后用调色板改卡片颜色也跟着变
-  const accent = card.color.a > 0 ? card.color.toSolid() : QUOTE_DEFAULT_ACCENT;
-  const { fill, text: textColor } = cardLookOf(project, Color.Transparent);
-  const look = {
-    fill: mixColors(fill, accent, QUOTE_TINT),
-    border: mixColors(fill, mixColors(textColor, accent, 0.5), 0.28),
-    text: textColor,
-  };
-  if (card.missing) renderCard(project, viewRect, missingLook(look), { borderWidth: 3 * cameraScale });
-  else renderCard(project, viewRect, look);
-  if (card.isSelected) {
-    renderCardOutline(project, card, project.stageStyleManager.currentStyle.CollideBoxSelected);
-  }
-
-  const textWidth = rect.size.x - QUOTE_TEXT_LEFT - QUOTE_PADDING_X;
-  const maxLines = Math.max(1, Math.floor((rect.size.y - quoteFrame + 0.5) / quoteLine));
-  const showText =
-    QUOTE_FONT_SIZE * cameraScale > Settings.ignoreTextNodeTextRenderLessThanFontSize && !Settings.protectingPrivacy;
-
-  const ctx = project.canvas.ctx;
-  ctx.save();
-  try {
-    ctx.beginPath();
-    superellipseRect(ctx, viewRect.location.x, viewRect.location.y, viewRect.size.x, viewRect.size.y, radius);
-    ctx.clip();
-    // 字太小不画、或者开着隐私保护时，竖线照卡片能放下的行数画满，卡片不至于空着
-    const lines = showText
-      ? project.textRenderer.renderClampedMultiLineText(
-          quoteText(card.excerpt),
-          toView(QUOTE_TEXT_LEFT, QUOTE_PADDING_TOP),
-          QUOTE_FONT_SIZE * cameraScale,
-          textWidth * cameraScale,
-          textColor,
-          QUOTE_LINE_HEIGHT,
-          maxLines,
-        )
-      : maxLines;
-    project.shapeRenderer.renderRect(
-      new Rectangle(
-        toView(QUOTE_PADDING_X, QUOTE_PADDING_TOP + 2),
-        new Vector(QUOTE_BAR_WIDTH, Math.max(1, lines) * quoteLine - 4).multiply(cameraScale),
-      ),
-      accent,
-      Color.Transparent,
-      0,
-      (QUOTE_BAR_WIDTH / 2) * cameraScale,
-    );
-    if (!showText) return;
-    const sourceTop = rect.size.y - QUOTE_PADDING_BOTTOM - QUOTE_SOURCE_HEIGHT;
-    let sourceWidth = textWidth;
-    if (card.missing) {
-      sourceWidth -=
-        renderBadge(
-          project,
-          cardText("missing"),
-          new Vector(rect.right - QUOTE_PADDING_X, rect.top + sourceTop - (BADGE_HEIGHT - QUOTE_SOURCE_HEIGHT) / 2),
-          tintedBadge(MISSING_COLOR, textColor),
-          true,
-        ) + 8;
-    }
-    project.textRenderer.renderFittedText(
-      card.caption || card.title,
-      toView(QUOTE_TEXT_LEFT, sourceTop + (QUOTE_SOURCE_HEIGHT - QUOTE_SOURCE_FONT_SIZE) / 2),
-      QUOTE_SOURCE_FONT_SIZE * cameraScale,
-      sourceWidth * cameraScale,
-      textColor.toNewAlpha(0.55),
-    );
-  } finally {
-    ctx.restore();
-  }
-}
-
-/**
- * 图片卡片：整张图铺满卡片（卡片和图片比例不一致时居中、不裁切），不写类型和文件名，图上也不压别的字。
- */
-function renderImageCard(project: Project, card: FileCardNode, bitmap: ImageBitmap) {
+function renderResizeHandle(project: Project, card: FileCardNode) {
   const style = project.stageStyleManager.currentStyle;
   const cameraScale = project.camera.currentScale;
-  const rect = card.rectangle;
-  const viewRect = project.renderer.transformWorld2View(rect);
-  const radius = imageRadius(project);
-  const look = cardLookOf(project, card.color);
-  // 透明底的 PNG 下面是卡片底色，和白板的点阵分开
-  renderCard(project, viewRect, look, { radius });
-
-  const ctx = project.canvas.ctx;
-  ctx.save();
-  try {
-    ctx.beginPath();
-    superellipseRect(ctx, viewRect.location.x, viewRect.location.y, viewRect.size.x, viewRect.size.y, radius);
-    ctx.clip();
-    // 预览图通常比画出来的大，缩小时用高质量插值，图表里的细线和小字不发毛
-    ctx.imageSmoothingQuality = "high";
-    const scale = Math.min(rect.size.x / bitmap.width, rect.size.y / bitmap.height);
-    const size = new Vector(bitmap.width * scale, bitmap.height * scale);
-    project.imageRenderer.renderImageElement(
-      bitmap,
-      project.renderer.transformWorld2View(rect.center.subtract(size.multiply(0.5))),
-      scale,
-    );
-  } finally {
-    ctx.restore();
-  }
-
-  // 图本身就是内容，只描一圈很淡的线，免得白底的图和白板糊在一起
-  project.shapeRenderer.renderRect(
-    viewRect,
-    Color.Transparent,
-    card.missing ? MISSING_COLOR : style.StageObjectBorder.toNewAlpha(0.16),
-    card.missing ? 3 * cameraScale : borderWidthOf(project),
-    radius,
+  const handle = card.getResizeHandleRect();
+  const viewHandle = new Rectangle(
+    project.renderer.transformWorld2View(handle.location),
+    handle.size.multiply(cameraScale),
   );
+  project.shapeRenderer.renderRect(
+    viewHandle,
+    style.CollideBoxSelected,
+    style.StageObjectBorder,
+    2 * cameraScale,
+    8 * cameraScale,
+  );
+  project.shapeRenderer.renderResizeArrow(viewHandle, style.StageObjectBorder, 2 * cameraScale);
+}
 
-  if (card.isSelected) renderCardOutline(project, card, style.CollideBoxSelected);
-  if (card.isSelected && card.canResize) {
-    const resizeHandleRect = card.getResizeHandleRect();
-    const viewResizeHandleRect = new Rectangle(
-      project.renderer.transformWorld2View(resizeHandleRect.location),
-      resizeHandleRect.size.multiply(cameraScale),
-    );
-    project.shapeRenderer.renderRect(
-      viewResizeHandleRect,
-      style.CollideBoxSelected,
-      style.StageObjectBorder,
-      2 * cameraScale,
-      8 * cameraScale,
-    );
-    project.shapeRenderer.renderResizeArrow(viewResizeHandleRect, style.StageObjectBorder, 2 * cameraScale);
+/** 整张图（卡片和图片比例不一致时居中、不裁切） */
+function renderPicture(project: Project, card: FileCardNode, bitmap: ImageBitmap) {
+  const { rectangle: rect } = card;
+  // 预览图通常比画出来的大，缩小时用高质量插值，图表里的细线和小字不发毛
+  project.canvas.ctx.imageSmoothingQuality = "high";
+  const scale = Math.min(rect.size.x / bitmap.width, rect.size.y / bitmap.height);
+  const size = new Vector(bitmap.width * scale, bitmap.height * scale);
+  project.imageRenderer.renderImageElement(
+    bitmap,
+    project.renderer.transformWorld2View(rect.center.subtract(size.multiply(0.5))),
+    scale,
+  );
+}
+
+/** 图片下面的说明：和图隔一条细线。没写就没有这一块 */
+function renderCaption(project: Project, card: FileCardNode, look: CardInk) {
+  const area = card.captionRectangle;
+  if (!area) return;
+  renderCardDivider(project, area.location, area.size.x, look);
+  if (!card.caption || Settings.protectingPrivacy) return;
+  renderCardText(project, card.caption, area.location.add(new Vector(captionPadding.x, captionPadding.y)), look, {
+    fontSize: captionFontSize,
+    lineHeight: captionFontSize * captionLineHeight,
+    width: area.width - 2 * captionPadding.x,
+    maxLines: Infinity,
+  });
+}
+
+/** 「文件不见了」「外部文件」，靠右写。返回占了多宽 */
+function renderStatus(project: Project, card: FileCardNode, look: CardInk, right: number, top: number): number {
+  const status = card.missing ? "missing" : isExternalFileCard(project, card) ? "external" : null;
+  if (!status) return 0;
+  const text = cardText(status);
+  const width = smallTextWidth(text);
+  renderSmallText(project, text, card.rectangle.location.add(new Vector(right - width, top)), look, {
+    color: card.missing ? mixColors(MISSING_COLOR, look.text, 0.15) : undefined,
+  });
+  return width + MARK_GAP;
+}
+
+function renderPaper(project: Project, card: FileCardNode, look: CardInk) {
+  const { location, size } = card.rectangle;
+  // 框下来的图还没解出来时也走到这里：标题处写它的出处（论文名、第几页）
+  const title = Settings.protectingPrivacy ? "" : card.pdfPage > 0 ? card.caption || card.title : card.title;
+  const shape = {
+    fontSize: PAPER_FONT_SIZE,
+    lineHeight: PAPER_LINE,
+    width: size.x - PAPER_SIDE * 2,
+    maxLines: TITLE_MAX_LINES,
+    weight: TITLE_FONT_WEIGHT,
+  };
+  const lines = Math.max(1, cardTextLines(project, title, shape).length);
+  const markTop = size.y - PAPER_BOTTOM - MARK_HEIGHT;
+  const titleTop = markTop - PAPER_GAP - lines * PAPER_LINE;
+
+  renderFirstPage(project, card, look, new Rectangle(location, new Vector(size.x, titleTop - PAPER_TOP)));
+  if (title) renderCardText(project, title, location.add(new Vector(PAPER_SIDE, titleTop)), look, shape);
+  const at = (x: number) => location.add(new Vector(x, markTop));
+  const markWidth = renderCardMark(project, "pdf", cardText("kind.pdf"), at(PAPER_SIDE), look);
+  const statusWidth = renderStatus(project, card, look, size.x - PAPER_SIDE, markTop);
+  if (!(card.pageCount > 0) || card.pdfPage > 0) return;
+  const pages = cardText("pages", { count: card.pageCount });
+  const left = PAPER_SIDE + markWidth + MARK_GAP;
+  if (left + smallTextWidth(pages) + statusWidth <= size.x - PAPER_SIDE) {
+    renderSmallText(project, pages, at(left), look);
   }
 }
 
-function renderDocumentCard(project: Project, card: FileCardNode) {
-  const viewRect = project.renderer.transformWorld2View(card.rectangle);
-  const radius = cornerRadius(project);
-  const look = cardLookOf(project, card.color);
-  if (card.missing) {
-    renderCard(project, viewRect, missingLook(look), { borderWidth: 3 * project.camera.currentScale });
-  } else {
-    renderCard(project, viewRect, look);
-  }
-
-  // 排版已经保证文字不出卡片；裁剪兜住取整字号、单个字比一行还宽这类边角情况
-  const ctx = project.canvas.ctx;
-  ctx.save();
-  try {
-    ctx.beginPath();
-    superellipseRect(ctx, viewRect.location.x, viewRect.location.y, viewRect.size.x, viewRect.size.y, radius);
-    ctx.clip();
-    renderCardContent(project, card, look.text);
-  } finally {
-    ctx.restore();
-  }
-  if (card.isSelected) {
-    renderCardOutline(project, card, project.stageStyleManager.currentStyle.CollideBoxSelected);
-  }
-}
-
-function renderCardContent(project: Project, card: FileCardNode, textColor: Color) {
+/** 首页放在卡片上面这一块；没有首页图、开着隐私保护时是一个文件图标 */
+function renderFirstPage(project: Project, card: FileCardNode, look: CardInk, area: Rectangle) {
   const cameraScale = project.camera.currentScale;
-  const rect = card.rectangle;
-  const origin = rect.location;
-  const toView = (offset: Vector) => project.renderer.transformWorld2View(origin.add(offset));
-
-  const showText = TITLE_FONT_SIZE * cameraScale > Settings.ignoreTextNodeTextRenderLessThanFontSize;
-  const hideContent = Settings.protectingPrivacy;
-  const innerWidth = rect.size.x - PADDING * 2;
-  const fileName = fileNameOf(card.sourcePath);
-  const showFileName = card.fileKind !== "pdf" && !hideContent && titleDiffersFromFileName(card.title, fileName);
-  // 框下来的图还没解出来、或者开着隐私保护时会走到这里：标题处写它的出处（论文名、第几页）
-  const title = card.pdfPage > 0 ? card.caption || card.title : card.title;
-  // 版面按世界坐标排，和缩放无关：放大缩小时缩略图不会跳
-  const titleLineCount = hideContent
-    ? 0
-    : project.textRenderer.layoutClampedLines(title, TITLE_FONT_SIZE, innerWidth, TITLE_MAX_LINES).length;
-  const fileNameTop = TITLE_TOP + Math.max(1, titleLineCount) * TITLE_FONT_SIZE * TITLE_LINE_HEIGHT + FILE_NAME_GAP;
-  const bodyTop = showFileName
-    ? Math.max(BODY_TOP, Math.ceil(fileNameTop + FILE_NAME_FONT_SIZE * FILE_NAME_LINE_HEIGHT + BODY_GAP))
-    : BODY_TOP;
-  const bodyHeight = rect.size.y - bodyTop - PADDING;
-
-  if (showText) {
-    const badgeRowLeft = PADDING;
-    const badgeRowRight = rect.size.x - PADDING;
-    renderBadge(
-      project,
-      cardText(`kind.${card.fileKind}`),
-      new Vector(origin.x + badgeRowLeft, origin.y + BADGE_TOP),
-      tintedBadge(KIND_HUES[card.fileKind] ?? KIND_HUES.pdf, textColor),
+  const { bitmap } = card;
+  const viewArea = project.renderer.transformWorld2View(area);
+  project.shapeRenderer.renderRect(viewArea, mixColors(look.fill, look.text, 0.05), Color.Transparent, 0);
+  if (!bitmap || bitmap.width === 0 || bitmap.height === 0 || Settings.protectingPrivacy) {
+    const corner = area.center.subtract(Vector.same(EMPTY_PAGE_ICON / 2));
+    renderCardIcon(project, "file", corner, EMPTY_PAGE_ICON, look.text.toNewAlpha(0.2));
+  } else {
+    const scale = (area.size.x - PAGE_SIDE * 2) / bitmap.width;
+    const size = new Vector(bitmap.width * scale, bitmap.height * scale);
+    // 横着的页面比这一块矮，放在中间
+    const top = Math.max(PAGE_TOP, (area.size.y - size.y) / 2);
+    const page = project.renderer.transformWorld2View(
+      new Rectangle(area.location.add(new Vector(PAGE_SIDE, top)), size),
     );
-    if (card.missing) {
-      renderBadge(
-        project,
-        cardText("missing"),
-        new Vector(origin.x + badgeRowRight, origin.y + BADGE_TOP),
-        tintedBadge(MISSING_COLOR, textColor),
-        true,
-      );
-    } else if (isExternalFileCard(project, card)) {
-      renderBadge(
-        project,
-        cardText("external"),
-        new Vector(origin.x + badgeRowRight, origin.y + BADGE_TOP),
-        neutralBadge(textColor),
-        true,
-      );
+    const radius = PAGE_RADIUS * cameraScale;
+    const { ctx } = project.canvas;
+    ctx.save();
+    try {
+      ctx.beginPath();
+      ctx.rect(viewArea.location.x, viewArea.location.y, viewArea.size.x, viewArea.size.y);
+      ctx.clip();
+      ctx.imageSmoothingQuality = "high";
+      // 深色主题里页面也是白纸
+      project.shapeRenderer.renderRect(page, Color.White, Color.Transparent, 0, radius);
+      project.imageRenderer.renderImageElement(bitmap, page.location, scale, radius);
+      const edge = mixColors(look.fill, look.text, 0.13);
+      project.shapeRenderer.renderRect(page, Color.Transparent, edge, Math.max(1, cameraScale), radius);
+    } finally {
+      ctx.restore();
     }
-    if (!hideContent) {
-      project.textRenderer.renderClampedMultiLineText(
-        title,
-        toView(new Vector(PADDING, TITLE_TOP)),
-        TITLE_FONT_SIZE * cameraScale,
-        innerWidth * cameraScale,
-        textColor,
-        TITLE_LINE_HEIGHT,
-        TITLE_MAX_LINES,
-      );
-    }
-    if (showFileName) {
+  }
+  renderCardDivider(project, area.leftBottom, area.size.x, look);
+}
+
+function renderNote(project: Project, card: FileCardNode, look: CardInk) {
+  const { location, size } = card.rectangle;
+  const innerWidth = size.x - NOTE_SIDE * 2;
+  const at = (top: number) => location.add(new Vector(NOTE_SIDE, top));
+  renderCardMark(project, card.fileKind, cardText(`kind.${card.fileKind}`), at(NOTE_TOP), look);
+  renderStatus(project, card, look, size.x - NOTE_SIDE, NOTE_TOP);
+  if (Settings.protectingPrivacy) return;
+
+  let top = NOTE_TOP + MARK_HEIGHT + NOTE_GAP;
+  const shape = {
+    fontSize: NOTE_FONT_SIZE,
+    lineHeight: NOTE_LINE,
+    width: innerWidth,
+    maxLines: TITLE_MAX_LINES,
+    weight: TITLE_FONT_WEIGHT,
+  };
+  const { length: titleLines } = cardTextLines(project, card.title, shape);
+  renderCardText(project, card.title, at(top), look, shape);
+  top += titleLines * NOTE_LINE;
+
+  const fileName = fileNameOf(card.sourcePath);
+  if (titleDiffersFromFileName(card.title, fileName)) {
+    if (!look.bars) {
+      const cameraScale = project.camera.currentScale;
       const { stem, ext } = splitFileName(fileName);
       project.textRenderer.renderFittedText(
         { body: stem, tail: ext },
-        toView(new Vector(PADDING, fileNameTop)),
+        project.renderer.transformWorld2View(at(top + (FILE_NAME_LINE - FILE_NAME_FONT_SIZE) / 2)),
         FILE_NAME_FONT_SIZE * cameraScale,
         innerWidth * cameraScale,
-        textColor.toNewAlpha(0.6),
+        look.text.toNewAlpha(0.6),
       );
     }
+    top += FILE_NAME_LINE;
   }
+  top += NOTE_GAP;
+  const room = new Vector(innerWidth, size.y - NOTE_TOP - top);
+  renderNotePreview(project, noteBody(card.excerpt, card.title), at(top), room, look);
+}
 
-  if (hideContent) return;
-
-  let excerptLeft = PADDING;
-  if (card.bitmap) {
-    renderThumbnail(
-      project,
-      card,
-      new Rectangle(origin.add(new Vector(PADDING, bodyTop)), new Vector(innerWidth, bodyHeight)),
+function renderQuote(project: Project, card: FileCardNode, look: CardInk) {
+  const { location, size } = card.rectangle;
+  const at = (x: number, y: number) => location.add(new Vector(x, y));
+  // 发上来时取的是那条高亮的颜色，之后用调色板改卡片颜色也跟着变
+  const accent = card.color.a > 0 ? card.color.toSolid() : QUOTE_DEFAULT_ACCENT;
+  const highlight = mixColors(look.fill, accent, HIGHLIGHT_STRENGTH);
+  const innerWidth = size.x - QUOTE_SIDE * 2;
+  const maxLines = Math.max(1, Math.floor((size.y - quoteFrame + 0.5) / quoteLine));
+  const hidden = Settings.protectingPrivacy;
+  const text = quoteText(card.excerpt);
+  const shape = { fontSize: QUOTE_FONT_SIZE, lineHeight: quoteLine, width: innerWidth, maxLines };
+  const widths = hidden
+    ? // 开着隐私保护时照卡片放得下的行数涂满，看不出原文有多长
+      Array.from({ length: maxLines }, (_, index) => innerWidth * (index > 0 && index === maxLines - 1 ? 0.6 : 1))
+    : cardTextLines(project, text, shape).map((line) => getTextSize(line, QUOTE_FONT_SIZE).x);
+  const top = QUOTE_TOP - (quoteLine - QUOTE_FONT_SIZE) / 2;
+  widths.forEach((width, index) => {
+    if (width === 0) return;
+    const line = new Rectangle(
+      at(QUOTE_SIDE - HIGHLIGHT_OVERHANG, top + index * quoteLine),
+      // 上下两行叠一点，免得中间露出一条白线
+      new Vector(width + HIGHLIGHT_OVERHANG * 2, quoteLine + 0.5),
     );
-    excerptLeft = rect.size.x;
-  }
-  if (card.fileKind === "pdf") return;
-  const excerptWidth = rect.size.x - PADDING - excerptLeft;
-  if (showText && card.excerpt && excerptWidth > 40) {
-    project.textRenderer.renderClampedMultiLineText(
-      // 卡片只放得下几行；整段 4000 字每帧拿去折行和算缓存键太浪费
-      card.excerpt.slice(0, EXCERPT_PREVIEW_LENGTH),
-      toView(new Vector(excerptLeft, bodyTop)),
-      EXCERPT_FONT_SIZE * cameraScale,
-      excerptWidth * cameraScale,
-      textColor.toNewAlpha(0.75),
-      EXCERPT_LINE_HEIGHT,
-      Math.max(1, Math.floor(bodyHeight / (EXCERPT_FONT_SIZE * EXCERPT_LINE_HEIGHT))),
-    );
-  }
+    project.shapeRenderer.renderRect(project.renderer.transformWorld2View(line), highlight, Color.Transparent, 0);
+  });
+  if (hidden) return;
+  // 只画横条的时候，涂的颜色已经看得出有几行了
+  if (!look.bars) renderCardText(project, text, at(QUOTE_SIDE, top), look, shape);
+  const sourceTop = size.y - QUOTE_BOTTOM - MARK_HEIGHT;
+  const statusWidth = renderStatus(project, card, look, size.x - QUOTE_SIDE, sourceTop);
+  renderSmallText(project, card.caption || card.title, at(QUOTE_SIDE, sourceTop), look, {
+    room: innerWidth - statusWidth,
+  });
 }
 
 /** 「文件名 · 双击打开」：宽度不超过卡片，放不下时省略文件名中间，扩展名和后面的话保留 */

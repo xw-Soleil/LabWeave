@@ -19,11 +19,11 @@ vi.mock("@/utils/font", () => ({
 }));
 vi.mock("../abstract/ConnectableEntity", () => ({ ConnectableEntity: class {} }));
 vi.mock("../entity/ConnectPoint", () => ({ ConnectPoint: class {} }));
-// 真的节点从 ConnectableEntity 继承 connectionRectangle；这里的类是空壳，照它的默认做法补上
+// 真的节点从 ConnectableEntity 继承 connectionRectangleAt；这里的类是空壳，照它的默认做法补上
 const stub = vi.hoisted(() => ({
   Entity: class {
     collisionBox!: { getRectangle(): unknown };
-    get connectionRectangle() {
+    connectionRectangleAt() {
       return this.collisionBox.getRectangle();
     }
   },

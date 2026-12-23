@@ -4,7 +4,6 @@ import { v4 as uuidv4 } from "uuid";
 import { Serialized } from "@/types/node";
 import { getMultiLineTextSize } from "@/utils/font";
 import { Project } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
@@ -120,7 +119,7 @@ export class CubicCatmullRomSplineEdge extends Edge {
   }
 
   get textFontSize(): number {
-    return this.labelFontSize ?? Renderer.FONT_SIZE;
+    return this.labelFontSize ?? CubicCatmullRomSplineEdge.LABEL_FONT_SIZE;
   }
 
   /**

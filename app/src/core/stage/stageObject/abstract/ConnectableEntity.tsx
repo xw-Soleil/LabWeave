@@ -18,8 +18,9 @@ export abstract class ConnectableEntity extends Entity {
     return false;
   }
 
-  /** 连线的端点落在哪个矩形上。一般就是整个外框；图片卡片带说明时只算图片本身（见 FileCardNode） */
-  get connectionRectangle(): Rectangle {
+  /** 连线端点的位置存成比例，这里给出它是对哪个矩形说的。一般就是整个外框；带说明的图片见 FileCardNode */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  connectionRectangleAt(_rate: Vector): Rectangle {
     return this.collisionBox.getRectangle();
   }
 }

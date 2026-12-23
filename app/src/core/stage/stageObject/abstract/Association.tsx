@@ -25,6 +25,9 @@ export abstract class Association extends StageObject {
  * 一切可被连接的关联
  */
 export abstract class ConnectableAssociation extends Association {
+  /** 没单独设过字号时，连线上的字多大：比框里的字（32）小一号 */
+  static readonly LABEL_FONT_SIZE = 24;
+
   abstract text: string;
   abstract get textFontSize(): number;
   abstract get textRectangle(): Rectangle;

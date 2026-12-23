@@ -65,26 +65,34 @@ export function renderRichText(
   }
 }
 
+/** 一行字画成一条淡淡的横条，标题的粗一点、深一点。line 是这行字占的地方（世界坐标），横条在它的正中 */
+export function renderTextBar(project: Project, line: Rectangle, fontSize: number, color: Color, heading: boolean) {
+  const height = (heading ? 0.62 : 0.42) * fontSize * project.camera.currentScale;
+  if (height < 0.6 || line.width <= 0) return;
+  const { location, size } = project.renderer.transformWorld2View(line);
+  const bar = color.toNewAlpha(heading ? 0.5 : 0.24);
+  project.shapeRenderer.renderRect(
+    new Rectangle(location.add(new Vector(0, (size.y - height) / 2)), new Vector(size.x, height)),
+    bar,
+    bar,
+    0,
+    height / 2,
+  );
+}
+
+/** 排好的一行画成横条，origin 是整段的左上角（世界坐标） */
+export function renderLineBar(project: Project, origin: Vector, line: RichTextLine, fontSize: number, color: Color) {
+  if (!line.fragments.length) return;
+  const left = line.fragments[0].x;
+  const area = new Rectangle(origin.add(new Vector(left, line.y)), new Vector(line.width - left, line.height));
+  renderTextBar(project, area, fontSize, color, !!line.heading);
+}
+
 /** 字小到认不出时，用淡淡的横条代替每行字：看得出有几行、哪里是标题，又不会糊成一片 */
 export function renderTextBars(project: Project, node: TextNode, layout: RichTextLayout, color: Color): void {
-  const scale = project.camera.currentScale;
-  const origin = project.renderer.transformWorld2View(node.rectangle.location.add(node.getPadding()));
-  const bar = color.clone();
+  const origin = node.rectangle.location.add(node.getPadding());
   for (const line of layout.lines) {
-    if (!line.fragments.length) continue;
-    const start = line.fragments[0].x + lineOffset(node, layout, line);
-    const height = (line.heading ? 0.62 : 0.42) * node.getFontSize() * scale;
-    if (height < 0.6) continue;
-    bar.a = line.heading ? 0.5 : 0.24;
-    project.shapeRenderer.renderRect(
-      new Rectangle(
-        origin.add(new Vector(start * scale, (line.y + line.height / 2) * scale - height / 2)),
-        new Vector((line.width - line.fragments[0].x) * scale, height),
-      ),
-      bar,
-      bar,
-      0,
-      height / 2,
-    );
+    const start = origin.add(new Vector(lineOffset(node, layout, line), 0));
+    renderLineBar(project, start, line, node.getFontSize(), color);
   }
 }

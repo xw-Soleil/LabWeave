@@ -27,6 +27,7 @@ vi.mock("@/components/ui/dialog", () => ({ Dialog: {} }));
 import { StageManager } from "@/core/stage/stageManager/StageManager";
 import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
+import type { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { changeCards, planReflow, reflowOpenedBoard, type ReflowItem } from "./CardReflow";
@@ -160,6 +161,7 @@ function load(json: unknown, unmeasured: string[] = []) {
     stageManager: null as unknown as StageManager,
     syncAssociationManager: { syncFrom: vi.fn() },
     sectionCollisionSolver: { solveOverlaps: vi.fn() },
+    textRenderer: { layoutClampedLines: (text: string) => [text] },
   };
   project.stageManager = new StageManager(project as unknown as Project);
   const data = structuredClone(json);
@@ -196,6 +198,11 @@ const oldSection = (uuid: string, text: string, bounds: Box, children: unknown[]
   _collisionBoxNormal: { _: "CollisionBox", shapes: [rect(bounds)] },
   children,
   ...more,
+});
+/** 已经按现在的规则存过的文字框，再打开大小不变 */
+const sizedText = (uuid: string, text: string, y: number) => ({
+  ...oldText(uuid, text, 0, y),
+  collisionBox: { _: "CollisionBox", shapes: [rect(box(0, y, [...text].length * 32 + 56, 88))] },
 });
 const LONG = "检索增强生成把外部知识接进来".repeat(6);
 
@@ -249,13 +256,33 @@ describe("打开旧白板", () => {
   });
 
   it("大小没变过的白板原样打开", async () => {
-    const sized = (uuid: string, text: string, y: number) => ({
-      ...oldText(uuid, text, 0, y),
-      collisionBox: { _: "CollisionBox", shapes: [rect(box(0, y, [...text].length * 32 + 56, 88))] },
-    });
-    const { changed, at } = await open([sized("a", "短", 0), sized("b", "也短", 80)]);
+    const { changed, at } = await open([sizedText("a", "短", 0), sizedText("b", "也短", 80)]);
     expect(changed).toBe(false);
     expect(at("b").top).toBe(80);
+  });
+
+  it("图片下面的说明留白变宽，卡片变高了，下面的让开，图本身不动；存过以后不再动", async () => {
+    const first = await open([
+      {
+        _: "FileCardNode",
+        uuid: "picture",
+        title: "图",
+        sourcePath: "a.png",
+        fileKind: "image",
+        caption: "说明",
+        collisionBox: { _: "CollisionBox", shapes: [rect(box(0, 0, 300, 160)), rect(box(0, 160, 300, 31))] },
+      },
+      sizedText("below", "下面的", 200),
+    ]);
+    expect(first.changed).toBe(true);
+    const [picture] = first.project.stage as FileCardNode[];
+    expect(picture.rectangle).toEqual(new Rectangle(Vector.getZero(), new Vector(300, 160)));
+    expect(first.at("picture").height).toBe(160 + 36);
+    expect(first.at("below").top).toBe(first.at("picture").bottom + 9);
+
+    const second = await open(JSON.parse(JSON.stringify(serialize(first.project.stage))));
+    expect(second.changed).toBe(false);
+    for (const { uuid } of first.project.stage) expect(second.at(uuid)).toEqual(first.at(uuid));
   });
 
   it("折叠的组：看得见的小框留在原处，不跟着里面变高的内容跑", async () => {

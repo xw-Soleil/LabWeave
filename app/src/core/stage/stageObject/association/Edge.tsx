@@ -55,8 +55,8 @@ export abstract class Edge extends ConnectableAssociation {
    * 但对于图片节点，如果rate是精确值（不是旧的默认值），则直接使用内部位置
    */
   get bodyLine(): Line {
-    const sourceRectangle = this.source.connectionRectangle;
-    const targetRectangle = this.target.connectionRectangle;
+    const sourceRectangle = this.source.connectionRectangleAt(this.sourceRectangleRate);
+    const targetRectangle = this.target.connectionRectangleAt(this.targetRectangleRate);
 
     const cached = this.bodyLineCache;
     if (
@@ -122,13 +122,15 @@ export abstract class Edge extends ConnectableAssociation {
    * 获取该连线的起始点位置对应的世界坐标
    */
   get sourceLocation(): Vector {
-    return this.source.connectionRectangle.getInnerLocationByRateVector(this.sourceRectangleRate);
+    const rate = this.sourceRectangleRate;
+    return this.source.connectionRectangleAt(rate).getInnerLocationByRateVector(rate);
   }
   /**
    * 获取该连线的终止点位置对应的世界坐标
    */
   get targetLocation(): Vector {
-    return this.target.connectionRectangle.getInnerLocationByRateVector(this.targetRectangleRate);
+    const rate = this.targetRectangleRate;
+    return this.target.connectionRectangleAt(rate).getInnerLocationByRateVector(rate);
   }
 
   @serializable

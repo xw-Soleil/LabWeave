@@ -5,7 +5,7 @@ import { Effect } from "@/core/service/feedbackService/effectEngine/effectObject
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { Color, ProgressNumber, Vector } from "@graphif/data-structures";
-import { CubicBezierCurve, Line, SymmetryCurve } from "@graphif/shapes";
+import { Line, SymmetryCurve } from "@graphif/shapes";
 // import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
 import { Project, service } from "@/core/Project";
 import { EdgeRendererClass } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass";
@@ -299,12 +299,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     const curveEndDirection = curve.endDirection.normalize();
     // 箭头尖端精确落在节点边缘
     const arrowTip = end.clone();
-    // 曲线终点应该在箭头尾部
-    // 箭头尾部距离箭头尖端是 arrowSize/2，方向是外侧方向
-    const adjustedEnd = arrowTip.add(curveEndDirection.multiply(arrowSize / 2));
-
-    const adjustedBezier = new CubicBezierCurve(bezier.start, bezier.ctrlPt1, bezier.ctrlPt2, adjustedEnd);
-    const lineBody = SvgUtils.bezierCurve(adjustedBezier, edgeColor, 2);
+    const lineBody = SvgUtils.bezierCurve(bezier, edgeColor, 2);
 
     const textNode = edgeLabelSvg(this.project, edge, edge.textCenter);
 
@@ -420,10 +415,8 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     if (arrowType === "hollow-triangle" || arrowType === "filled-triangle") {
       const triSize = size * 1.8;
       curveEndOffset = -triSize; // 往外走，让曲线终点停在三角形底边处
-    } else if (arrowType === "hollow-diamond" || arrowType === "filled-diamond") {
-      curveEndOffset = 0; // 菱形在 source 端，target 端无装饰，直接连到节点边缘
     } else {
-      curveEndOffset = size / -2; // default（燕尾）：往外推 size/2
+      curveEndOffset = 0; // 默认箭头是两笔，线一直连到尖端；菱形在 source 端，target 端无装饰
     }
     curve.end = curve.end.subtract(curve.endDirection.multiply(curveEndOffset));
 

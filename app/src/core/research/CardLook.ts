@@ -1,5 +1,6 @@
 import type { Project } from "@/core/Project";
 import type { StageStyle } from "@/core/service/feedbackService/stageStyle/stageStyle";
+import { superellipseRect } from "@/utils/superellipse";
 import { Color, colorInvert, LruCache, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 
@@ -202,4 +203,30 @@ export function renderCard(
   }
   const border = borderStyle === "none" ? Color.Transparent : look.border;
   project.shapeRenderer.renderRect(rect, look.fill, border, borderWidth, radius);
+}
+
+/** 图的四角可能有内容，圆角比别的卡片小 */
+export const pictureRadius = (project: Project): number =>
+  Math.min(cornerRadius(project), 8 * project.camera.currentScale);
+
+/** 画一张卡片和里面的内容：内容裁在圆角里面；铺到边上的图会盖住边线，画完再描一遍 */
+export function renderFilledCard(
+  project: Project,
+  rect: Rectangle,
+  look: CardLook,
+  { radius = cornerRadius(project), borderWidth = borderWidthOf(project) }: Omit<CardShape, "borderStyle">,
+  renderContent: () => void,
+): void {
+  renderCard(project, rect, look, { radius, borderWidth });
+  const { ctx } = project.canvas;
+  ctx.save();
+  try {
+    ctx.beginPath();
+    superellipseRect(ctx, rect.location.x, rect.location.y, rect.size.x, rect.size.y, radius);
+    ctx.clip();
+    renderContent();
+  } finally {
+    ctx.restore();
+  }
+  project.shapeRenderer.renderRect(rect, Color.Transparent, look.border, borderWidth, radius);
 }

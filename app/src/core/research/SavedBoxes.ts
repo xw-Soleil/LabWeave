@@ -4,7 +4,7 @@ import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import type { Box } from "./OverlapResolver";
 
-/** 文件里存的位置和大小：文字框和分组，按 uuid */
+/** 文件里存的位置和大小：文字框、文件卡片和分组，按 uuid */
 export type SavedBoxes = ReadonlyMap<string, Box>;
 
 /** 要在 deserialize 之前读：它会就地改掉这份数据 */
@@ -15,9 +15,9 @@ export function readSavedBoxes(stage: unknown): SavedBoxes {
     if (Array.isArray(value)) return value.forEach(visit);
     const object = value as Record<string, unknown>;
     if (typeof object.uuid === "string") {
-      // LatexNode 是旧的公式卡片，打开后变成文字框
-      const isText = object._ === "TextNode" || object._ === "LatexNode";
-      const box = isText
+      // LatexNode 是旧的公式卡片，打开后变成文字框；FileCardNode 里图片带的说明，打开时也重新量
+      const isMeasured = object._ === "TextNode" || object._ === "LatexNode" || object._ === "FileCardNode";
+      const box = isMeasured
         ? savedBox(object.collisionBox)
         : object._ === "Section"
           ? // 从更早的 JSON 文件转过来的分组，框写在 collisionBox 里

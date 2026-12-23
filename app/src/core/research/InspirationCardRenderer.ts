@@ -1,49 +1,44 @@
 import type { Project } from "@/core/Project";
-import {
-  BADGE_HEIGHT,
-  badgeWidth,
-  neutralBadge,
-  renderBadge,
-  tintedBadge,
-} from "@/core/render/canvas2d/entityRenderer/FileCardRenderer";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
 import type { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
-import { superellipseRect } from "@/utils/superellipse";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
-import { cardLookOf, cornerRadius, renderCard } from "./CardLook";
-import { tagHue } from "./Inspiration";
+import { cardLookOf, renderFilledCard, type CardLook } from "./CardLook";
+import {
+  cardInkOf,
+  cardTextLines,
+  isCardKind,
+  MARK_GAP,
+  MARK_HEIGHT,
+  quietInk,
+  renderCardDivider,
+  renderCardMark,
+  renderCardText,
+  renderSmallText,
+  smallTextWidth,
+  type CardInk,
+} from "./CardMarks";
 
 /*
- * 白板上的灵感卡片，照灵感库里的卡片画：上面是封面（自己的图或链接的封面），下面是种类、文字，
- * 出处和标签贴在底下。尺寸都是世界坐标，按 280×260 的卡片排。
+ * 白板上的灵感卡片：上面是封面（自己的图或链接的封面），下面是种类、文字，出处和标签写在最底下一行。
+ * 尺寸都是世界坐标，按 280×260 的卡片排。
  */
-const PADDING = 12;
+const SIDE = 15;
+const TOP = 13;
+const GAP = 5;
 export const COVER_HEIGHT = 124;
-const BADGE_GAP = 10;
-const TITLE_GAP = 8;
-const TITLE_FONT_SIZE = 14;
+const TITLE_FONT_SIZE = 15;
+const TITLE_LINE = 22;
 const TITLE_FONT_WEIGHT = "600";
-const TITLE_LINE_HEIGHT = 1.35;
 const TITLE_MAX_LINES = 2;
-const BODY_GAP = 4;
-const BODY_FONT_SIZE = 12;
-const BODY_LINE_HEIGHT = 1.45;
-const SOURCE_FONT_SIZE = 11;
-const SOURCE_HEIGHT = 15;
-const ROW_GAP = 6;
-const TAG_GAP = 4;
+const BODY_FONT_SIZE = 13;
+const BODY_LINE = 20;
+/** 出处、标签一个个之间隔多远 */
+const FOOT_GAP = 10;
 const HINT_FONT_SIZE = 11;
 const HINT_GAP = 8;
-
-/** 和灵感库里种类的颜色一样（主题里的 chart-3、chart-4、chart-2） */
-const KIND_HUES: Record<string, Color> = {
-  idea: new Color(245, 158, 11),
-  question: new Color(168, 85, 247),
-  todo: new Color(16, 185, 129),
-};
 
 const text = (key: string, options?: Record<string, unknown>) =>
   i18next.t(`inspiration.${key}`, { ns: "research", ...options, interpolation: { escapeValue: false } });
@@ -55,78 +50,53 @@ export function splitCardText(value: string): { title: string; body: string } {
 }
 
 /** 各块从卡片左上角往下多远；放不下的行数是 0 */
-export function inspirationCardLayout(project: Project, card: InspirationCardNode) {
-  const rect = card.rectangle;
-  const innerWidth = rect.size.x - PADDING * 2;
-  const top = card.attachmentId ? COVER_HEIGHT : 0;
-  const badgeTop = top + BADGE_GAP;
-  const titleTop = badgeTop + BADGE_HEIGHT + TITLE_GAP;
-  let bottom = rect.size.y - PADDING;
-  const tagsTop = card.tags.length ? bottom - BADGE_HEIGHT : undefined;
-  if (tagsTop !== undefined) bottom = tagsTop - ROW_GAP;
-  const sourceTop = card.source ? bottom - SOURCE_HEIGHT : undefined;
-  if (sourceTop !== undefined) bottom = sourceTop - ROW_GAP;
+function layoutCard(project: Project, card: InspirationCardNode) {
+  const { size } = card.rectangle;
+  const innerWidth = size.x - SIDE * 2;
+  const markTop = card.attachmentId ? COVER_HEIGHT + TOP - 2 : TOP;
+  const titleTop = markTop + MARK_HEIGHT + GAP;
+  const footTop = card.source || card.tags.length ? size.y - TOP - MARK_HEIGHT : undefined;
+  const bottom = footTop === undefined ? size.y - TOP : footTop - GAP;
   const { title, body } = splitCardText(card.text);
-  const titleLine = TITLE_FONT_SIZE * TITLE_LINE_HEIGHT;
-  const titleRoom = Math.max(0, Math.min(TITLE_MAX_LINES, Math.floor((bottom - titleTop + 0.5) / titleLine)));
-  const titleLines = title
-    ? project.textRenderer.layoutClampedLines(
-        title,
-        TITLE_FONT_SIZE,
-        innerWidth,
-        titleRoom,
-        undefined,
-        TITLE_FONT_WEIGHT,
-      ).length
-    : 0;
-  const bodyTop = titleTop + titleLines * titleLine + BODY_GAP;
-  const bodyLines = body ? Math.max(0, Math.floor((bottom - bodyTop + 0.5) / (BODY_FONT_SIZE * BODY_LINE_HEIGHT))) : 0;
-  return {
-    innerWidth,
-    badgeTop,
-    title,
-    titleTop,
-    titleRoom,
-    body,
-    bodyTop,
-    bodyLines,
-    sourceTop,
-    tagsTop,
+  const titleShape = {
+    fontSize: TITLE_FONT_SIZE,
+    lineHeight: TITLE_LINE,
+    width: innerWidth,
+    maxLines: Math.max(0, Math.min(TITLE_MAX_LINES, Math.floor((bottom - titleTop + 0.5) / TITLE_LINE))),
+    weight: TITLE_FONT_WEIGHT,
   };
+  const titleLines = title ? cardTextLines(project, title, titleShape).length : 0;
+  const bodyTop = titleTop + titleLines * TITLE_LINE + (titleLines ? GAP : 0);
+  const bodyShape = {
+    fontSize: BODY_FONT_SIZE,
+    lineHeight: BODY_LINE,
+    width: innerWidth,
+    maxLines: Math.max(0, Math.floor((bottom - bodyTop + 0.5) / BODY_LINE)),
+  };
+  return { innerWidth, markTop, title, titleTop, titleShape, body, bodyTop, bodyShape, footTop };
 }
 
 export function renderInspirationCard(project: Project, card: InspirationCardNode): void {
   card.ensureCover();
-  const { CollideBoxSelected } = project.stageStyleManager.currentStyle;
-  const viewRect = project.renderer.transformWorld2View(card.rectangle);
-  const radius = cornerRadius(project);
-  const look = cardLookOf(project, card.color);
-  const hideContent = Settings.protectingPrivacy;
-  renderCard(project, viewRect, look);
-
-  const ctx = project.canvas.ctx;
-  ctx.save();
-  try {
-    ctx.beginPath();
-    superellipseRect(ctx, viewRect.location.x, viewRect.location.y, viewRect.size.x, viewRect.size.y, radius);
-    ctx.clip();
-    if (card.attachmentId) renderCover(project, card, look.text, hideContent);
-    renderContent(project, card, look.text, hideContent);
-  } finally {
-    ctx.restore();
+  const look = cardInkOf(project, card, cardLookOf(project, card.color));
+  renderFilledCard(project, project.renderer.transformWorld2View(card.rectangle), look, {}, () => {
+    if (card.attachmentId) renderCover(project, card, look);
+    renderContent(project, card, look);
+  });
+  if (card.isSelected) {
+    project.collisionBoxRenderer.render(card.collisionBox, project.stageStyleManager.currentStyle.CollideBoxSelected);
   }
-  if (card.isSelected) project.collisionBoxRenderer.render(card.collisionBox, CollideBoxSelected);
   renderHoverState(project, card);
 }
 
 /** 封面铺满卡片上面那一块，多出来的裁掉；还没解出来、开着隐私保护时是一块浅灰 */
-function renderCover(project: Project, card: InspirationCardNode, textColor: Color, hideContent: boolean) {
+function renderCover(project: Project, card: InspirationCardNode, look: CardLook) {
   const rect = card.rectangle;
   const area = new Rectangle(rect.location, new Vector(rect.size.x, COVER_HEIGHT));
   const viewArea = project.renderer.transformWorld2View(area);
   const bitmap = card.bitmap;
-  if (hideContent || !bitmap || bitmap.width === 0 || bitmap.height === 0) {
-    project.shapeRenderer.renderRect(viewArea, textColor.toNewAlpha(0.06), Color.Transparent, 0, 0);
+  if (Settings.protectingPrivacy || !bitmap || bitmap.width === 0 || bitmap.height === 0) {
+    project.shapeRenderer.renderRect(viewArea, look.text.toNewAlpha(0.06), Color.Transparent, 0, 0);
     return;
   }
   const ctx = project.canvas.ctx;
@@ -146,101 +116,70 @@ function renderCover(project: Project, card: InspirationCardNode, textColor: Col
   } finally {
     ctx.restore();
   }
-  // 封面和下面的字之间一条细线，白底的图不至于和卡片糊在一起
-  project.shapeRenderer.renderRect(
-    new Rectangle(
-      project.renderer.transformWorld2View(new Vector(rect.left, rect.top + COVER_HEIGHT)),
-      new Vector(viewArea.size.x, Math.max(1, project.camera.currentScale)),
-    ),
-    textColor.toNewAlpha(0.12),
-    Color.Transparent,
-    0,
-    0,
-  );
+  // 白底的封面不至于和下面的字糊在一起
+  renderCardDivider(project, area.leftBottom, area.size.x, look);
 }
 
-function renderContent(project: Project, card: InspirationCardNode, textColor: Color, hideContent: boolean) {
-  const cameraScale = project.camera.currentScale;
-  if (TITLE_FONT_SIZE * cameraScale <= Settings.ignoreTextNodeTextRenderLessThanFontSize) return;
-  const origin = card.rectangle.location;
-  const toView = (x: number, y: number) => project.renderer.transformWorld2View(origin.add(new Vector(x, y)));
-  const layout = inspirationCardLayout(project, card);
-  const hue = KIND_HUES[card.kind] ?? KIND_HUES.idea;
+function renderContent(project: Project, card: InspirationCardNode, look: CardInk) {
+  const at = (x: number, y: number) => card.rectangle.location.add(new Vector(x, y));
+  const layout = layoutCard(project, card);
+  const kind = isCardKind(card.kind) ? card.kind : "idea";
 
-  const kindWidth = renderBadge(
-    project,
-    text(`kinds.${KIND_HUES[card.kind] ? card.kind : "idea"}`),
-    origin.add(new Vector(PADDING, layout.badgeTop)),
-    tintedBadge(hue, textColor),
-  );
+  const markWidth = renderCardMark(project, kind, text(`kinds.${kind}`), at(SIDE, layout.markTop), look);
   if (card.done) {
-    renderBadge(
-      project,
-      text("board.done"),
-      origin.add(new Vector(PADDING + kindWidth + TAG_GAP, layout.badgeTop)),
-      neutralBadge(textColor),
-    );
+    renderSmallText(project, text("board.done"), at(SIDE + markWidth + MARK_GAP, layout.markTop), look);
   }
-  if (hideContent) return;
+  if (Settings.protectingPrivacy) return;
 
-  const ink = card.done ? textColor.toNewAlpha(0.55) : textColor;
+  const ink = card.done ? look.text.toNewAlpha(0.55) : look.text;
   const title = layout.title || (layout.body ? "" : text("board.untitled"));
-  if (title && layout.titleRoom > 0) {
-    project.textRenderer.renderClampedMultiLineText(
-      title,
-      toView(PADDING, layout.titleTop),
-      TITLE_FONT_SIZE * cameraScale,
-      layout.innerWidth * cameraScale,
-      layout.title ? ink : textColor.toNewAlpha(0.5),
-      TITLE_LINE_HEIGHT,
-      layout.titleRoom,
-      undefined,
-      TITLE_FONT_WEIGHT,
-    );
-  }
-  if (layout.body && layout.bodyLines > 0) {
-    project.textRenderer.renderClampedMultiLineText(
-      // 卡片只放得下几行，不必每帧拿整段去折行
-      layout.body.slice(0, 600),
-      toView(PADDING, layout.bodyTop),
-      BODY_FONT_SIZE * cameraScale,
-      layout.innerWidth * cameraScale,
-      ink.toNewAlpha(ink.a * 0.75),
-      BODY_LINE_HEIGHT,
-      layout.bodyLines,
-    );
-  }
-  if (layout.sourceTop !== undefined) {
-    project.textRenderer.renderFittedText(
-      card.source,
-      toView(PADDING, layout.sourceTop + (SOURCE_HEIGHT - SOURCE_FONT_SIZE) / 2),
-      SOURCE_FONT_SIZE * cameraScale,
-      layout.innerWidth * cameraScale,
-      textColor.toNewAlpha(0.55),
-    );
-  }
-  if (layout.tagsTop !== undefined) {
-    // 一行放得下几个放几个，剩下的写成「+N」
-    let left = PADDING;
-    const right = card.rectangle.size.x - PADDING;
-    card.tags.forEach((tag, index) => {
-      if (left < 0) return;
-      const label = `#${tag}`;
-      const rest = card.tags.length - index - 1;
-      const more = rest > 0 ? badgeWidth(`+${rest}`) + TAG_GAP : 0;
-      if (left + badgeWidth(label) + more > right) {
-        renderBadge(project, `+${rest + 1}`, origin.add(new Vector(left, layout.tagsTop!)), neutralBadge(textColor));
-        left = -1;
-        return;
-      }
-      left +=
-        renderBadge(
-          project,
-          label,
-          origin.add(new Vector(left, layout.tagsTop!)),
-          tintedBadge(Color.fromHex(tagHue(tag)), textColor),
-        ) + TAG_GAP;
+  if (title && layout.titleShape.maxLines > 0) {
+    renderCardText(project, title, at(SIDE, layout.titleTop), look, {
+      ...layout.titleShape,
+      color: layout.title ? ink : look.text.toNewAlpha(0.5),
     });
+  }
+  if (layout.body && layout.bodyShape.maxLines > 0) {
+    // 卡片只放得下几行，不必每帧拿整段去折行
+    renderCardText(project, layout.body.slice(0, 600), at(SIDE, layout.bodyTop), look, {
+      ...layout.bodyShape,
+      color: card.done ? ink : quietInk(look),
+    });
+  }
+  if (layout.footTop !== undefined) renderFoot(project, card, look, at(SIDE, layout.footTop), layout.innerWidth);
+}
+
+/** 放得下几个标签放几个，剩下的写成「+N」。返回要写的字和一共多宽 */
+function fitTags(tags: readonly string[], room: number): { labels: string[]; width: number } {
+  const labels: string[] = [];
+  let width = 0;
+  for (const [index, tag] of tags.entries()) {
+    const label = `#${tag}`;
+    const next = width + (index > 0 ? FOOT_GAP : 0) + smallTextWidth(label);
+    const rest = tags.length - index - 1;
+    const more = rest > 0 ? FOOT_GAP + smallTextWidth(`+${rest}`) : 0;
+    if (next + more > room) {
+      const left = `+${rest + 1}`;
+      return { labels: [...labels, left], width: width + (index > 0 ? FOOT_GAP : 0) + smallTextWidth(left) };
+    }
+    labels.push(label);
+    width = next;
+  }
+  return { labels, width };
+}
+
+/** 最底下一行：出处，后面跟着标签。都放不下时各占一半，出处写不下的省略 */
+function renderFoot(project: Project, card: InspirationCardNode, look: CardInk, location: Vector, room: number) {
+  const sourceWidth = card.source ? smallTextWidth(card.source) : 0;
+  const gap = card.source && card.tags.length ? FOOT_GAP : 0;
+  const tags = fitTags(card.tags, card.source ? Math.max(room / 2, room - sourceWidth) - gap : room);
+  const sourceRoom = Math.min(sourceWidth, room - tags.width - gap);
+  // 正好放得下时，不因为取整少了一点点就省略
+  if (card.source) renderSmallText(project, card.source, location, look, { room: sourceRoom + 0.5 });
+  let left = sourceRoom + gap;
+  for (const label of tags.labels) {
+    renderSmallText(project, label, location.add(new Vector(left, 0)), look);
+    left += smallTextWidth(label) + FOOT_GAP;
   }
 }
 

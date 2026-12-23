@@ -3,7 +3,6 @@ import { Line, Rectangle } from "@graphif/shapes";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
 import { getMultiLineTextSize } from "@/utils/font";
 import { Project } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
@@ -355,7 +354,7 @@ export class ArcEdge extends Edge {
   }
 
   get textFontSize(): number {
-    return this.labelFontSize ?? Renderer.FONT_SIZE * (this.edgeWidth / 2);
+    return this.labelFontSize ?? ArcEdge.LABEL_FONT_SIZE * (this.edgeWidth / 2);
   }
 
   get textRectangle(): Rectangle {

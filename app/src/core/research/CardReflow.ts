@@ -2,10 +2,10 @@ import type { Project } from "@/core/Project";
 import { CopyEngineUtils } from "@/core/service/dataManageService/copyEngine/copyEngineUtils";
 import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
 import { Section } from "@/core/stage/stageObject/entity/Section";
-import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { getTextSize } from "@/utils/font";
 import { Vector } from "@graphif/data-structures";
 import type { Box } from "./OverlapResolver";
@@ -268,7 +268,7 @@ export function changeCards(project: Project, change: () => [piece: Entity, whol
 }
 
 /**
- * 白板读进来以后跑一次。返回再存盘会不会换掉文件里旧的排法：有文字框和文件里存的不一样大，或者还量不出多大。
+ * 白板读进来以后跑一次。返回再存盘会不会换掉文件里旧的排法：有卡片和文件里存的不一样大，或者还量不出多大。
  * 不能放进 deserialize：撤销、粘贴也走那里，那时候不该挪东西。
  */
 export async function reflowOpenedBoard(project: Project, saved: SavedBoxes): Promise<boolean> {
@@ -278,8 +278,9 @@ export async function reflowOpenedBoard(project: Project, saved: SavedBoxes): Pr
   const unmeasured = await project.getService("inlineMath")?.whenMeasured(10_000);
   if (unmeasured?.length) keepSavedSizes(project, saved, unmeasured);
   const entities = stageManager.getEntities();
+  for (const entity of entities) if (entity instanceof FileCardNode) entity.refitCaption();
   const resized = entities.some((entity) => {
-    const old = entity instanceof TextNode && saved.get(entity.uuid);
+    const old = !(entity instanceof Section) && saved.get(entity.uuid);
     if (!old) return false;
     const { size } = entity.collisionBox.getRectangle();
     return Math.abs(size.x - old.right + old.left) > SAME || Math.abs(size.y - old.bottom + old.top) > SAME;
