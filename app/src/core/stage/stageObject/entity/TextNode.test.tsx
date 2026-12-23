@@ -67,6 +67,7 @@ vi.mock("@/core/service/Settings", () => ({
 import { TextRenderer } from "@/core/render/canvas2d/basicRenderer/textRenderer";
 import { TextNodeRenderer } from "@/core/render/canvas2d/entityRenderer/textNode/TextNodeRenderer";
 import { richTextSvg } from "@/core/research/RichTextSvg";
+import { textNodeEditorOf } from "@/core/research/TextNodeEditor";
 import { ControllerUtils } from "@/core/service/controlService/controller/concrete/utilsControl";
 import { TextNodeSmartTools } from "@/core/service/dataManageService/textNodeSmartTools";
 import { HistoryManager } from "@/core/stage/stageManager/StageHistoryManager";
@@ -97,7 +98,9 @@ describe("TextNode horizontal alignment and typography", () => {
     expect(restored.fontScaleLevel).toBe(2);
   });
 
-  it("aligns multi-line text consistently on Canvas, DOM textarea editor, and SVG export", () => {
+  it("aligns multi-line text consistently on Canvas, in the editor over it, and in SVG export", () => {
+    // jsdom 不排版，没有这个方法
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
     const translates: number[] = [];
     const ctx = {
       textBaseline: "middle",
@@ -110,10 +113,10 @@ describe("TextNode horizontal alignment and typography", () => {
       scale: vi.fn(),
       fillText: vi.fn(),
     };
-    const capturedStyles: Partial<CSSStyleDeclaration>[] = [];
     const project = {
       canvas: {
         ctx,
+        element: document.body.appendChild(document.createElement("canvas")),
         viewToClientScale: () => new Vector(1, 1),
         viewToClient: (v: Vector) => v,
       },
@@ -136,60 +139,56 @@ describe("TextNode horizontal alignment and typography", () => {
       keyboardOnlyEngine: { isOpenning: () => false },
       syncAssociationManager: { syncFrom: vi.fn(), getSyncSiblings: () => [] },
       sectionMethods: { isEntityCoveredByBigTitleSection: () => false },
-      inputElement: {
-        textarea: vi.fn((_text: string, _onChange: unknown, style: Partial<CSSStyleDeclaration>) => {
-          capturedStyles.push(style);
-          return new Promise<string>(() => {});
-        }),
-      },
       textRenderer: null as unknown as TextRenderer,
       textNodeRenderer: null as unknown as TextNodeRenderer,
     };
     project.textRenderer = new TextRenderer(project as never);
     project.textNodeRenderer = new TextNodeRenderer(project as never);
 
-    // 第一行宽 6 * 16 = 96，第二行宽 2 * 16 = 32；padding = 14，框总宽 96 + 28 = 124（x: 100..224）
+    // 第一行宽 6 * 16 = 96，第二行宽 2 * 16 = 32；左右各留 28、上下各留 20，框总宽 96 + 56 = 152（x: 100..252）
     const node = new TextNode(project as never, {
       text: "ABCDEF\nGH",
       collisionBox: new CollisionBox([new Rectangle(new Vector(100, 50), new Vector(0, 0))]),
     });
-    expect(node.rectangle.size.x).toBe(124);
+    expect(node.rectangle.size).toEqual(new Vector(152, 2 * 48 + 40));
 
-    // 1. 靠左：两行都从 100 + 14 = 114 开始
+    // 1. 靠左：两行都从 100 + 28 = 128 开始
     translates.length = 0;
     project.textNodeRenderer.renderTextNode(node);
-    expect(translates).toEqual([114, 114]);
+    expect(translates).toEqual([128, 128]);
 
-    // 2. 居中：第二行偏移 (96 - 32) / 2 = 32 -> 114 + 32 = 146
+    // 2. 居中：第二行偏移 (96 - 32) / 2 = 32 -> 128 + 32 = 160
     node.setTextAlign("center");
     node.setBold(true);
     translates.length = 0;
     project.textNodeRenderer.renderTextNode(node);
-    expect(translates).toEqual([114, 146]);
+    expect(translates).toEqual([128, 160]);
 
-    // DOM 编辑输入框同步拿到 textAlign 与 fontWeight
+    // 改字的编辑层压在框上，对齐、粗细、留白都跟着框
     new ControllerUtils(project as never).editTextNode(node);
-    expect(capturedStyles.at(-1)).toMatchObject({
-      textAlign: "center",
-      fontWeight: "bold",
-    });
-    node.isEditing = false;
+    const { style } = document.getElementById("pg-text-editor")!;
+    expect([style.left, style.top].map(parseFloat)).toEqual([100, 50]);
+    expect([style.textAlign, style.fontWeight]).toEqual(["center", "bold"]);
+    expect(style.getPropertyValue("--pg-box-padding")).toBe("20.00px 28.00px");
+    textNodeEditorOf(node)!.finish();
+    expect(document.getElementById("pg-text-editor")).toBeNull();
+    expect(node.isEditing).toBe(false);
 
-    // SVG 导出在框中心 x = 100 + 124 / 2 = 162 处使用 text-anchor="middle"
+    // SVG 导出在框中心 x = 100 + 152 / 2 = 176 处使用 text-anchor="middle"
     const centerSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
     expect(centerSvg).toContain('text-anchor="middle"');
-    expect(centerSvg).toContain('x="162.0"');
+    expect(centerSvg).toContain('x="176.0"');
     expect(centerSvg).toContain('font-weight="bold"');
 
-    // 3. 靠右：第二行偏移 96 - 32 = 64 -> 114 + 64 = 178；SVG 导出在 x = 224 - 14 = 210 处使用 text-anchor="end"
+    // 3. 靠右：第二行偏移 96 - 32 = 64 -> 128 + 64 = 192；SVG 导出在 x = 252 - 28 = 224 处使用 text-anchor="end"
     node.setTextAlign("right");
     translates.length = 0;
     project.textNodeRenderer.renderTextNode(node);
-    expect(translates).toEqual([114, 178]);
+    expect(translates).toEqual([128, 192]);
 
     const rightSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
     expect(rightSvg).toContain('text-anchor="end"');
-    expect(rightSvg).toContain('x="210.0"');
+    expect(rightSvg).toContain('x="224.0"');
 
     // 居中的列表：圆点和字各放各的位置，空隙还在
     node.setTextAlign("center");
@@ -207,9 +206,9 @@ describe("TextNode horizontal alignment and typography", () => {
     node.setBold(false);
     node.rename(`# 方法\n先**切碎**\n${"长".repeat(45)}`);
     const svg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
-    expect(svg).toContain('<tspan x="114.0" font-size="44" font-weight="bold">方法</tspan>');
+    expect(svg).toContain('<tspan x="128.0" font-size="44" font-weight="bold">方法</tspan>');
     expect(svg).toContain(
-      '<tspan x="114.0" font-size="32">先</tspan><tspan x="130.0" font-size="32" font-weight="bold">切碎</tspan>',
+      '<tspan x="128.0" font-size="32">先</tspan><tspan x="144.0" font-size="32" font-weight="bold">切碎</tspan>',
     );
     expect(svg.match(/长+/g)?.map((line) => line.length)).toEqual([40, 5]);
   });

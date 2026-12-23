@@ -1,5 +1,6 @@
 import { splitFileName } from "@/components/ui/file-name";
 import type { Project } from "@/core/Project";
+import { borderWidthOf, cardLookOf, cornerRadius, renderCard, type CardLook } from "@/core/research/CardLook";
 import { cardText, joinPdfLines, stripExtension } from "@/core/research/FileCardContent";
 import { fileNameOf, resolveFileCardPath, scheduleFileCardMissingCheck } from "@/core/research/FileCardFactory";
 import { captionFontSize, captionLineHeight, captionPadding } from "@/core/research/ImageCardCaption";
@@ -11,12 +12,11 @@ import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { getTextSize } from "@/utils/font";
 import { superellipseRect } from "@/utils/superellipse";
-import { Color, colorInvert, mixColors, Vector } from "@graphif/data-structures";
+import { Color, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 
 // 以下尺寸都是世界坐标，按 280x200 的卡片排版
 const PADDING = 12;
-const CORNER_RADIUS = 10;
 const BADGE_TOP = 11;
 export const BADGE_HEIGHT = 18;
 const BADGE_RADIUS = 4;
@@ -197,8 +197,8 @@ export function renderFileCard(project: Project, card: FileCardNode): void {
   card.ensureCaptionLayout();
   scheduleFileCardMissingCheck(project, card);
 
-  // PDF 里框下来的图和图片卡片一个画法；圈下来的字没有图，画成引文
-  if ((card.fileKind === "image" || card.pdfPage > 0) && card.bitmap && !Settings.protectingPrivacy) {
+  // PDF 里圈下来的字没有图，画成引文
+  if (card.bitmap && showsAsImage(card)) {
     renderImageCard(project, card, card.bitmap);
   } else if (card.pdfPage > 0 && !card.attachmentId) {
     renderQuoteCard(project, card);
@@ -214,8 +214,19 @@ function renderCardOutline(project: Project, card: FileCardNode, color: Color) {
   project.collisionBoxRenderer.render(
     card.captionRectangle ? new CollisionBox([card.collisionBox.getRectangle()]) : card.collisionBox,
     color,
+    false,
+    showsAsImage(card) ? imageRadius(project) : cornerRadius(project),
   );
 }
+
+/** 图片卡片整张就是图：PDF 里框下来的图和它一个画法 */
+const showsAsImage = (card: FileCardNode) =>
+  (card.fileKind === "image" || card.pdfPage > 0) && !!card.bitmap && !Settings.protectingPrivacy;
+
+/** 图的四角可能有内容，圆角比别的卡片小 */
+const imageRadius = (project: Project) => Math.min(cornerRadius(project), 8 * project.camera.currentScale);
+
+const missingLook = (look: CardLook): CardLook => ({ ...look, border: MISSING_COLOR });
 
 /** 图片下面的说明：像论文里的图注，不压在图上，颜色比正文淡一点。没写就没有这一块 */
 function renderImageCaption(project: Project, card: FileCardNode) {
@@ -236,28 +247,24 @@ function renderImageCaption(project: Project, card: FileCardNode) {
 }
 
 function renderQuoteCard(project: Project, card: FileCardNode) {
-  const style = project.stageStyleManager.currentStyle;
   const cameraScale = project.camera.currentScale;
   const rect = card.rectangle;
   const viewRect = project.renderer.transformWorld2View(rect);
-  const radius = CORNER_RADIUS * cameraScale;
+  const radius = cornerRadius(project);
   const toView = (x: number, y: number) => project.renderer.transformWorld2View(rect.location.add(new Vector(x, y)));
   // 卡片颜色就是竖线的颜色：发上来时取的是那条高亮的颜色，之后用调色板改卡片颜色也跟着变
   const accent = card.color.a > 0 ? card.color.toSolid() : QUOTE_DEFAULT_ACCENT;
-  const textColor = style.StageObjectBorder;
-
+  const { fill, text: textColor } = cardLookOf(project, Color.Transparent);
+  const look = {
+    fill: mixColors(fill, accent, QUOTE_TINT),
+    border: mixColors(fill, mixColors(textColor, accent, 0.5), 0.28),
+    text: textColor,
+  };
+  if (card.missing) renderCard(project, viewRect, missingLook(look), { borderWidth: 3 * cameraScale });
+  else renderCard(project, viewRect, look);
   if (card.isSelected) {
-    project.collisionBoxRenderer.render(card.collisionBox, style.CollideBoxSelected);
+    renderCardOutline(project, card, project.stageStyleManager.currentStyle.CollideBoxSelected);
   }
-  // 先铺不透明的底色，再盖一层很淡的高亮色；直接用半透明色会透出白板的点阵
-  project.shapeRenderer.renderRect(viewRect, style.Background, Color.Transparent, 0, radius);
-  project.shapeRenderer.renderRect(
-    viewRect,
-    accent.toNewAlpha(QUOTE_TINT),
-    card.missing ? MISSING_COLOR : mixColors(textColor.toSolid(), accent, 0.5).toNewAlpha(0.28),
-    (card.missing ? 3 : 1) * cameraScale,
-    radius,
-  );
 
   const textWidth = rect.size.x - QUOTE_TEXT_LEFT - QUOTE_PADDING_X;
   const maxLines = Math.max(1, Math.floor((rect.size.y - quoteFrame + 0.5) / quoteLine));
@@ -317,8 +324,6 @@ function renderQuoteCard(project: Project, card: FileCardNode) {
   }
 }
 
-const IMAGE_CORNER_RADIUS = 8;
-
 /**
  * 图片卡片：整张图铺满卡片（卡片和图片比例不一致时居中、不裁切），不写类型和文件名，图上也不压别的字。
  */
@@ -327,11 +332,10 @@ function renderImageCard(project: Project, card: FileCardNode, bitmap: ImageBitm
   const cameraScale = project.camera.currentScale;
   const rect = card.rectangle;
   const viewRect = project.renderer.transformWorld2View(rect);
-  const radius = IMAGE_CORNER_RADIUS * cameraScale;
-
-  if (card.isSelected) {
-    renderCardOutline(project, card, style.CollideBoxSelected);
-  }
+  const radius = imageRadius(project);
+  const look = cardLookOf(project, card.color);
+  // 透明底的 PNG 下面是卡片底色，和白板的点阵分开
+  renderCard(project, viewRect, look, { radius });
 
   const ctx = project.canvas.ctx;
   ctx.save();
@@ -339,9 +343,6 @@ function renderImageCard(project: Project, card: FileCardNode, bitmap: ImageBitm
     ctx.beginPath();
     superellipseRect(ctx, viewRect.location.x, viewRect.location.y, viewRect.size.x, viewRect.size.y, radius);
     ctx.clip();
-    // 透明底的 PNG 下面垫一层卡片底色，和白板的点阵分开
-    ctx.fillStyle = (card.color.a > 0 ? card.color : style.Background).toString();
-    ctx.fill();
     // 预览图通常比画出来的大，缩小时用高质量插值，图表里的细线和小字不发毛
     ctx.imageSmoothingQuality = "high";
     const scale = Math.min(rect.size.x / bitmap.width, rect.size.y / bitmap.height);
@@ -360,10 +361,11 @@ function renderImageCard(project: Project, card: FileCardNode, bitmap: ImageBitm
     viewRect,
     Color.Transparent,
     card.missing ? MISSING_COLOR : style.StageObjectBorder.toNewAlpha(0.16),
-    (card.missing ? 3 : 1) * cameraScale,
+    card.missing ? 3 * cameraScale : borderWidthOf(project),
     radius,
   );
 
+  if (card.isSelected) renderCardOutline(project, card, style.CollideBoxSelected);
   if (card.isSelected && card.canResize) {
     const resizeHandleRect = card.getResizeHandleRect();
     const viewResizeHandleRect = new Rectangle(
@@ -382,41 +384,28 @@ function renderImageCard(project: Project, card: FileCardNode, bitmap: ImageBitm
 }
 
 function renderDocumentCard(project: Project, card: FileCardNode) {
-  const style = project.stageStyleManager.currentStyle;
-  const cameraScale = project.camera.currentScale;
-  const rect = card.rectangle;
-
-  if (card.isSelected) {
-    project.collisionBoxRenderer.render(card.collisionBox, style.CollideBoxSelected);
+  const viewRect = project.renderer.transformWorld2View(card.rectangle);
+  const radius = cornerRadius(project);
+  const look = cardLookOf(project, card.color);
+  if (card.missing) {
+    renderCard(project, viewRect, missingLook(look), { borderWidth: 3 * project.camera.currentScale });
+  } else {
+    renderCard(project, viewRect, look);
   }
-  const fillColor = card.color.a > 0 ? card.color : style.Background;
-  const textColor = card.color.a === 1 ? colorInvert(card.color) : style.StageObjectBorder;
-  const viewRect = project.renderer.transformWorld2View(rect);
-  project.shapeRenderer.renderRect(
-    viewRect,
-    fillColor,
-    card.missing ? MISSING_COLOR : style.StageObjectBorder,
-    (card.missing ? 3 : 2) * cameraScale,
-    CORNER_RADIUS * cameraScale,
-  );
 
   // 排版已经保证文字不出卡片；裁剪兜住取整字号、单个字比一行还宽这类边角情况
   const ctx = project.canvas.ctx;
   ctx.save();
   try {
     ctx.beginPath();
-    superellipseRect(
-      ctx,
-      viewRect.location.x,
-      viewRect.location.y,
-      viewRect.size.x,
-      viewRect.size.y,
-      CORNER_RADIUS * cameraScale,
-    );
+    superellipseRect(ctx, viewRect.location.x, viewRect.location.y, viewRect.size.x, viewRect.size.y, radius);
     ctx.clip();
-    renderCardContent(project, card, textColor);
+    renderCardContent(project, card, look.text);
   } finally {
     ctx.restore();
+  }
+  if (card.isSelected) {
+    renderCardOutline(project, card, project.stageStyleManager.currentStyle.CollideBoxSelected);
   }
 }
 

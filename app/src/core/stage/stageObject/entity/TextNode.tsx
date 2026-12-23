@@ -1,5 +1,6 @@
 import type { Project } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { TEXT_PADDING } from "@/core/research/CardLook";
 import { layoutRichText, type RichTextLayout, type RichTextLayoutOptions } from "@/core/research/RichTextLayout";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
@@ -120,7 +121,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
 
   public set isEditing(value: boolean) {
     this._isEditing = value;
-    // 编辑时框里是原文，退出后才排出标题、列表和公式，两种样子大小不同
+    // 编辑时符号都露出来、公式是原文，和平时的样子大小不同
     if (!value) this.fitToText();
     else if (this.resizeToText()) {
       // 只是打开来看，不推旁边的分组：退出时推走的不会自己回来
@@ -193,8 +194,8 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   /**
    * 动态内边距，与字体大小等比缩放
    */
-  public getPadding(): number {
-    return (this.fontSizeCache / Renderer.FONT_SIZE) * Renderer.NODE_PADDING;
+  public getPadding(): Vector {
+    return new Vector(TEXT_PADDING.x, TEXT_PADDING.y).multiply(this.fontSizeCache / Renderer.FONT_SIZE);
   }
 
   /**
@@ -202,13 +203,6 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
    */
   public getBorderWidth(): number {
     return (this.fontSizeCache / Renderer.FONT_SIZE) * 2;
-  }
-
-  /**
-   * 与其他节点共用圆角半径，避免字号改变外框风格。
-   */
-  public getBorderRadius(): number {
-    return Renderer.NODE_ROUNDED_RADIUS;
   }
 
   /**
@@ -293,17 +287,17 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   /** 文字一行最多能放多宽，不含内边距 */
   public get wrapWidth(): number {
     return this.sizeAdjust === "manual"
-      ? Math.max(TextNode.MIN_WIDTH, this.rectangle.size.x) - this.getPadding() * 2
+      ? Math.max(TextNode.MIN_WIDTH, this.rectangle.size.x) - this.getPadding().x * 2
       : TextNode.AUTO_WRAP_EM * this.getFontSize();
   }
 
-  /** 排版规则。纯文字和带公式的框共用一套；编辑时看到的是原文，不排标题和列表 */
+  /** 排版规则。纯文字和带公式的框共用一套；编辑时标题照样变大，只是 # 这些符号都看得见 */
   public get textLayoutOptions(): Omit<RichTextLayoutOptions, "segments" | "getMathMetrics"> {
     return {
       fontSize: this.getFontSize(),
       lineHeight: 1.5,
       maxWidth: this.wrapWidth,
-      markdown: !this.isEditing,
+      markdown: this.isEditing ? "source" : true,
       hug: this.sizeAdjust !== "manual",
       measureText: (text, fontSize, bold) => getTextSize(text, fontSize, this.fontFamily, this.getFontWeight(bold)).x,
     };
@@ -346,9 +340,9 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   private resizeToText(): boolean {
     if (this.project.inlineMath?.resize(this)) return false;
     const layout = this.getTextLayout();
-    const size = Vector.same(this.getPadding() * 2).add(
-      new Vector(this.sizeAdjust === "manual" ? this.wrapWidth : layout.width, layout.height),
-    );
+    const size = this.getPadding()
+      .multiply(2)
+      .add(new Vector(this.sizeAdjust === "manual" ? this.wrapWidth : layout.width, layout.height));
     // 没变就不动：拖动画布时会把所有框重新量一遍，不能每次都去推旁边的分组
     if (this.rectangle.size.equals(size)) return false;
     this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), size);
@@ -388,11 +382,11 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     return true;
   }
 
-  /** 右边外侧用来拖宽度的一条，在屏幕上大约 14 像素宽 */
+  /** 用来拖宽度的一条，压在右边线上，大半在框外：在屏幕上里面占 5 像素、外面占 9 像素 */
   getResizeHandleRect(): Rectangle {
     const rect = this.collisionBox.getRectangle();
-    const width = Math.min(25, 14 / this.project.camera.currentScale);
-    return new Rectangle(rect.rightTop, new Vector(width, rect.size.y));
+    const pixel = Math.min(25 / 14, 1 / this.project.camera.currentScale);
+    return new Rectangle(rect.rightTop.subtract(new Vector(5 * pixel, 0)), new Vector(14 * pixel, rect.size.y));
   }
 
   /**

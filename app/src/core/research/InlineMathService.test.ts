@@ -13,8 +13,13 @@ vi.mock("@/core/service/controlService/controller/concrete/utilsControlTools", (
   autoChangeTextNodeToReferenceBlock: vi.fn(),
   AutoCompleteManager: class {},
   LatexPreviewManager: class {
-    dismiss() {}
+    remove() {}
   },
+}));
+vi.mock("./TextNodeEditor", () => ({ openTextNodeEditor: vi.fn() }));
+vi.mock("./CardLook", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./CardLook")>()),
+  TEXT_PADDING: { x: 10, y: 10 },
 }));
 const fontSettings = vi.hoisted(() => ({ listeners: new Set<(value: string) => void>() }));
 vi.mock("@/core/service/Settings", () => {
@@ -93,6 +98,7 @@ import { ControllerUtils } from "@/core/service/controlService/controller/concre
 import { MathImageCache, renderMathImage, type MathImage, type MathImageRequest } from "./MathImage";
 import * as parsing from "./InlineMath";
 import * as layout from "./RichTextLayout";
+import { openTextNodeEditor } from "./TextNodeEditor";
 
 const formula = (source = "x"): MathImage => ({
   image: { source } as unknown as HTMLImageElement,
@@ -102,6 +108,9 @@ const formula = (source = "x"): MathImage => ({
   layout: { width: 32, height: 20, descent: 4 },
   layoutOffset: { x: 8, y: 20 },
 });
+// 换主题时整个对象都换掉，不是改里面的颜色
+const LIGHT = { Background: Color.White, StageObjectBorder: Color.Black };
+const DARK = { Background: Color.Black, StageObjectBorder: Color.White };
 const services: InlineMathService[] = [];
 beforeEach(() => {
   Settings.protectingPrivacy = false;
@@ -135,7 +144,7 @@ function setup(
     stageManager: { getTextNodes: () => project.stage },
     camera: { currentScale: 1 },
     renderer: { w: 2000, h: 2000, transformWorld2View: (point: Vector) => point.multiply(project.camera.currentScale) },
-    stageStyleManager: { currentStyle: { Background: Color.White } },
+    stageStyleManager: { currentStyle: LIGHT },
     autoComputeUtils: { isNameIsLogicNode: () => false },
     controller: { resetCountdownTimer: vi.fn() },
     syncAssociationManager: { syncFrom: vi.fn() },
@@ -174,12 +183,7 @@ describe("inline math on text cards", () => {
     const { add, project } = setup();
     const node = add(String.raw`$\TeX$`);
     const state = Object.assign(project, { projectState: 2 });
-    let exit!: (text: string) => void;
-    const editing = new Promise<string>((resolve) => {
-      exit = resolve;
-    });
     Object.assign(project, {
-      inputElement: { textarea: vi.fn(() => editing) },
       entityMoveManager: { stopImmediately: vi.fn() },
       historyManager: { recordStep: vi.fn() },
     });
@@ -191,9 +195,9 @@ describe("inline math on text cards", () => {
     expect(node.isEditing).toBe(true);
     // 编辑时自动保存了一次，存下的是原文的大小：没改字也要再存一次
     state.projectState = 0;
-    exit(node.text);
-    await editing;
-    await Promise.resolve();
+    const [, opened, { onFinish }] = vi.mocked(openTextNodeEditor).mock.lastCall!;
+    expect(opened).toBe(node);
+    onFinish(node.text);
     expect(node.isEditing).toBe(false);
     expect(state.projectState).toBe(2);
     expect(project.stage).toEqual([node]);
@@ -390,7 +394,7 @@ describe("inline math on text cards", () => {
       expect(ctx.drawImage.mock.calls[0][0]).toEqual(formula(image).image);
     };
     if (change === "card") node.color = Color.Black;
-    else project.stageStyleManager.currentStyle.Background = Color.Black;
+    else project.stageStyleManager.currentStyle = DARK;
     expect(node.rectangle).toBe(rectangle);
     assertImage("black");
     const next = finish("x", "inline", white);
@@ -400,9 +404,9 @@ describe("inline math on text cards", () => {
     await next;
     assertImage("white");
     node.color = Color.Transparent;
-    project.stageStyleManager.currentStyle.Background = Color.White;
+    project.stageStyleManager.currentStyle = LIGHT;
     assertImage("black");
-    project.stageStyleManager.currentStyle.Background = Color.Black;
+    project.stageStyleManager.currentStyle = DARK;
     assertImage("white");
     expect(layoutSpy).not.toHaveBeenCalled();
     expect(applySize).not.toHaveBeenCalled();
@@ -418,7 +422,7 @@ describe("inline math on text cards", () => {
           }),
     );
     await finish();
-    project.stageStyleManager.currentStyle.Background = Color.Black;
+    project.stageStyleManager.currentStyle = DARK;
     const node = add("a$x$b");
     expect(node.rectangle.width).toBe(68);
     const rectangle = node.rectangle;
@@ -738,7 +742,7 @@ describe("plain text cards", () => {
     },
   );
 
-  it("wraps long text at 20 characters of its own font size, hides heading marks and shows the source while editing", () => {
+  it("wraps long text at 20 characters of its own font size, hides heading marks and shows them while editing", () => {
     const { add, draw, ctx, project } = setup();
     // 这里字宽是字号的一半：20 个字宽 = 480，加两边内边距 20
     const node = add("字".repeat(90));
@@ -752,8 +756,11 @@ describe("plain text cards", () => {
     draw(short);
     expect(ctx.fillText.mock.calls.map(([text]) => text)).toEqual(["方法", "一句话"]);
     const rendered = short.rectangle.size;
+    // 标题字号 24 × 22 / 16 = 33，粗体再宽一半
+    expect(rendered.x).toBe(2 * 16.5 * 1.5 + 20);
     short.isEditing = true;
-    expect(short.rectangle.size).toEqual(new Vector(4 * 12 + 20, 2 * 36 + 20));
+    // 编辑时标题还是那么大，多出「# 」两个不加粗的字，高度不跳
+    expect(short.rectangle.size).toEqual(new Vector(rendered.x + 2 * 16.5, rendered.y));
     // 只是打开来看：外面的框跟着变，不去推旁边的分组
     expect(adjust).toHaveBeenCalledTimes(1);
     expect(project.sectionCollisionSolver.solveOverlaps).not.toHaveBeenCalled();

@@ -1,6 +1,8 @@
-import { Color, Vector } from "@graphif/data-structures";
+import { Vector } from "@graphif/data-structures";
 import { Line } from "@graphif/shapes";
 import { Project, service } from "@/core/Project";
+import { edgeColorOf, edgeWidthOf } from "@/core/research/CardLook";
+import { edgeLabelSvg, renderEdgeLabel } from "@/core/research/EdgeLabel";
 import { ConnectionPulseEffect } from "@/core/service/feedbackService/effectEngine/concrete/ConnectionPulseEffect";
 import { EdgeCutEffect } from "@/core/service/feedbackService/effectEngine/concrete/EdgeCutEffect";
 import { Effect } from "@/core/service/feedbackService/effectEngine/effectObject";
@@ -23,14 +25,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   }
 
   getCuttingEffects(edge: LineEdge): Effect[] {
-    return [
-      EdgeCutEffect.default(
-        edge.bodyLine.start,
-        edge.bodyLine.end,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2,
-      ),
-    ];
+    return [EdgeCutEffect.default(edge.bodyLine.start, edge.bodyLine.end, edgeColorOf(this.project, edge), 2)];
   }
 
   getConnectedEffects(
@@ -72,9 +67,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   }
 
   private renderLine(start: Vector, end: Vector, edge: LineEdge, width: number): void {
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
+    const edgeColor = edgeColorOf(this.project, edge);
     const warning = this.project.controller.cutting.warningAssociations.includes(edge);
     if (warning || this.project.mouseInteraction.hoverEdges.some((hovered) => hovered.uuid === edge.uuid)) {
       const ctx = this.project.canvas.ctx;
@@ -103,17 +96,12 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   }
 
   public renderNormalState(edge: LineEdge): void {
-    // 直线绘制
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
-
     let edgeWidth = 2;
     if (edge.source instanceof TextNode) {
       edgeWidth = edge.source.getBorderWidth();
     }
     const straightBodyLine = edge.bodyLine;
-    const scaledWidth = edgeWidth * this.project.camera.currentScale;
+    const scaledWidth = edgeWidthOf(this.project, edgeWidth);
     const arrowType = edge.arrowType || "default";
 
     // 对空心/实心三角形，线体终点缩进到三角形底边，避免线穿入三角形内部
@@ -127,15 +115,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
       scaledWidth,
     );
 
-    if (edge.text.trim() !== "") {
-      this.project.textRenderer.renderMultiLineTextFromCenterWithStroke(
-        edge.text,
-        this.project.renderer.transformWorld2View(straightBodyLine.midPoint()),
-        edge.textFontSize * this.project.camera.currentScale,
-        edgeColor,
-        this.project.stageStyleManager.currentStyle.Background,
-      );
-    }
+    renderEdgeLabel(this.project, edge, straightBodyLine.midPoint());
     if (this.shouldRenderTargetArrow(edge)) {
       // 画箭头
       this.renderArrowHead(edge, direction, straightBodyLine.end.clone(), 8 * edgeWidth);
@@ -143,21 +123,10 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   }
 
   public getNormalStageSvg(edge: LineEdge): React.ReactNode {
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
+    const edgeColor = edgeColorOf(this.project, edge);
     const lineBody = SvgUtils.line(edge.bodyLine.start, edge.bodyLine.end, edgeColor, 2);
 
-    let textNode: React.ReactNode = <></>;
-    if (edge.text.trim() !== "") {
-      textNode = SvgUtils.textFromCenterWithStroke(
-        edge.text,
-        edge.bodyLine.midPoint(),
-        edge.textFontSize,
-        edgeColor,
-        this.project.stageStyleManager.currentStyle.Background,
-      );
-    }
+    const textNode = edgeLabelSvg(this.project, edge, edge.bodyLine.midPoint());
     // 加箭头
     const arrowHead = this.shouldRenderTargetArrow(edge)
       ? this.project.edgeRenderer.generateArrowHeadSvg(
@@ -183,9 +152,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   }
 
   private renderArrowHead(edge: LineEdge, direction: Vector, endPoint = edge.bodyLine.end.clone(), size = 15) {
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
+    const edgeColor = edgeColorOf(this.project, edge);
     const startPoint = edge.bodyLine.start.clone();
     // edgeWidth = size / 8（size = 8 * edgeWidth）
     const edgeWidth = size / 8;
@@ -230,7 +197,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     const endLine = new Line(shiftingMidPoint, targetRectangle.getInnerLocationByRateVector(edge.targetRectangleRate));
     const startPoint = sourceRectangle.getLineIntersectionPoint(startLine);
     const endPoint = targetRectangle.getLineIntersectionPoint(endLine);
-    const scaledWidth = 2 * this.project.camera.currentScale;
+    const scaledWidth = edgeWidthOf(this.project, 2);
 
     // 最后一段线体终点根据箭头类型缩进
     const arrowDirection = edge.target.collisionBox.getRectangle().getCenter().subtract(shiftingMidPoint).normalize();
@@ -249,18 +216,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
       scaledWidth,
     );
 
-    if (edge.text.trim() !== "") {
-      const edgeColor = edge.color.equals(Color.Transparent)
-        ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-        : edge.color;
-      this.project.textRenderer.renderMultiLineTextFromCenterWithStroke(
-        edge.text,
-        this.project.renderer.transformWorld2View(shiftingMidPoint),
-        edge.textFontSize * this.project.camera.currentScale,
-        edgeColor,
-        this.project.stageStyleManager.currentStyle.Background,
-      );
-    }
+    renderEdgeLabel(this.project, edge, shiftingMidPoint);
     if (this.shouldRenderTargetArrow(edge)) {
       this.renderArrowHead(edge, arrowDirection, endPoint);
     }
@@ -268,15 +224,12 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
 
   public renderCycleState(edge: LineEdge): void {
     // 自环
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
     this.project.shapeRenderer.renderArc(
       this.project.renderer.transformWorld2View(edge.target.collisionBox.getRectangle().location),
       (edge.target.collisionBox.getRectangle().size.y / 2) * this.project.camera.currentScale,
       Math.PI / 2,
       0,
-      edgeColor,
+      edgeColorOf(this.project, edge),
       2 * this.project.camera.currentScale,
     );
     // 画箭头
@@ -287,19 +240,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
         edge.target.collisionBox.getRectangle().leftCenter,
       );
     }
-    // 画文字
-    if (edge.text.trim() === "") {
-      // 没有文字的边
-      return;
-    }
-    this.project.textRenderer.renderTextFromCenter(
-      edge.text,
-      this.project.renderer.transformWorld2View(
-        edge.target.collisionBox.getRectangle().location.add(new Vector(0, -50)),
-      ),
-      edge.textFontSize * this.project.camera.currentScale,
-      edgeColor,
-    );
+    renderEdgeLabel(this.project, edge, edge.textCenter);
   }
 
   public renderVirtualEdge(startNode: ConnectableEntity, mouseLocation: Vector, sourceRectangleRate?: Vector): void {

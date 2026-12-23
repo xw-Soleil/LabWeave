@@ -1,6 +1,7 @@
 import { Random } from "@/core/algorithm/random";
 import { Project, service } from "@/core/Project";
 import { SyncAssociationRenderer } from "@/core/render/canvas2d/utilsRenderer/SyncAssociationRenderer";
+import { cardLook, cornerRadius, renderCard } from "@/core/research/CardLook";
 import { renderRichText, renderTextBars, textColorOf } from "@/core/research/RichTextRenderer";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import {
@@ -12,7 +13,7 @@ import { Settings } from "@/core/service/Settings";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { getTextSize } from "@/utils/font";
 import { formatKeyBindSequenceToString } from "@/utils/keyDisplay";
-import { Color, colorInvert, Vector } from "@graphif/data-structures";
+import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
 
@@ -25,47 +26,26 @@ export class TextNodeRenderer {
     // 检查是否是逻辑节点
     const isLogicNode = this.project.autoComputeUtils.isNameIsLogicNode(node.text);
 
-    // 节点身体矩形
-    let fillColor = node.color;
+    const style = this.project.stageStyleManager.currentStyle;
     // 强制隐藏开关优先级最高（true = 强制隐藏所有边框）；否则根据节点自身的 borderStyle 决定
-    const effectiveBorderStyle = Settings.forceHideTextNodeBorder ? "none" : node.borderStyle;
+    const borderStyle = Settings.forceHideTextNodeBorder ? "none" : node.borderStyle;
     const showText =
       node.getFontSize() * this.project.camera.currentScale > Settings.ignoreTextNodeTextRenderLessThanFontSize;
-    if (!showText && fillColor.a === 0) {
-      // 缩略时减淡空白节点，保留无边框卡片的轮廓和用户自己标的颜色。
-      fillColor = this.project.stageStyleManager.currentStyle.StageObjectBorder.toNewAlpha(
-        effectiveBorderStyle === "none" ? 0.16 : 0.08,
-      );
-    }
-    const viewBorderWidth = node.getBorderWidth() * this.project.camera.currentScale;
-
     const nodeViewRect = new Rectangle(
       this.project.renderer.transformWorld2View(node.rectangle.location),
       node.rectangle.size.multiply(this.project.camera.currentScale),
     );
 
-    if (effectiveBorderStyle === "none") {
-      // 无边框：只渲染背景填充，不绘制边框
-      this.project.shapeRenderer.renderRect(nodeViewRect, fillColor, Color.Transparent, 0, node.getBorderRadius());
-    } else if (effectiveBorderStyle === "dashed") {
-      // 虚线边框：先渲染背景，再渲染虚线边框
-      this.project.shapeRenderer.renderRect(nodeViewRect, fillColor, Color.Transparent, 0, node.getBorderRadius());
-      this.project.shapeRenderer.renderDashedRect(
-        nodeViewRect,
-        Color.Transparent,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        viewBorderWidth,
-        node.getBorderRadius(),
-        12 * this.project.camera.currentScale,
-      );
-    } else {
-      // 实线边框（默认）
+    if (borderStyle !== "none" || node.color.a > 0) {
+      renderCard(this.project, nodeViewRect, cardLook(style, node.color), { borderStyle });
+    } else if (!showText) {
+      // 没有边也没有颜色的框就是直接写在画布上的字，看不清字时留个淡淡的轮廓
       this.project.shapeRenderer.renderRect(
         nodeViewRect,
-        fillColor,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        viewBorderWidth,
-        node.getBorderRadius(),
+        style.StageObjectBorder.toNewAlpha(0.1),
+        Color.Transparent,
+        0,
+        cornerRadius(this.project),
       );
     }
 
@@ -82,39 +62,18 @@ export class TextNodeRenderer {
       renderTextBars(this.project, node, layout, textColorOf(this.project, node));
     }
 
-    if (node.isEditing) {
-      this.project.shapeRenderer.renderRect(
-        nodeViewRect,
-        Color.Transparent,
-        this.project.stageStyleManager.currentStyle.effects.successShadow.toNewAlpha(
-          Settings.textNodeEditModeOutlineOpacity,
-        ),
-        1,
-        node.getBorderRadius(),
-      );
-      // 在外面增加一个虚线框
-      this.project.collisionBoxRenderer.render(
-        node.collisionBox,
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-        true,
-      );
-    }
+    if (node.isEditing) this.project.collisionBoxRenderer.render(node.collisionBox, style.CollideBoxSelected);
 
     if (node.isSelected && !node.isEditing) {
-      // 在外面增加一个框
-      this.project.collisionBoxRenderer.render(
-        node.collisionBox,
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-      );
-      // 右边外侧的小竖条：拖它改宽度，双击它回到跟着文字走的宽度
-      const handle = this.project.renderer.transformWorld2View(node.getResizeHandleRect());
-      const grip = new Vector(4, Math.min(28, handle.height * 0.5));
+      this.project.collisionBoxRenderer.render(node.collisionBox, style.CollideBoxSelected);
+      // 压在右边线上的小竖条：拖它改宽度，双击它回到跟着文字走的宽度。白边把它和选中框分开
+      const grip = new Vector(6, Math.min(28, nodeViewRect.height * 0.5));
       this.project.shapeRenderer.renderRect(
-        new Rectangle(handle.center.subtract(grip.multiply(0.5)), grip),
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected.toNewAlpha(1),
-        Color.Transparent,
-        0,
-        2,
+        new Rectangle(nodeViewRect.rightCenter.subtract(grip.multiply(0.5)), grip),
+        style.CollideBoxSelected.toNewAlpha(1),
+        cardLook(style, Color.Transparent).fill,
+        1.5,
+        3,
       );
       // 渲染键盘树形模式方向提示（仅在键盘操作模式下且非编辑状态时显示）
       if (
@@ -525,60 +484,19 @@ export class TextNodeRenderer {
   private renderTextNodeTextLayer(node: TextNode) {
     // 编辑状态
     if (node.isEditing) {
-      // 编辑状态下，在节点顶部显示"正在编辑模式"，底部显示换行和退出提示
+      // 框的下面写一行小字：怎么换行、怎么结束、标题怎么打
       if (Settings.showEditModeHint) {
-        const hintColor = this.project.stageStyleManager.currentStyle.StageObjectBorder.clone();
-        hintColor.a = 0.5;
-        const titleColor = this.project.stageStyleManager.currentStyle.CollideBoxSelected.clone();
-        titleColor.a = 0.8;
-
-        // 快捷键映射
-        const keyMap: Record<string, string> = {
+        const lineBreak = {
           enter: "Enter",
           ctrlEnter: "Ctrl + Enter",
           altEnter: "Alt + Enter",
           shiftEnter: "Shift + Enter",
-        };
-
-        // 读取设置
-        const lineBreakKey = keyMap[Settings.textNodeContentLineBreak] || "Shift + Enter";
-        const exitEditKey = keyMap[Settings.textNodeExitEditMode] || "Enter";
-
-        // 获取翻译
-        const editingModeTitle = i18next.t("editModeHint.editingMode", { ns: "common", defaultValue: "正在编辑模式" });
-        const lineBreakTitle = i18next.t("editModeHint.lineBreak", { ns: "common", defaultValue: "换行" });
-        const exitEditTitle = i18next.t("editModeHint.exitEdit", { ns: "common", defaultValue: "退出编辑模式" });
-        const orText = i18next.t("editModeHint.or", { ns: "common", defaultValue: "或" });
-
-        const titleFontSize = 14;
-        const keyFontSize = 16;
-        const topCenterView = this.project.renderer.transformWorld2View(node.rectangle.topCenter);
-        const bottomCenterView = this.project.renderer.transformWorld2View(node.rectangle.bottomCenter);
-
-        // 顶部显示"正在编辑模式"
+        }[Settings.textNodeContentLineBreak];
         this.project.textRenderer.renderTextFromCenter(
-          editingModeTitle,
-          topCenterView.add(new Vector(0, -(keyFontSize + 20))),
-          titleFontSize,
-          titleColor,
-        );
-
-        // 底部第一行：换行提示
-        const lineBreakText = `${lineBreakKey} ${lineBreakTitle}`;
-        this.project.textRenderer.renderTextFromCenter(
-          lineBreakText,
-          bottomCenterView.add(new Vector(0, keyFontSize + 20)),
-          keyFontSize,
-          hintColor,
-        );
-
-        // 底部第二行：退出编辑模式提示
-        const exitEditText = `Esc ${orText} ${exitEditKey} ${exitEditTitle}`;
-        this.project.textRenderer.renderTextFromCenter(
-          exitEditText,
-          bottomCenterView.add(new Vector(0, keyFontSize * 2 + 30)),
-          keyFontSize,
-          hintColor,
+          i18next.t("editModeHint.editing", { ns: "common", lineBreak }),
+          this.project.renderer.transformWorld2View(node.rectangle.bottomCenter).add(new Vector(0, 22)),
+          13,
+          this.project.stageStyleManager.currentStyle.StageObjectBorder.toNewAlpha(0.6),
         );
       }
       return;
@@ -591,9 +509,7 @@ export class TextNodeRenderer {
         "undefined",
         this.project.renderer.transformWorld2View(node.rectangle.center),
         fontSize,
-        node.color.a === 1
-          ? colorInvert(node.color)
-          : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+        textColorOf(this.project, node),
       );
     } else if (this.project.autoComputeUtils.isNameIsLogicNode(node.text)) {
       // 检查下是不是逻辑节点
@@ -606,9 +522,7 @@ export class TextNodeRenderer {
             getLogicNodeRenderName(logicNodeName),
             this.project.renderer.transformWorld2View(node.rectangle.center),
             fontSize,
-            node.color.a === 1
-              ? colorInvert(node.color)
-              : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+            textColorOf(this.project, node),
           );
         }
       }
@@ -618,9 +532,7 @@ export class TextNodeRenderer {
           node.text,
           this.project.renderer.transformWorld2View(node.rectangle.center),
           fontSize,
-          node.color.a === 1
-            ? colorInvert(node.color)
-            : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+          textColorOf(this.project, node),
         );
         this.project.shapeRenderer.renderRect(
           new Rectangle(
@@ -632,7 +544,7 @@ export class TextNodeRenderer {
           node.color,
           new Color(255, 0, 0, 0.5),
           Random.randomFloat(1, 10) * this.project.camera.currentScale,
-          node.getBorderRadius(),
+          cornerRadius(this.project),
         );
       }
     } else if (!this.project.inlineMath?.render(node)) {

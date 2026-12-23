@@ -1620,7 +1620,7 @@ process.stdout.write(JSON.stringify({ status: "error", code: "PROJECT_LOAD_FAILE
     // 分组里的卡片改长了：命令行不推别的卡片，照原来的大小存，界面里打开时才让开
     const longer = invoke("edit_text_node", { ref: "n1", data: { text: "检索增强生成".repeat(12) } });
     expect(longer).toMatchObject({ status: 0, stderr: "" });
-    expect(JSON.parse(longer.stdout)).toMatchObject({ success: true, size: { width: 668 } });
+    expect(JSON.parse(longer.stdout)).toMatchObject({ success: true, size: { width: 696 } });
     expect(JSON.parse(invoke("edit_text_node", { ref: "n2", data: { color: [255, 0, 0, 1] } }).stdout)).toMatchObject({
       success: true,
       size: { width: 100, height: 50 },

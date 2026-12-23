@@ -1,21 +1,22 @@
 import type { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import type { TextNode } from "@/core/stage/stageObject/entity/TextNode";
-import { colorInvert, Vector, type Color } from "@graphif/data-structures";
+import { Vector, type Color } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import { cardLookOf } from "./CardLook";
 import type { FormulaSegment } from "./InlineMath";
 import type { RichTextFragment, RichTextLayout, RichTextLine } from "./RichTextLayout";
 
-/** 框里的字用什么颜色：有底色时和底色反着来，没有就和画布反着来 */
+/** 框里的字用什么颜色：没设底色时用主题的文字色，设了就用同色系很深的字，底色深时用白字 */
 export function textColorOf(project: Project, node: TextNode): Color {
-  return colorInvert(node.color.a === 1 ? node.color : project.stageStyleManager.currentStyle.Background);
+  return cardLookOf(project, node.color).text;
 }
 
 /** 居中、靠右时这一行整个往右挪多少 */
 export function lineOffset(node: TextNode, layout: RichTextLayout, line: RichTextLine): number {
   const isDisplayBlock = line.fragments.length === 1 && line.fragments[0].type === "display";
   if (isDisplayBlock || node.textAlign === "left") return 0;
-  const contentWidth = Math.max(layout.width, node.rectangle.width - node.getPadding() * 2);
+  const contentWidth = Math.max(layout.width, node.rectangle.width - node.getPadding().x * 2);
   return node.textAlign === "center" ? (contentWidth - line.width) / 2 : contentWidth - line.width;
 }
 
@@ -31,7 +32,7 @@ export function renderRichText(
 ): void {
   let fontSize = node.getFontSize() * project.camera.currentScale;
   let origin = project.renderer.transformWorld2View(
-    node.rectangle.location.add(Vector.same(node.getPadding())).add(new Vector(0, node.getFontSize() / 4)),
+    node.rectangle.location.add(node.getPadding()).add(new Vector(0, node.getFontSize() / 4)),
   );
   if (Settings.textIntegerLocationAndSizeRender) {
     origin = origin.toInteger();
@@ -67,7 +68,7 @@ export function renderRichText(
 /** 字小到认不出时，用淡淡的横条代替每行字：看得出有几行、哪里是标题，又不会糊成一片 */
 export function renderTextBars(project: Project, node: TextNode, layout: RichTextLayout, color: Color): void {
   const scale = project.camera.currentScale;
-  const origin = project.renderer.transformWorld2View(node.rectangle.location.add(Vector.same(node.getPadding())));
+  const origin = project.renderer.transformWorld2View(node.rectangle.location.add(node.getPadding()));
   const bar = color.clone();
   for (const line of layout.lines) {
     if (!line.fragments.length) continue;

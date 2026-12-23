@@ -1,5 +1,5 @@
 import { Project } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
+import { borderWidthOf, cardLookOf, cornerRadius } from "@/core/research/CardLook";
 import { Effect } from "@/core/service/feedbackService/effectEngine/effectObject";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { Color, ProgressNumber, Vector } from "@graphif/data-structures";
@@ -31,19 +31,21 @@ export class EntityShrinkEffect extends Effect {
     return new EntityShrinkEffect(
       10,
       entity.collisionBox.getRectangle(),
-      "color" in entity && entity.color !== Color.Transparent ? (entity.color as Color).clone() : undefined,
+      "color" in entity ? (entity.color as Color).clone() : undefined,
     );
   }
 
   render(project: Project) {
     const rectangleA = this.rect.clone();
+    const { fill, border } = cardLookOf(project, this.color ?? Color.Transparent);
+    const alpha = 1 - this.timeProgress.rate;
 
     project.shapeRenderer.renderRect(
       project.renderer.transformWorld2View(rectangleA),
-      (this.color ?? project.stageStyleManager.currentStyle.Background.clone()).toNewAlpha(1 - this.timeProgress.rate),
-      project.stageStyleManager.currentStyle.StageObjectBorder.toNewAlpha(1 - this.timeProgress.rate),
-      2 * project.camera.currentScale,
-      Renderer.NODE_ROUNDED_RADIUS * project.camera.currentScale,
+      fill.toNewAlpha(alpha),
+      border.toNewAlpha(alpha),
+      borderWidthOf(project),
+      cornerRadius(project),
     );
   }
 }

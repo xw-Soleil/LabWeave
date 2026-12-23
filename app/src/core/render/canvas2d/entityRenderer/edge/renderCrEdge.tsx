@@ -2,6 +2,8 @@ import { Color, Vector } from "@graphif/data-structures";
 
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
 import { Project } from "@/core/Project";
+import { edgeColorOf, edgeTextColorOf } from "@/core/research/CardLook";
+import { renderEdgeLabel } from "@/core/research/EdgeLabel";
 
 export function renderCrEdge(
   project: Project,
@@ -12,11 +14,8 @@ export function renderCrEdge(
     return;
   }
   const crShape = edge.getShape();
-  const edgeColor = edge.isSelected
-    ? project.stageStyleManager.currentStyle.CollideBoxSelected
-    : edge.color.a === 0
-      ? project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
+  const selectedColor = edge.isSelected && project.stageStyleManager.currentStyle.CollideBoxSelected;
+  const edgeColor = selectedColor || edgeColorOf(project, edge);
   // 画曲线
   project.worldRenderUtils.renderCubicCatmullRomSpline(crShape, edgeColor, 2);
   // 画控制点们
@@ -29,23 +28,7 @@ export function renderCrEdge(
       2 * project.camera.currentScale,
     );
   }
-  // 画文字
-  if (edge.text !== "") {
-    const textRect = edge.textRectangle;
-    project.shapeRenderer.renderRect(
-      project.renderer.transformWorld2View(textRect),
-      project.stageStyleManager.currentStyle.Background,
-      Color.Transparent,
-      0,
-    );
-    project.textRenderer.renderMultiLineTextFromCenter(
-      edge.text,
-      project.renderer.transformWorld2View(textRect.center),
-      edge.textFontSize * project.camera.currentScale,
-      Infinity,
-      edgeColor,
-    );
-  }
+  renderEdgeLabel(project, edge, edge.textRectangle.center, selectedColor || edgeTextColorOf(project, edge));
   // 画箭头
   const { location, direction } = edge.getArrowHead();
   renderArrowHead(location, direction.normalize(), 15, edgeColor);

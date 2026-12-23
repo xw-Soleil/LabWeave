@@ -549,15 +549,6 @@ settings:
   newNodeScaleByCameraOffset:
     title: 新建文本節點時，根據視野縮放等級自動設置大小的級別修正偏移
     description: 配合"根據視野自動設置節點大小"使用。正數使新建節點更大，負數使新建節點更小。
-  sectionBackgroundFillMode:
-    title: 框的背景顏色填充方式
-    description: |
-      控制分組框的背景顏色填充方式
-      完整填充：填充整個框的背景（默認方式，有透明度化和遮罩順序判斷）
-      僅標題條：只填充頂部標題那一小條的部分
-    options:
-      full: 完整填充
-      titleOnly: 僅標題條
   sectionInitBorderStyle:
     title: 新建分組框的邊框樣式
     description: |
@@ -1047,9 +1038,8 @@ settings:
   textNodeSelectAllWhenStartEditByMouseClick:
     title: 文本節點通過雙擊開始編輯時自動全選內容
     description: |
-      開啟後，在文本節點開始編輯時，會全選文本內容
-      如果您編輯內容通常是想為了直接更改全部內容，建議開啟此選項
-      如果更可能是想為了追加內容，建議關閉此選項
+      開啟後，雙擊開始編輯時會全選裡面的字，適合經常整個重寫的情況。
+      關閉時，光標落在雙擊的地方。
   textNodeSelectAllWhenStartEditByKeyboard:
     title: 文本節點通過鍵盤開始編輯時自動全選內容
     description: |
@@ -1479,12 +1469,7 @@ settings:
   showEditModeHint:
     title: 文本節點編輯模式提示
     description: |
-      進入文本節點編輯模式時，在節點頂部顯示"正在編輯模式"，底部顯示換行和退出編輯的快捷鍵提示。
-      關閉後不再渲染這些提示文字。
-  textNodeEditModeOutlineOpacity:
-    title: 文本節點編輯狀態交互區域提示性邊框透明度
-    description: |
-      設置文本節點進入編輯狀態時，交互區域邊框的透明度。數值越低越透明，越高越明顯。
+      編輯文本節點時，在它下面用小字寫出怎麼換行、怎麼結束、怎麼打標題。
 
 renderer:
   rectangleSelect:
@@ -2923,9 +2908,7 @@ common:
     startEditTitle: 進入編輯模式
     doubleClick: 雙擊
     or: 或
-    editingMode: 正在編輯模式
-    lineBreak: 換行
-    exitEdit: 退出編輯模式
+    editing: "{{lineBreak}} 換行 · Esc 或點別處結束 · 行首打 # 加空格是標題，## 小一級"
 
 appUpdate:
   check: 檢查更新
@@ -2964,6 +2947,23 @@ projectOwnership:
 
 # 科研工作臺。每個工作單元只往自己的小節里加鍵
 research:
+  textNodeEditor:
+    label: 框裡的字
+  textNodeToolbar:
+    title: 文字框的工具條
+    level: 標題級別
+    heading1: 大標題
+    heading2: 中標題
+    heading3: 小標題
+    body: 正文
+    mixed: 幾種級別
+    list: 列表
+    white: 白色
+    blue: 藍色
+    green: 綠色
+    split: 按標題拆開
+    askAi: 問 AI
+    more: 更多
   reading:
     citation: "——《{{title}}》"
     citationPage: "——《{{title}}》第 {{page}} 頁"

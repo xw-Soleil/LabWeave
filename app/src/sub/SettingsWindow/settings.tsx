@@ -184,12 +184,7 @@ export const settingsPages: SettingsPage[] = [
       },
       {
         id: "section",
-        items: [
-          "sectionInitBorderStyle",
-          "sectionBackgroundFillMode",
-          "autoEnterSectionEditMode",
-          "isEnableSectionCollision",
-        ],
+        items: ["sectionInitBorderStyle", "autoEnterSectionEditMode", "isEnableSectionCollision"],
       },
     ],
   },

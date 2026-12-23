@@ -100,7 +100,6 @@ export const settingsSchema = z.object({
   pauseRenderWhenTabUnfocused: z.boolean().default(true),
   renderOverTimeWhenNoManipulateTime: z.number().int().min(1).max(10).default(5),
   ignoreTextNodeTextRenderLessThanFontSize: z.number().min(1).max(15).default(5),
-  sectionBackgroundFillMode: z.union([z.literal("full"), z.literal("titleOnly")]).default("titleOnly"),
   sectionInitBorderStyle: projectToolSettingSchemas.sectionInitBorderStyle,
   autoEnterSectionEditMode: z.boolean().default(true),
   antialiasing: z
@@ -239,12 +238,12 @@ export const settingsSchema = z.object({
     .default("enter"),
   textNodeContentLineBreak: z
     .union([z.literal("enter"), z.literal("ctrlEnter"), z.literal("altEnter"), z.literal("shiftEnter")])
-    .default("shiftEnter"),
+    .default("enter"),
   textNodeExitEditMode: z
     .union([z.literal("enter"), z.literal("ctrlEnter"), z.literal("altEnter"), z.literal("shiftEnter")])
-    .default("enter"),
+    .default("ctrlEnter"),
   textNodeExitEditModeOnWheel: z.boolean().default(true),
-  textNodeSelectAllWhenStartEditByMouseClick: z.boolean().default(true),
+  textNodeSelectAllWhenStartEditByMouseClick: z.boolean().default(false),
   textNodeSelectAllWhenStartEditByKeyboard: z.boolean().default(false),
   textNodeBackspaceDeleteWhenEmpty: z.boolean().default(false),
   resizePastedImages: z.boolean().default(true),
@@ -328,7 +327,6 @@ export const settingsSchema = z.object({
   newNodeScaleByCameraOffset: z.number().int().min(-5).max(5).default(-1),
   showKeyBindHint: z.boolean().default(true),
   showEditModeHint: z.boolean().default(true),
-  textNodeEditModeOutlineOpacity: z.number().min(0).max(1).default(0.5),
   pieMenuConfig: z
     .array(
       z.object({

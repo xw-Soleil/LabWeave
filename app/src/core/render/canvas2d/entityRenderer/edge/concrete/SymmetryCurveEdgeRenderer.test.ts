@@ -14,6 +14,7 @@ vi.mock("@/core/service/feedbackService/effectEngine/concrete/LineCuttingEffect"
 }));
 vi.mock("@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass", () => ({ EdgeRendererClass: class {} }));
 vi.mock("@/core/render/svg/SvgUtils", () => ({ SvgUtils: {} }));
+vi.mock("@/core/research/EdgeLabel", () => ({ renderEdgeLabel: vi.fn(), edgeLabelSvg: vi.fn() }));
 vi.mock("@/core/stage/stageObject/association/Edge", () => ({ Edge: class {} }));
 vi.mock("@/core/stage/stageObject/entity/ConnectPoint", () => ({ ConnectPoint: class {} }));
 vi.mock("@/core/stage/stageObject/entity/Section", () => ({ Section: class {} }));

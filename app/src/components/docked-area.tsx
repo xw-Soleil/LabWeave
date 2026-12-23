@@ -10,6 +10,7 @@ import { StageReviewTray } from "@/core/research/StageReviewTray";
 import { stageReviewAtom } from "@/core/research/StageReview";
 import { sideDropPreviewAtom } from "@/core/research/SidePanelDrag";
 import { isTemporaryWorkspace } from "@/core/research/TemporaryWorkspace";
+import { TextNodeToolbar } from "@/core/research/TextNodeToolbar";
 import { Settings } from "@/core/service/Settings";
 import {
   enterSidePanel,
@@ -871,6 +872,7 @@ export default function DockedArea({
           <NodeStrip key={`lookback-${project.id}`} project={project} left={overlayLeft} right={rightInset} />
         )}
         {project && <StageReviewTray key={`review-${project.id}`} project={project} right={rightInset} />}
+        {project && !isClassroomMode && <TextNodeToolbar key={`text-${project.id}`} project={project} />}
         <DropPreview groupId={group.id} />
       </section>
     );

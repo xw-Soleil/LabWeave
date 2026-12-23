@@ -212,7 +212,7 @@ describe("打开旧白板", () => {
       oldSection("b", "乙", box(0, 300, 248, 186), [{ $: "/2" }]),
     ]);
     expect(changed).toBe(true);
-    expect(at("long").width).toBe(668);
+    expect(at("long").width).toBe(696);
     expect(at("long").location).toEqual(new Vector(30, 80));
     expect(at("next").top).toBe(at("long").bottom + 24);
     expect(at("a").bottom).toBe(at("next").bottom + 30);
@@ -235,8 +235,24 @@ describe("打开旧白板", () => {
     for (const { uuid } of first.project.stage) expect(second.at(uuid)).toEqual(first.at(uuid));
   });
 
-  it("短文字的旧白板原样打开", async () => {
-    const { changed, at } = await open([oldText("a", "短", 0, 0), oldText("b", "也短", 0, 80)]);
+  it("短文字的旧白板：内边距变宽，框都大一圈，原来挨着的还是隔那么远", async () => {
+    const { changed, at } = await open([
+      oldText("a", "短", 0, 0),
+      oldText("b", "也短", 0, 80),
+      oldText("far", "离得远的", 0, 400),
+    ]);
+    expect(changed).toBe(true);
+    expect(at("a").size).toEqual(new Vector(32 + 56, 48 + 40));
+    expect(at("b").top).toBe(at("a").bottom + 4);
+    expect(at("far").top).toBe(400);
+  });
+
+  it("大小没变过的白板原样打开", async () => {
+    const sized = (uuid: string, text: string, y: number) => ({
+      ...oldText(uuid, text, 0, y),
+      collisionBox: { _: "CollisionBox", shapes: [rect(box(0, y, [...text].length * 32 + 56, 88))] },
+    });
+    const { changed, at } = await open([sized("a", "短", 0), sized("b", "也短", 80)]);
     expect(changed).toBe(false);
     expect(at("b").top).toBe(80);
   });
@@ -267,6 +283,7 @@ describe("打开旧白板", () => {
       project.stage.filter((each) => each instanceof TextNode),
     );
     (project.stage.find(({ uuid }) => uuid === "edited") as TextNode).rename("改好了");
+    keepSavedSizesOfGrown(project as unknown as Project, saved);
     const written = JSON.parse(JSON.stringify(serialize(project.stage)));
     const boxes = readSavedBoxes(written);
     expect(boxes.get("long")).toEqual(saved.get("long"));
@@ -274,7 +291,7 @@ describe("打开旧白板", () => {
 
     const { changed, at } = await open(written);
     expect(changed).toBe(true);
-    expect(at("long").width).toBe(668);
+    expect(at("long").width).toBe(696);
     expect(at("next").top).toBe(at("long").bottom + 24);
     expect(at("edited").top).toBe(at("next").bottom + 24);
   });
@@ -310,7 +327,7 @@ describe("打开旧白板", () => {
     keepSavedSizesOfGrown(project as unknown as Project, saved);
     const { changed, at } = await open(JSON.parse(JSON.stringify(serialize(project.stage))));
     expect(changed).toBe(true);
-    expect(at("a").height).toBe(76);
+    expect(at("a").height).toBe(88);
     expect(at("beside").left).toBe(at("a").right + 40);
   });
 

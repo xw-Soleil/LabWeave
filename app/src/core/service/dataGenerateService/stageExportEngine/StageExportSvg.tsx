@@ -1,7 +1,7 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { cardLookOf, onCanvas, sectionBorder, sectionFill, sectionInk } from "@/core/research/CardLook";
 import { isSideways } from "@/core/research/ImageRotation";
-import { textColorOf } from "@/core/research/RichTextRenderer";
 import { richTextSvg } from "@/core/research/RichTextSvg";
 import { Settings } from "@/core/service/Settings";
 import { SvgUtils } from "@/core/render/svg/SvgUtils";
@@ -12,7 +12,7 @@ import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
 import { Path } from "@/utils/path";
-import { Color, colorInvert, Vector } from "@graphif/data-structures";
+import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import React from "react";
 import ReactDOMServer from "react-dom/server";
@@ -52,17 +52,15 @@ export class StageExportSvg {
 
     // 获取详细信息数据属性
     const detailsData = this.getEntityDetailsDataAttribute(node);
+    const look = cardLookOf(this.project, node.color);
+    const bare = node.borderStyle === "none";
 
     return (
       <g data-details={detailsData}>
-        {SvgUtils.rectangle(
-          node.rectangle,
-          node.color,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2,
-        )}
+        {(!bare || node.color.a > 0) &&
+          SvgUtils.rectangle(node.rectangle, look.fill, bare ? Color.Transparent : look.border, 1.5)}
 
-        {richTextSvg(node, textColorOf(this.project, node))}
+        {richTextSvg(node, look.text)}
         {this.dumpEntityDetails(node)}
       </g>
     );
@@ -80,20 +78,22 @@ export class StageExportSvg {
 
     // 获取详细信息数据属性
     const detailsData = this.getEntityDetailsDataAttribute(section);
+    const style = this.project.stageStyleManager.currentStyle;
+    const seen = onCanvas(style, sectionFill(style, section.color));
 
     return (
       <g data-details={detailsData}>
         {SvgUtils.rectangle(
           section.rectangle,
           Color.Transparent,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2,
+          sectionBorder(style, section.color, section.borderStyle),
+          1.5,
         )}
         {SvgUtils.textFromLeftTop(
           section.text,
           section.rectangle.leftTop,
           Renderer.FONT_SIZE,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
+          sectionInk(style, section.color, seen),
         )}
         {this.dumpEntityDetails(section)}
       </g>
@@ -109,7 +109,8 @@ export class StageExportSvg {
     if (section.isHiddenBySectionCollapse) {
       return <></>;
     }
-    return <>{SvgUtils.rectangle(section.rectangle, section.color, Color.Transparent, 0)}</>;
+    const fill = sectionFill(this.project.stageStyleManager.currentStyle, section.color);
+    return <>{SvgUtils.rectangle(section.rectangle, fill, Color.Transparent, 0)}</>;
   }
 
   dumpEdge(edge: LineEdge): React.ReactNode {
@@ -168,10 +169,7 @@ export class StageExportSvg {
     if (node.isHiddenBySectionCollapse) {
       return <></>;
     }
-    const textColor =
-      node.color.a === 1
-        ? colorInvert(node.color)
-        : colorInvert(this.project.stageStyleManager.currentStyle.Background);
+    const { fill, border, text: textColor } = cardLookOf(this.project, node.color);
     const displayUrl = node.url.length > 35 ? node.url.slice(0, 35) + "..." : node.url;
 
     // 获取详细信息数据属性
@@ -180,12 +178,7 @@ export class StageExportSvg {
     return (
       <g data-details={detailsData}>
         {/* 节点主体矩形 */}
-        {SvgUtils.rectangle(
-          node.rectangle,
-          node.color,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2,
-        )}
+        {SvgUtils.rectangle(node.rectangle, fill, border, 1.5)}
         {/* 标题 */}
         {SvgUtils.textFromLeftTop(
           node.title,
@@ -197,7 +190,7 @@ export class StageExportSvg {
         {SvgUtils.dashedLine(
           node.rectangle.location.add(new Vector(0, UrlNode.titleHeight)),
           node.rectangle.location.add(new Vector(node.rectangle.size.x, UrlNode.titleHeight)),
-          textColor,
+          textColor.toNewAlpha(0.35),
           1,
         )}
         {/* URL */}
@@ -205,7 +198,7 @@ export class StageExportSvg {
           displayUrl,
           node.rectangle.location.add(new Vector(0, UrlNode.titleHeight + Renderer.NODE_PADDING / 2)),
           Renderer.FONT_SIZE * 0.5,
-          textColor,
+          textColor.toNewAlpha(0.7),
         )}
         {this.dumpEntityDetails(node)}
       </g>

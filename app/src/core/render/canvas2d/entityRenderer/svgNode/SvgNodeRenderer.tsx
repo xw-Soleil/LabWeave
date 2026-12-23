@@ -11,11 +11,17 @@ export class SvgNodeRenderer {
 
   // 渲染SVG节点
   render(svgNode: SvgNode) {
+    this.project.imageRenderer.renderImageElement(
+      svgNode.image,
+      this.project.renderer.transformWorld2View(svgNode.collisionBox.getRectangle().location),
+      svgNode.scale,
+    );
     if (svgNode.isSelected) {
-      // 在外面增加一个框
       this.project.collisionBoxRenderer.render(
         svgNode.collisionBox,
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
+        false,
+        0,
       );
 
       // 渲染右下角缩放控制点
@@ -38,10 +44,5 @@ export class SvgNodeRenderer {
         2 * this.project.camera.currentScale,
       );
     }
-    this.project.imageRenderer.renderImageElement(
-      svgNode.image,
-      this.project.renderer.transformWorld2View(svgNode.collisionBox.getRectangle().location),
-      svgNode.scale,
-    );
   }
 }

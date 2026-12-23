@@ -1,10 +1,11 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { borderWidthOf, cardLookOf, cornerRadius, renderCard } from "@/core/research/CardLook";
 import { renderSectionBackground, renderSectionBody, renderSectionName } from "@/core/research/SectionNameRenderer";
 import { washingSectionOf } from "@/core/research/SectionNames";
 import { Settings } from "@/core/service/Settings";
 import { Section } from "@/core/stage/stageObject/entity/Section";
-import { Color, colorInvert, mixColors, Vector } from "@graphif/data-structures";
+import { Color, Vector } from "@graphif/data-structures";
 import { CubicBezierCurve, Rectangle } from "@graphif/shapes";
 
 @service("sectionRenderer")
@@ -13,37 +14,22 @@ export class SectionRenderer {
 
   /** 画折叠状态 */
   private renderCollapsed(section: Section) {
-    // 折叠状态
-    const renderRectangle = new Rectangle(
+    const rect = new Rectangle(
       this.project.renderer.transformWorld2View(section.rectangle.location),
       section.rectangle.size.multiply(this.project.camera.currentScale),
     );
-    this.project.shapeRenderer.renderRect(
-      renderRectangle,
-      section.color,
-      mixColors(this.project.stageStyleManager.currentStyle.StageObjectBorder, Color.Black, 0.5),
-      Math.max(section.parentSection ? 0 : 1, 2 * this.project.camera.currentScale),
-      Renderer.NODE_ROUNDED_RADIUS,
-    );
-    // 外框
-    this.project.shapeRenderer.renderRect(
-      new Rectangle(
-        this.project.renderer.transformWorld2View(section.rectangle.location.subtract(Vector.same(4))),
-        section.rectangle.size.add(Vector.same(4 * 2)).multiply(this.project.camera.currentScale),
-      ),
-      section.color,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      Math.max(section.parentSection ? 0 : 1, 2 * this.project.camera.currentScale),
-      Renderer.NODE_ROUNDED_RADIUS + 4 * this.project.camera.currentScale,
-    );
+    const look = cardLookOf(this.project, section.color);
+    // 两圈边：看得出这不是一张普通卡片，里面还收着东西
+    const gap = 4 * this.project.camera.currentScale;
+    const radius = cornerRadius(this.project);
+    renderCard(this.project, rect.expandFromCenter(gap), look, { radius: radius + gap });
+    this.project.shapeRenderer.renderRect(rect, Color.Transparent, look.border, borderWidthOf(this.project), radius);
     if (!section.isEditingTitle) {
       this.project.textRenderer.renderText(
         section.text,
         this.project.renderer.transformWorld2View(section.rectangle.location.add(Vector.same(Renderer.NODE_PADDING))),
         Renderer.FONT_SIZE * this.project.camera.currentScale,
-        section.color.a === 1
-          ? colorInvert(section.color)
-          : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+        look.text,
       );
     }
     // 选中时渲染展开尺寸的虚线框
@@ -57,7 +43,7 @@ export class SectionRenderer {
         Color.Transparent,
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
         1.5 * this.project.camera.currentScale,
-        Renderer.NODE_ROUNDED_RADIUS,
+        radius,
         6 * this.project.camera.currentScale,
       );
     }
@@ -88,8 +74,7 @@ export class SectionRenderer {
    */
   renderMembershipPreviews(): void {
     const style = this.project.stageStyleManager.currentStyle;
-    const scale = this.project.camera.currentScale;
-    const radius = Renderer.NODE_ROUNDED_RADIUS * scale;
+    const radius = cornerRadius(this.project);
     for (const section of this.project.stageManager.getSections()) {
       if (!section.resizePreview) continue;
       for (const entity of section.resizePreview.joining) {
@@ -110,7 +95,7 @@ export class SectionRenderer {
         style.CollideBoxSelected.toNewAlpha(0.05),
         style.CollideBoxSelected,
         2.5,
-        Renderer.NODE_ROUNDED_RADIUS + 4 * scale,
+        radius + 4 * this.project.camera.currentScale,
       );
       return;
     }

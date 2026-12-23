@@ -1,5 +1,5 @@
 import { Project, service } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
+import { cardLookOf, cornerRadius, renderCard } from "@/core/research/CardLook";
 import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlockNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { Color, Vector } from "@graphif/data-structures";
@@ -19,13 +19,7 @@ export class ReferenceBlockRenderer {
       this.project.renderer.transformWorld2View(referenceBlockNode.rectangle.location),
       referenceBlockNode.rectangle.size.multiply(this.project.camera.currentScale),
     );
-    this.project.shapeRenderer.renderRect(
-      renderViewRectangle,
-      Color.Transparent,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      1 * this.project.camera.currentScale,
-      Renderer.NODE_ROUNDED_RADIUS,
-    );
+    renderCard(this.project, renderViewRectangle, cardLookOf(this.project, Color.Transparent));
 
     // 先渲染图片内容
     if (referenceBlockNode.state === "loading") {
@@ -85,7 +79,7 @@ export class ReferenceBlockRenderer {
         referenceBlockNode.bitmap,
         this.project.renderer.transformWorld2View(referenceBlockNode.collisionBox.getRectangle().location),
         referenceBlockNode.scale,
-        Renderer.NODE_ROUNDED_RADIUS,
+        cornerRadius(this.project),
       );
 
       if (referenceBlockNode.state === "success") {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Color, Vector } from "@graphif/data-structures";
+import { cardLook } from "@/core/research/CardLook";
+import { Color, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 const settings = vi.hoisted(() => ({ protectingPrivacy: false, ignoreTextNodeTextRenderLessThanFontSize: 0 }));
 vi.mock("@/core/service/Settings", () => ({ Settings: settings }));
@@ -149,9 +150,9 @@ describe("PDF quote cards", () => {
       const { project, card } = quote({ color });
       renderFileCard(project as never, card as never);
       const fills = project.shapeRenderer.renderRect.mock.calls.map(([rect, fill]) => ({ rect, fill }));
-      // 先铺不透明的底，再盖一层淡淡的高亮色，最后是竖线
-      expect(fills[0].fill.equals(new Color(25, 25, 25))).toBe(true);
-      expect(fills[1].fill.equals(accent.toNewAlpha(0.1))).toBe(true);
+      // 先铺卡片的底，里面带一点高亮色，最后是竖线
+      const { fill } = cardLook(project.stageStyleManager.currentStyle, Color.Transparent);
+      expect(fills[0].fill).toEqual(mixColors(fill, accent, 0.1));
       const bar = fills.at(-1)!;
       expect(bar.fill.equals(accent)).toBe(true);
       expect(bar.rect.size.x).toBe(3);

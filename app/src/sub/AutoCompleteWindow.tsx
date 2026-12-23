@@ -10,7 +10,8 @@ export default function AutoCompleteWindow({
   onSelect: (value: string) => void;
 }) {
   return (
-    <div className="flex max-h-96 flex-col gap-1 p-2">
+    // 按下鼠标时编辑层不能失焦，不然还没点中选项编辑就结束了
+    <div className="flex max-h-96 flex-col gap-1 p-2" onMouseDown={(event) => event.preventDefault()}>
       {Object.entries(items).map(([k, v]) => (
         <div key={k} className="flex justify-between" onClick={() => onSelect(k)}>
           <span className="mr-2">{k}</span>

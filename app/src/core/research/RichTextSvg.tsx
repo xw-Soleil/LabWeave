@@ -9,7 +9,7 @@ const ANCHORS = { left: "start", center: "middle", right: "end" } as const;
 export function richTextSvg(node: TextNode, color: Color) {
   const { rectangle, textAlign } = node;
   const padding = node.getPadding();
-  const edge = { left: rectangle.left + padding, center: rectangle.center.x, right: rectangle.right - padding };
+  const edge = { left: rectangle.left + padding.x, center: rectangle.center.x, right: rectangle.right - padding.x };
   const layout = node.getTextLayout();
   return (
     <>
@@ -21,7 +21,7 @@ export function richTextSvg(node: TextNode, color: Color) {
           <text
             key={index}
             x={edge[align].toFixed(1)}
-            y={(rectangle.top + padding + line.y + line.baseline).toFixed(1)}
+            y={(rectangle.top + padding.y + line.y + line.baseline).toFixed(1)}
             fill={color.toString()}
             textAnchor={ANCHORS[align]}
             fontFamily={node.fontFamily || Settings.defaultFontFamily}

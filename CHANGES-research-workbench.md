@@ -2433,3 +2433,27 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 把文字框变成分组、自动给分组起名时，名字里不带井号、星号这些符号，「1. 」这样的编号留着；导出 Markdown 时框里自己写的标题排在这一级下面，不会变成「# # 标题」。
 - 文案：`zh_CN.yml`、`en.yml`；`zh_TW.yml` 用 sync-locales 生成。没有改 Rust。
 - 测试：新加 `CardReflow.test.ts`（含随机摆放 150 轮：不会新压住别人、再排一次不动）、`SectionNames.test.ts`；`TextNode.test.tsx`、`RichTextLayout.test.ts`、`SectionRenderer.test.ts`、`SidePanels.test.ts`、`ProjectSidecar.test.ts`（打开后仍是已保存、只留一份原文件、留不下来照样能保存、另存到自己也留、没有编号的旧白板能打开）、`ResearchRename.test.ts`、`InlineMathService.test.ts`、`stageMouseInteractionCore.test.ts`、`ControllerCutting.test.ts`、`ControllerEntityCreate.test.ts`、`ControllerNodeConnection.test.ts`、`ProjectGraphCli.test.ts` 跟着加；新加 `rectangleSelectEngine.test.ts`、`AutoComputeUtils.test.ts`。
+
+### 206. 画布照设计图补齐：卡片有底色，改字时标题当场变大，选中后有工具条（2026-12-22）
+
+- 用户试用第 205 条的版本后指出：每个框还是没有底色，和给他看过的设计图有差别；框里不同级别的标题也没看到。原因：没设颜色的框一直画成透明，设计图里的白底没有写进软件；标题只认行首的「# 」，原有白板里没有这个符号，编辑时又只显示原文，也没有地方能选级别。
+- 外观（新文件 `CardLook.ts`；颜色都从主题的画布底色和文字色调出来，每个主题都跟着变）：
+  - 没设颜色的卡片是白底（深色主题里比画布亮一点）、一圈淡边、一点阴影；设了颜色的，边和字用同色系更深的颜色。文字框、链接、引用块、灵感卡片、文件卡片、图片和视频的占位框都用这一套。圆角、边线跟着画布缩放，边线缩得再小也有 1 像素；选中和悬停的描边在屏幕上粗细固定。
+  - 框里的留白从四边各 14 改成左右 28、上下 20，文字框最宽从 668 变成 696。旧白板打开时框都大一圈，照第 205 条的办法给变大的让开。
+  - 分组整个铺一层淡淡的半透明底色，去掉粗黑边和单独的标题条，套在里面的分组比外层深一点；折叠起来的分组画成两圈边的卡片。名字的颜色按底色叠出来的实际深浅定。
+  - 没设颜色的连线是中性灰，不和卡片里的字抢，缩得再小也有 1 像素。连线上的字垫一个带淡边的圆条（新文件 `EdgeLabel.tsx`），直线、曲线、折线、弧线、一对多、圈住的都一样；改字的输入框正好盖在圆条上。
+  - 导出 SVG 用同一套颜色和圆条。浅色主题的画布底色从 `#fafaf9` 调成 `#f7f7f5`，白卡片才看得出来。
+  - 选中卡片时右边的小三角（新建子卡片往哪边长）不再显示默认的向右，改过方向的照旧提示。
+- 改字（新文件 `TextNodeEditor.ts`，文字框不再用 textarea，换成透明的 CodeMirror，看 Markdown 时本来就用它）：
+  - 行首打「# 」当场变大变粗，「**字**」当场变粗，符号用浅色留在原处。哪里是标题、折在哪里和画布用同一套规则，进出编辑时字不跳。
+  - 双击哪里，光标就在哪里（原来是全选）。在列表里回车接着写下一条，空着的一条再按一下回到正文。光标打到画面外时画布跟着挪。
+  - 默认回车换行，Esc、点别处或 Ctrl+回车写完（原来回车写完、Shift+回车换行）：框里要写好几行，回车结束总是误按。改过这几项设置的照自己的来。连线上的字一般只有一行，仍是回车写完。
+  - 编辑时框上方的「编辑模式」和下方几行快捷键，换成框下面一行小字。
+- 工具条（新文件 `TextNodeToolbar.tsx`）：选中一个或几个文字框、或者正在改字时，框上面有一条：大标题 / 中标题 / 小标题 / 正文、列表、白蓝绿三种颜色、按标题拆开、问 AI、更多。不用记符号，点了和自己打的符号是一回事。没在改字时，级别改每个框的第一行，列表改框里的正文；正在改字时只改光标所在的几行。
+- 按标题拆开（新文件 `TextNodeSplit.ts`）：一个框里写着好几节时，总标题留在原来的框（连着它的线不动），每节各成一个框，在右边从上到下排好、用线连过去；没有总标题时第一节留在原来的框，其余排在下面、不连线。撤销一次就还原。
+- 列表的字往里缩 1.4 个字，圆点紧靠着字，不贴框边。
+- 顺带修的：打 `#`、`[[` 时弹出的补全小窗用鼠标点选项没反应（一按下编辑就结束了）；改连线文字的输入框下面多空一行。
+- 去掉的设置项：分组的背景填充方式（只剩整个铺淡色这一种）、编辑状态的边框透明度（编辑时就是选中的蓝边）。
+- 外部 AI 的工具说明里，文字框的宽度写成 696。
+- 文案：`zh_CN.yml`、`en.yml`；`zh_TW.yml` 用 sync-locales 生成。没有改 Rust。
+- 测试：新加 `CardLook.test.ts`、`EdgeLabel.test.tsx`、`TextNodeEditor.test.ts`（含输入法选字时按回车）、`TextNodeToolbar.test.tsx`、`TextNodeSplit.test.ts`；`RichTextLayout.test.ts`、`CardReflow.test.ts`、`TextNode.test.tsx`、`InlineMathService.test.ts`、`SectionRenderer.test.ts`、`FileCardRenderer.test.ts`、`ProjectGraphCli.test.ts` 跟着改。

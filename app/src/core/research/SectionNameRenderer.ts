@@ -1,11 +1,20 @@
 import type { Project } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
-import { Settings } from "@/core/service/Settings";
 import type { Section } from "@/core/stage/stageObject/entity/Section";
 import { getTextSize } from "@/utils/font";
-import { Color, colorInvert, mixColors, Vector } from "@graphif/data-structures";
+import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import {
+  borderWidthOf,
+  cardLookOf,
+  cornerRadius,
+  onCanvas,
+  renderCard,
+  sectionBorder,
+  sectionFill,
+  sectionInk,
+  sectionWash,
+} from "./CardLook";
 import {
   findRaisedBar,
   isSectionWashed,
@@ -23,14 +32,17 @@ const frameOf = (project: Project, section: Section) =>
     section.rectangle.size.multiply(project.camera.currentScale),
   );
 
-/** 底色铺到这么实以后看上去是什么颜色；文字的黑白按它来定 */
-function tint(project: Project, section: Section, alpha: number): Color {
-  const background = project.stageStyleManager.currentStyle.Background.toNewAlpha(1);
-  return section.color.a === 0 ? background : mixColors(background, section.color, alpha).toNewAlpha(1);
-}
+/** 蒙在整个分组上的那层半透明底色 */
+const washOf = (project: Project, section: Section) =>
+  sectionWash(project.stageStyleManager.currentStyle, section.color, WASH_ALPHA);
 
-const bodyAlpha = (section: Section) =>
-  Settings.sectionBackgroundFillMode === "full" ? Math.min(section.color.a, 0.5) : section.color.a;
+/** 分组的底色连同外层分组的一起叠在画布上，看上去是什么颜色；washed 时上面还蒙着一层 */
+function tint(project: Project, section: Section, washed = false): Color {
+  const style = project.stageStyleManager.currentStyle;
+  const layers = washed ? [washOf(project, section)] : [];
+  for (let at: Section | null = section; at; at = at.parentSection) layers.unshift(sectionFill(style, at.color));
+  return onCanvas(style, ...layers);
+}
 
 /** 只画框最上面、到 bottom 为止的一条；从完整的外框里裁，圆角才和框对得上 */
 function clipTop(project: Project, frame: Rectangle, bottom: number, margin: number, draw: () => void) {
@@ -45,32 +57,28 @@ function clipTop(project: Project, frame: Rectangle, bottom: number, margin: num
 
 /** 框的边线；fill 是同时填进去的颜色 */
 export function renderSectionFrame(project: Project, section: Section, fill: Color = Color.Transparent) {
-  const scale = project.camera.currentScale;
+  const { color, borderStyle } = section;
   const frame = frameOf(project, section);
-  const border = project.stageStyleManager.currentStyle.StageObjectBorder;
-  const width = Math.max(section.parentSection ? 0 : 1, 2 * scale);
-  const radius = Renderer.NODE_ROUNDED_RADIUS;
-  if (section.borderStyle === "dashed") {
-    project.shapeRenderer.renderDashedRect(frame, fill, border, width, radius, Math.max(6, 12 * scale));
+  const border = sectionBorder(project.stageStyleManager.currentStyle, color, borderStyle);
+  const width = borderWidthOf(project);
+  const radius = cornerRadius(project);
+  if (borderStyle === "dashed") {
+    const dash = Math.max(6, 12 * project.camera.currentScale);
+    project.shapeRenderer.renderDashedRect(frame, fill, border, width, radius, dash);
   } else {
-    const solid = section.borderStyle === "solid";
-    project.shapeRenderer.renderRect(frame, fill, solid ? border : Color.Transparent, solid ? width : 0, radius);
+    project.shapeRenderer.renderRect(frame, fill, border, width, radius);
   }
 }
 
-/** 卡片下面的底色。只填标题条时，条的高度跟着名字走 */
+/** 卡片下面的底色。折叠起来的分组画成一张卡片，不用再铺 */
 export function renderSectionBackground(project: Project, section: Section) {
-  const frame = frameOf(project, section);
-  const radius = Renderer.NODE_ROUNDED_RADIUS;
-  if (Settings.sectionBackgroundFillMode === "full") {
-    const color = section.color.toNewAlpha(bodyAlpha(section));
-    project.shapeRenderer.renderRect(frame, color, Color.Transparent, 0, radius);
-    return;
-  }
-  if (section.text === "") return;
-  const usual = (Renderer.FONT_SIZE + Renderer.NODE_PADDING * 2) * project.camera.currentScale;
-  clipTop(project, frame, Math.min(frame.top + usual, frame.bottom), 0, () =>
-    project.shapeRenderer.renderRect(frame, section.color, Color.Transparent, 0, radius),
+  if (section.isCollapsed || section.isHiddenBySectionCollapse) return;
+  project.shapeRenderer.renderRect(
+    frameOf(project, section),
+    sectionFill(project.stageStyleManager.currentStyle, section.color),
+    Color.Transparent,
+    0,
+    cornerRadius(project),
   );
 }
 
@@ -80,7 +88,7 @@ function renderBarText(project: Project, section: Section, bar: SectionBar, weig
     bar.text,
     new Vector(bar.left, bar.middle - bar.size / 2),
     bar.size,
-    colorInvert(tint(project, section, bodyAlpha(section))),
+    sectionInk(project.stageStyleManager.currentStyle, section.color, tint(project, section)),
     undefined,
     weight,
   );
@@ -100,33 +108,20 @@ export function renderSectionBody(project: Project, section: Section): boolean {
   return false;
 }
 
-/** 蒙一层半透明的底色 */
 function renderWash(project: Project, section: Section) {
-  const wash = section.color.a === 0 ? project.stageStyleManager.currentStyle.Background : section.color;
-  project.shapeRenderer.renderRect(
-    frameOf(project, section),
-    wash.toNewAlpha(WASH_ALPHA),
-    Color.Transparent,
-    0,
-    Renderer.NODE_ROUNDED_RADIUS,
-  );
+  const color = washOf(project, section);
+  project.shapeRenderer.renderRect(frameOf(project, section), color, Color.Transparent, 0, cornerRadius(project));
 }
 
 /** 写在半透明底色上的名字，描一圈底色，和透出来的卡片分得开 */
-function renderWashedText(
-  project: Project,
-  section: Section,
-  { lines, center, size }: SectionLabel,
-  weight: string,
-  under: number,
-) {
+function renderWashedText(project: Project, section: Section, { lines, center, size }: SectionLabel, weight: string) {
   if (section.isEditingTitle) return;
-  const base = tint(project, section, 1 - (1 - under) * (1 - WASH_ALPHA));
+  const base = tint(project, section, true);
   project.textRenderer.renderMultiLineTextFromCenterWithStroke(
     lines.join("\n"),
     center,
     size,
-    colorInvert(base),
+    sectionInk(project.stageStyleManager.currentStyle, section.color, base),
     base,
     Infinity,
     SECTION_LABEL_LINE_HEIGHT,
@@ -143,23 +138,22 @@ function renderWashedText(
 export function renderSectionName(project: Project, section: Section, raised: boolean): boolean {
   const { bar, label, weight } = sectionNameOf(project, section);
   if (raised !== (bar?.raised ?? false)) return false;
-  const under = Settings.sectionBackgroundFillMode === "full" ? bodyAlpha(section) : 0;
   if (isSectionWashed(project, section)) {
     renderWash(project, section);
-    if (label) renderWashedText(project, section, label, weight, under);
+    if (label) renderWashedText(project, section, label, weight);
     return true;
   }
   if (bar?.veiled) {
     clipTop(project, frameOf(project, section), bar.rect.bottom, 0, () => renderWash(project, section));
     const center = new Vector(bar.left + getTextSize(bar.text, bar.size, undefined, weight).x / 2, bar.middle);
-    renderWashedText(project, section, { lines: [bar.text], center, size: bar.size }, weight, bodyAlpha(section));
+    renderWashedText(project, section, { lines: [bar.text], center, size: bar.size }, weight);
     return true;
   }
   if (!bar?.raised) return false;
   const { rect } = bar;
   const border = project.stageStyleManager.currentStyle.StageObjectBorder;
   clipTop(project, frameOf(project, section), rect.bottom, 2, () =>
-    renderSectionFrame(project, section, tint(project, section, bodyAlpha(section))),
+    renderSectionFrame(project, section, tint(project, section)),
   );
   project.curveRenderer.renderSolidLine(
     new Vector(rect.left, rect.bottom),
@@ -187,19 +181,13 @@ export function renderCutNameHint(project: Project) {
       return isSectionWashed(project, candidate) || !!sectionNameOf(project, candidate).bar?.rect.isPointIn(mouse);
     });
   if (!section || section.isEditingTitle || !sectionNameOf(project, section).cut) return;
-  const style = project.stageStyleManager.currentStyle;
   const size = getTextSize(section.text, HINT_SIZE).add(new Vector(20, 12));
   const { w, h } = project.renderer;
   const place = new Vector(
     Math.max(8, Math.min(mouse.x + 14, w - size.x - 8)),
     Math.max(8, Math.min(mouse.y + 18, h - size.y - 8)),
   );
-  project.shapeRenderer.renderRect(
-    new Rectangle(place, size),
-    style.Background.toNewAlpha(1),
-    style.StageObjectBorder.toNewAlpha(0.4),
-    1,
-    6,
-  );
-  project.textRenderer.renderText(section.text, place.add(new Vector(10, 6)), HINT_SIZE, colorInvert(style.Background));
+  const look = cardLookOf(project, Color.Transparent);
+  renderCard(project, new Rectangle(place, size), look, { radius: 6, borderWidth: 1 });
+  project.textRenderer.renderText(section.text, place.add(new Vector(10, 6)), HINT_SIZE, look.text);
 }

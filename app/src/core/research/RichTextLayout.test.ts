@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { wrapTextByCharacters } from "@/utils/textWrapping";
 import { splitInlineMath } from "./InlineMath";
-import { layoutRichText, textUnderHeading, withoutMarks, type RichTextLayoutOptions } from "./RichTextLayout";
+import {
+  continueList,
+  layoutRichText,
+  readLineMarks,
+  splitAtHeadings,
+  textUnderHeading,
+  withHeading,
+  withList,
+  withoutMarks,
+  type RichTextLayoutOptions,
+} from "./RichTextLayout";
 
 const measureText = (text: string) => Array.from(text).length * 10;
 const layout = (text: string, options: Partial<RichTextLayoutOptions> = {}) =>
@@ -182,12 +192,32 @@ describe("layoutRichText with light Markdown", () => {
 
   it("draws list marks in the margin and aligns wrapped lines with the text", () => {
     const result = styled("- 一二三四五\n  - 里层\n3. 编号", { maxWidth: 60 });
-    expect(contents(result)).toEqual(["•一二三四", "五", "•里层", "3.编号"]);
+    expect(contents(result)).toEqual(["•一二三", "四五", "•里层", "3.编号"]);
     const [first, second, inner] = result.lines;
-    expect(first.fragments[0].x).toBe(0);
-    expect(first.fragments[1].x).toBeGreaterThan(first.fragments[0].width);
+    // 字往里缩 1.4 个字，圆点紧靠着字，不贴框边
+    expect(first.fragments[1].x).toBeCloseTo(16 * 1.4);
+    expect(first.fragments[0].x).toBeCloseTo(16 * 1.4 - 20);
     expect(second.fragments[0].x).toBe(first.fragments[1].x);
-    expect(inner.fragments[0].x).toBe(16);
+    expect(inner.fragments[1].x).toBeCloseTo(16 + 16 * 1.4);
+    expect(inner.fragments[0].x).toBeCloseTo(16 + 16 * 1.4 - 20);
+  });
+
+  it("keeps every mark while editing, with headings and bold already looking the part", () => {
+    const text = "# 大\n- 切**碎**\n#";
+    const result = styled(text, { markdown: "source" });
+    expect(contents(result)).toEqual(text.split("\n"));
+    const [title, item, typing] = result.lines;
+    expect(title.heading).toBe(1);
+    expect(title.fragments.map(({ height, bold }) => [height, !!bold])).toEqual([
+      [22, false],
+      [22, true],
+    ]);
+    expect(title.height).toBe(styled(text).lines[0].height);
+    expect(item.fragments.map(({ bold }) => !!bold)).toEqual([false, true, false]);
+    expect(item.fragments[0].x).toBe(0);
+    expect(typing.heading).toBeUndefined();
+    // 「# 」后面还没打字，就先按标题显示
+    expect(styled("# ", { markdown: "source" }).lines[0].heading).toBe(1);
   });
 
   it("hides bold marks, splits the run and keeps following punctuation off the line start", () => {
@@ -225,5 +255,59 @@ describe("text written with light Markdown, used elsewhere", () => {
     );
     expect(textUnderHeading("普通的一行\n# 里面的标题", 2)).toBe("## 普通的一行\n### 里面的标题");
     expect(textUnderHeading("**深处**\n## 里面", 7)).toBe("**深处**\n###### 里面");
+  });
+});
+
+describe("changing the marks for the user", () => {
+  it("reads where the marks of a line are", () => {
+    expect(readLineMarks("## 做**法**")).toEqual({ heading: 2, indent: 0, prefix: 3, bold: [{ from: 4, to: 9 }] });
+    expect(readLineMarks("  - 里层")).toEqual({ marker: "•", indent: 1, prefix: 4, bold: [] });
+    expect(readLineMarks("12) 编号")).toMatchObject({ marker: "12)", prefix: 4 });
+    // 看的时候「# 」还只是字，正在打的时候已经是标题
+    expect(readLineMarks("# ")).toEqual({ indent: 0, prefix: 0, bold: [] });
+    expect(readLineMarks("# ", true)).toMatchObject({ heading: 1, prefix: 2 });
+    expect(readLineMarks("#标签", true)).toMatchObject({ prefix: 0 });
+  });
+
+  it.each([
+    ["方法", 1, "# 方法"],
+    ["### 方法", 1, "# 方法"],
+    ["- 方法", 2, "## 方法"],
+    ["## 方法", 0, "方法"],
+    // 变成正文时列表还是列表
+    ["- 方法", 0, "- 方法"],
+    ["", 3, "### "],
+  ] as const)("turns %j into heading %d", (line, level, expected) => {
+    expect(withHeading(line, level)).toBe(expected);
+  });
+
+  it("goes on with the next list item, and ends the list at an empty one", () => {
+    expect(continueList("- 一")).toBe("- ");
+    expect(continueList("  * 一")).toBe("  * ");
+    expect(continueList("9. 九")).toBe("10. ");
+    expect(continueList("- ")).toBe("");
+    expect(continueList("正文")).toBeNull();
+    expect(continueList("# 标题")).toBeNull();
+  });
+
+  it("turns lines into a list and back, leaving headings and blank lines alone", () => {
+    const lines = ["# 方法", "切碎", "", "- 再拼"];
+    const list = ["# 方法", "- 切碎", "", "- 再拼"];
+    expect(withList(lines, true)).toEqual(list);
+    expect(withList(list, false)).toEqual(["# 方法", "切碎", "", "再拼"]);
+    // 只有标题时，标题自己变成列表
+    expect(withList(["# 方法"], true)).toEqual(["- 方法"]);
+    expect(withList([""], true)).toEqual(["- "]);
+  });
+
+  it("splits a text at its biggest headings after the first line", () => {
+    expect(splitAtHeadings("# 方法\n一句话\n## 切碎\n小节一\n### 细节\n## 再拼\n\n")).toEqual({
+      title: "# 方法\n一句话",
+      parts: ["## 切碎\n小节一\n### 细节", "## 再拼"],
+    });
+    // 开头就是同一级的标题：没有总标题
+    expect(splitAtHeadings("## 切碎\n一\n## 再拼\n二")).toEqual({ title: "", parts: ["## 切碎\n一", "## 再拼\n二"] });
+    expect(splitAtHeadings("# 只有一个标题\n正文")).toBeNull();
+    expect(splitAtHeadings("一行\n#标签")).toBeNull();
   });
 });

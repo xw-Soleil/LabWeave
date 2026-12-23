@@ -10,9 +10,10 @@ import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
 import type { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { superellipseRect } from "@/utils/superellipse";
-import { Color, colorInvert, Vector } from "@graphif/data-structures";
+import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
+import { cardLookOf, cornerRadius, renderCard } from "./CardLook";
 import { tagHue } from "./Inspiration";
 
 /*
@@ -20,7 +21,6 @@ import { tagHue } from "./Inspiration";
  * 出处和标签贴在底下。尺寸都是世界坐标，按 280×260 的卡片排。
  */
 const PADDING = 12;
-const CORNER_RADIUS = 10;
 export const COVER_HEIGHT = 124;
 const BADGE_GAP = 10;
 const TITLE_GAP = 8;
@@ -97,17 +97,12 @@ export function inspirationCardLayout(project: Project, card: InspirationCardNod
 
 export function renderInspirationCard(project: Project, card: InspirationCardNode): void {
   card.ensureCover();
-  const style = project.stageStyleManager.currentStyle;
-  const cameraScale = project.camera.currentScale;
-  const rect = card.rectangle;
-  const viewRect = project.renderer.transformWorld2View(rect);
-  const radius = CORNER_RADIUS * cameraScale;
-  const fill = card.color.a > 0 ? card.color : style.Background;
-  const textColor = card.color.a === 1 ? colorInvert(card.color) : style.StageObjectBorder;
+  const { CollideBoxSelected } = project.stageStyleManager.currentStyle;
+  const viewRect = project.renderer.transformWorld2View(card.rectangle);
+  const radius = cornerRadius(project);
+  const look = cardLookOf(project, card.color);
   const hideContent = Settings.protectingPrivacy;
-
-  if (card.isSelected) project.collisionBoxRenderer.render(card.collisionBox, style.CollideBoxSelected);
-  project.shapeRenderer.renderRect(viewRect, fill, textColor.toNewAlpha(0.22), 1 * cameraScale, radius);
+  renderCard(project, viewRect, look);
 
   const ctx = project.canvas.ctx;
   ctx.save();
@@ -115,11 +110,12 @@ export function renderInspirationCard(project: Project, card: InspirationCardNod
     ctx.beginPath();
     superellipseRect(ctx, viewRect.location.x, viewRect.location.y, viewRect.size.x, viewRect.size.y, radius);
     ctx.clip();
-    if (card.attachmentId) renderCover(project, card, textColor, hideContent);
-    renderContent(project, card, textColor, hideContent);
+    if (card.attachmentId) renderCover(project, card, look.text, hideContent);
+    renderContent(project, card, look.text, hideContent);
   } finally {
     ctx.restore();
   }
+  if (card.isSelected) project.collisionBoxRenderer.render(card.collisionBox, CollideBoxSelected);
   renderHoverState(project, card);
 }
 

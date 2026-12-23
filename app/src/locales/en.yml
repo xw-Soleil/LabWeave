@@ -648,9 +648,8 @@ settings:
   textNodeSelectAllWhenStartEditByMouseClick:
     title: Select All Text When Starting Edit by Mouse Click
     description: |
-      When enabled, all text content will be selected when starting to edit a text node.
-      If you usually want to change the entire content when editing, enable this option.
-      If you are more likely to append content, disable this option.
+      When enabled, double-clicking a text node selects all of its text, which suits rewriting it from scratch.
+      When disabled, the cursor goes where you double-clicked.
   textNodeSelectAllWhenStartEditByKeyboard:
     title: Select All Text When Starting Edit by Keyboard
     description: |
@@ -881,15 +880,6 @@ settings:
       scroll with each click, which may depend on whether you have installed 
       mouse modification software like Mos
     title: Is the mouse scroll wheel of MacBook smooth
-  sectionBackgroundFillMode:
-    title: Section Background Fill Mode
-    description: |
-      Control how the section background color is filled
-      Full: Fill the entire section background (default, with opacity and mask order judgment)
-      Title Only: Only fill the top title bar
-    options:
-      full: Full Fill
-      titleOnly: Title Only
   sectionInitBorderStyle:
     title: New Section Border Style
     description: |
@@ -1225,12 +1215,7 @@ settings:
   showEditModeHint:
     title: Text Node Edit Mode Hints
     description: |
-      When entering text node edit mode, displays "Editing" at the top of the node and line break / exit shortcut hints at the bottom.
-      When disabled, these hint labels will not be rendered.
-  textNodeEditModeOutlineOpacity:
-    title: Text Node Edit Mode Outline Opacity
-    description: |
-      Sets the opacity of the outline for text nodes in edit mode. Lower values are more transparent, higher values are more visible.
+      While a text node is being edited, a small line below it says how to break a line, finish, and write a heading.
 renderer:
   rectangleSelect:
     intersect: Intersection Select
@@ -2711,9 +2696,7 @@ common:
     startEditTitle: Enter Edit Mode
     doubleClick: Double-click
     or: or
-    editingMode: Editing Mode
-    lineBreak: New Line
-    exitEdit: Exit Edit Mode
+    editing: "{{lineBreak}} for a new line · Esc or click away to finish · # and a space at the start of a line for a heading, ## for a smaller one"
 
 appUpdate:
   check: Check for Updates
@@ -2752,6 +2735,23 @@ projectOwnership:
 
 # Research Workbench. Each work unit adds keys only to its own subsection.
 research:
+  textNodeEditor:
+    label: Text in the box
+  textNodeToolbar:
+    title: Text box toolbar
+    level: Heading level
+    heading1: Large heading
+    heading2: Medium heading
+    heading3: Small heading
+    body: Body
+    mixed: Mixed
+    list: List
+    white: White
+    blue: Blue
+    green: Green
+    split: Split by headings
+    askAi: Ask AI
+    more: More
   reading:
     citation: "— {{title}}"
     citationPage: "— {{title}}, page {{page}}"

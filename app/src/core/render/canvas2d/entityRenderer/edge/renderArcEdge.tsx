@@ -1,7 +1,9 @@
-import { Color, Vector } from "@graphif/data-structures";
+import { type Color, Vector } from "@graphif/data-structures";
 
 import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { Project } from "@/core/Project";
+import { edgeColorOf, edgeTextColorOf, edgeWidthOf } from "@/core/research/CardLook";
+import { renderEdgeLabel } from "@/core/research/EdgeLabel";
 
 export function renderArcEdge(
   project: Project,
@@ -11,17 +13,15 @@ export function renderArcEdge(
   if (edge.source.isHiddenBySectionCollapse && edge.target.isHiddenBySectionCollapse) {
     return;
   }
-  const edgeColor = edge.isSelected
-    ? project.stageStyleManager.currentStyle.CollideBoxSelected
-    : edge.color.equals(Color.Transparent)
-      ? project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
+  const selectedColor = edge.isSelected && project.stageStyleManager.currentStyle.CollideBoxSelected;
+  const edgeColor = selectedColor || edgeColorOf(project, edge);
+  const textColor = selectedColor || edgeTextColorOf(project, edge);
   const ctx = project.canvas.ctx;
 
   const geo = edge.arcGeometry;
   const startPoint = edge.clippedStart;
   const endPoint = edge.clippedEnd;
-  const scaledWidth = edge.edgeWidth * project.camera.currentScale;
+  const scaledWidth = edgeWidthOf(project, edge.edgeWidth);
 
   // 安全兜底：offset 过小导致三点共线，radius 巨大 → 直接画直线
   if (geo.radius > 1e6) {
@@ -33,16 +33,7 @@ export function renderArcEdge(
     ctx.stroke();
 
     // 文字（直线中点位置）
-    if (edge.text.trim() !== "") {
-      project.textRenderer.renderMultiLineTextFromCenterWithStroke(
-        edge.text,
-        project.renderer.transformWorld2View(Vector.average(startPoint, endPoint)),
-        edge.textFontSize * project.camera.currentScale,
-        edgeColor,
-        project.stageStyleManager.currentStyle.Background,
-        Infinity,
-      );
-    }
+    renderEdgeLabel(project, edge, Vector.average(startPoint, endPoint), textColor);
 
     // 箭头
     renderArrowHead(
@@ -146,18 +137,7 @@ export function renderArcEdge(
     renderArc(adjustedStartAngle, adjustedEndAngle);
   }
 
-  // 画文字（已有描边，无需背景矩形）
-  if (edge.text.trim() !== "") {
-    const textRect = edge.textRectangle;
-    project.textRenderer.renderMultiLineTextFromCenterWithStroke(
-      edge.text,
-      project.renderer.transformWorld2View(textRect.center),
-      edge.textFontSize * project.camera.currentScale,
-      edgeColor,
-      project.stageStyleManager.currentStyle.Background,
-      Infinity,
-    );
-  }
+  renderEdgeLabel(project, edge, edge.textRectangle.center, textColor);
 
   // 画箭头（在 clippedEnd 处，沿切线方向）
   renderArrowHead(endPoint, edge.getArrowDirection().normalize(), (15 * edge.edgeWidth) / 2, edgeColor);

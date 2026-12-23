@@ -1,5 +1,7 @@
 import { ConvexHull } from "@/core/algorithm/geometry/convexHull";
 import { Project, service } from "@/core/Project";
+import { edgeColorOf, edgeTextColorOf, edgeWidthOf } from "@/core/research/CardLook";
+import { edgeLabelBox, renderEdgeLabel } from "@/core/research/EdgeLabel";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { Color, Vector } from "@graphif/data-structures";
 import { Line } from "@graphif/shapes";
@@ -38,22 +40,8 @@ export class MultiTargetUndirectedEdgeRenderer {
 
     // 正常情况, target >= 2
     const centerLocation = edge.centerLocation;
-    const edgeColor = edge.isSelected
-      ? this.project.stageStyleManager.currentStyle.CollideBoxSelected
-      : edge.color.equals(Color.Transparent)
-        ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-        : edge.color;
-    // 画文字
-    if (edge.text !== "") {
-      // 画文字
-      this.project.textRenderer.renderMultiLineTextFromCenter(
-        edge.text,
-        this.project.renderer.transformWorld2View(centerLocation),
-        edge.textFontSize * this.project.camera.currentScale,
-        Infinity,
-        edgeColor,
-      );
-    }
+    const selectedColor = edge.isSelected && this.project.stageStyleManager.currentStyle.CollideBoxSelected;
+    const edgeColor = selectedColor || edgeColorOf(this.project, edge);
     if (edge.renderType === "line") {
       // if (edge.associationList.length === 2) {
       //   if (edge.centerRate.nearlyEqual(new Vector(0.5, 0.5), 0.3)) {
@@ -70,6 +58,7 @@ export class MultiTargetUndirectedEdgeRenderer {
     } else if (edge.renderType === "circle") {
       this.renderCircle(edge, edgeColor);
     }
+    renderEdgeLabel(this.project, edge, centerLocation, selectedColor || edgeTextColorOf(this.project, edge));
   }
 
   private renderLineShape(edge: MultiTargetUndirectedEdge, edgeColor: Color, centerLocation: Vector): void {
@@ -82,13 +71,14 @@ export class MultiTargetUndirectedEdgeRenderer {
       const line = new Line(centerLocation, targetLocation);
       const targetPoint = nodeRectangle.getLineIntersectionPoint(line);
       let toCenterPoint = centerLocation;
-      if (edge.text !== "") {
-        const textRectangle = edge.textRectangle;
-        toCenterPoint = textRectangle.getLineIntersectionPoint(new Line(centerLocation, targetLocation));
+      if (edge.text.trim()) {
+        toCenterPoint = edgeLabelBox(edge, centerLocation).getLineIntersectionPoint(
+          new Line(centerLocation, targetLocation),
+        );
       }
       const startView = this.project.renderer.transformWorld2View(targetPoint);
       const endView = this.project.renderer.transformWorld2View(toCenterPoint);
-      const lineWidth = 2 * this.project.camera.currentScale;
+      const lineWidth = edgeWidthOf(this.project, 2);
       const lineType = edge.lineType || "solid";
       if (lineType === "dashed") {
         this.project.curveRenderer.renderDashedLine(

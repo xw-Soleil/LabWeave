@@ -1,7 +1,8 @@
 import { Project, ProjectState, service } from "@/core/Project";
 import { TabWorkspace } from "@/core/TabWorkspace";
-import { Renderer } from "@/core/render/canvas2d/renderer";
+import { edgeLabelInputStyle } from "@/core/research/EdgeLabel";
 import { sectionNameInput } from "@/core/research/SectionNames";
+import { openTextNodeEditor } from "@/core/research/TextNodeEditor";
 import { Settings } from "@/core/service/Settings";
 import { EntityCreateFlashEffect } from "@/core/service/feedbackService/effectEngine/concrete/EntityCreateFlashEffect";
 import { RectangleLittleNoteEffect } from "@/core/service/feedbackService/effectEngine/concrete/RectangleLittleNoteEffect";
@@ -13,8 +14,7 @@ import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import type { Direction } from "@/types/directions";
-import { resolveFontFamily } from "@/utils/font";
-import { colorInvert, Vector } from "@graphif/data-structures";
+import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
 import { isResizableEntity } from "./ControllerEntityResize";
@@ -41,9 +41,9 @@ export class ControllerUtils {
 
   /**
    * 编辑节点
-   * @param clickedNode
+   * @param at 双击在哪里（世界坐标），光标就落在那里；全选时用不上
    */
-  editTextNode(clickedNode: TextNode, selectAll = true) {
+  editTextNode(clickedNode: TextNode, selectAll = true, at?: Vector) {
     this.project.controller.isCameraLocked = true;
     // 停止摄像机漂移
     this.project.camera.stopImmediately();
@@ -56,10 +56,6 @@ export class ControllerUtils {
     this.project.stageManager.clearSelectAll();
     clickedNode.isSelected = true;
     clickedNode.isEditing = true;
-    const rectWorld = clickedNode.collisionBox.getRectangle();
-    const rectView = this.project.renderer.transformWorld2View(rectWorld);
-    const rectClient = this.viewRectangleToClient(rectView);
-    const clientScale = this.project.canvas.viewToClientScale();
     // 添加进入编辑状态的闪烁特效（只在默认缩放级别时显示）
     if (this.project.camera.isDefaultZoom()) {
       this.project.effects.addEffect(
@@ -69,20 +65,6 @@ export class ControllerUtils {
         ),
       );
     }
-    const syncTextareaPositionWithNode = (ele: HTMLTextAreaElement) => {
-      const currentRectView = this.project.renderer.transformWorld2View(clickedNode.collisionBox.getRectangle());
-      const currentRectClient = this.viewRectangleToClient(currentRectView);
-      ele.style.left = `${currentRectClient.left.toFixed(2)}px`;
-      ele.style.top = `${currentRectClient.top.toFixed(2)}px`;
-      ele.style.minWidth = `${currentRectClient.width.toFixed(2)}px`;
-      ele.style.minHeight = `${currentRectClient.height.toFixed(2)}px`;
-      ele.style.height = `${currentRectClient.height.toFixed(2)}px`;
-      if (clickedNode.sizeAdjust === "manual") {
-        ele.style.width = `${currentRectClient.width.toFixed(2)}px`;
-      }
-      // 网页输入框折行的位置可能和画布差一点，多出来的行也要看得见
-      if (ele.scrollHeight > ele.clientHeight) ele.style.height = `${ele.scrollHeight}px`;
-    };
     const relayoutTreeWhileEditing = () => {
       const rootNodes = this.project.graphMethods.getRoots(clickedNode, true);
       if (rootNodes.length !== 1) {
@@ -97,102 +79,51 @@ export class ControllerUtils {
       rootNode.isSelected = false;
       clickedNode.isSelected = true;
     };
-    let lastAutoCompleteTabId: string;
-    // 实时 LaTeX 预览管理器（输入 $...$ 时在节点上方显示）
+    let lastAutoCompleteTabId: string | undefined;
+    const closeAutoComplete = () => {
+      if (lastAutoCompleteTabId) void TabWorkspace.close(lastAutoCompleteTabId);
+      lastAutoCompleteTabId = undefined;
+    };
+    // 实时 LaTeX 预览管理器（输入 $...$ 时在节点下方显示）
     const latexPreview = new LatexPreviewManager();
 
-    this.project.inputElement
-      .textarea(
-        clickedNode.text,
-        async (text, ele) => {
-          const currentRequestId = latexPreview.nextRequestId();
-          if (lastAutoCompleteTabId) {
-            void TabWorkspace.close(lastAutoCompleteTabId);
-          }
-          // 自动补全逻辑
-          await this.autoComplete.handle(text, clickedNode, ele, (value) => {
+    openTextNodeEditor(this.project, clickedNode, {
+      selectAll,
+      at,
+      onChange: (editor, isTyping) => {
+        const text = editor.value;
+        clickedNode.rename(text);
+        if (Settings.textNodeAutoFormatTreeWhenInput) {
+          relayoutTreeWhileEditing();
+        }
+        // 自动调整它的外层框的大小
+        for (const section of this.project.sectionMethods.getFatherSectionsList(clickedNode)) {
+          section.adjustLocationAndSize();
+        }
+        // 自动补全逻辑
+        closeAutoComplete();
+        if (isTyping) {
+          this.autoComplete.handle(text, clickedNode, editor, (value) => {
             lastAutoCompleteTabId = value;
           });
-          // onChange
-          clickedNode?.rename(text);
-          if (Settings.textNodeAutoFormatTreeWhenInput) {
-            relayoutTreeWhileEditing();
-          }
-          syncTextareaPositionWithNode(ele);
-          // 宽度由 inputElement.tsx 的 adjustSize（镜像 div 测量）负责，此处不再重复设置
-          // 自动调整它的外层框的大小
-          const fatherSections = this.project.sectionMethods.getFatherSectionsList(clickedNode);
-          for (const section of fatherSections) {
-            section.adjustLocationAndSize();
-          }
-
-          // 实时 LaTeX 预览：检测光标附近的 $...$ 片段
-          const cursor =
-            ele.selectionStart === null
-              ? text.length
-              : ele.selectionStart > 0 && text[ele.selectionStart - 1] === "$"
-                ? ele.selectionStart - 1
-                : ele.selectionStart;
-          const latexContent = LatexPreviewManager.getInlineLatexAtCursor(text, cursor);
-          if (latexContent !== null) {
-            if (!latexPreview.isDismissed() && currentRequestId === latexPreview.currentRequestId()) {
-              const currentRectView = this.project.renderer.transformWorld2View(
-                clickedNode.collisionBox.getRectangle(),
-              );
-              latexPreview.update(latexContent, this.viewRectangleToClient(currentRectView));
-            }
-          } else {
-            latexPreview.remove();
-          }
-        },
-        {
-          position: "fixed",
-          resize: "none",
-          boxSizing: "border-box",
-          overflow: "hidden",
-          whiteSpace: "pre-wrap",
-          overflowWrap: "anywhere",
-          left: `${rectClient.left.toFixed(2)}px`,
-          top: `${rectClient.top.toFixed(2)}px`,
-          // ====
-          // auto 模式：初始给节点宽度+8作为起始值，adjustSize 会用镜像 div 立即修正，最宽到折行的宽度
-          // manual 模式：宽度固定为节点当前宽度，不扩展
-          ...(clickedNode.sizeAdjust !== "manual" && {
-            maxWidth: `${((clickedNode.wrapWidth + clickedNode.getPadding() * 2) * this.project.camera.currentScale * clientScale.x + 2).toFixed(2)}px`,
-          }),
-          width: `${(clickedNode.sizeAdjust === "manual" ? rectClient.width : rectClient.width + 8 * clientScale.x).toFixed(2)}px`,
-          minWidth: `${rectClient.width.toFixed(2)}px`,
-          minHeight: `${rectClient.height.toFixed(2)}px`,
-          height: `${rectClient.height.toFixed(2)}px`,
-          padding: `${clickedNode.getPadding() * this.project.camera.currentScale * clientScale.x}px`,
-          fontSize: `${clickedNode.getFontSize() * this.project.camera.currentScale * clientScale.x}px`,
-          lineHeight: "1.5",
-          fontWeight: clickedNode.fontWeight || "normal",
-          // 和画布用同一种字体，折行的位置才对得上
-          fontFamily: resolveFontFamily(clickedNode.fontFamily, clickedNode.fontWeight),
-          textAlign: clickedNode.textAlign,
-          backgroundColor: "transparent",
-          color: (clickedNode.color.a === 1
-            ? colorInvert(clickedNode.color)
-            : colorInvert(this.project.stageStyleManager.currentStyle.Background)
-          ).toHexStringWithoutAlpha(),
-          // 编辑描边由 Canvas 绘制，避免 WebView 的 CSS 圆角与节点轮廓不一致。
-          outline: "none",
-          border: "none",
-          borderRadius: `${clickedNode.getBorderRadius() * clientScale.x}px`,
-        },
-        selectAll,
-        Settings.textNodeExitEditModeOnWheel,
-        // fixedWidth：manual 模式宽度固定为节点当前视图宽度，auto 模式不传（自动扩展）
-        clickedNode.sizeAdjust === "manual" ? rectClient.width : undefined,
-      )
-      .then(async (text) => {
-        void TabWorkspace.close(lastAutoCompleteTabId);
-        // 移除 LaTeX 实时预览 div
-        latexPreview.dismiss();
-        // 最后一次输入的回调可能还没跑到改名那一步，先写进去再按排好的样子量大小
+        }
+        // 实时 LaTeX 预览：检测光标附近的 $...$ 片段
+        const cursor = editor.selectionStart;
+        const latexContent = LatexPreviewManager.getInlineLatexAtCursor(
+          text,
+          text[cursor - 1] === "$" ? cursor - 1 : cursor,
+        );
+        if (latexContent === null) latexPreview.remove();
+        else {
+          const rectView = this.project.renderer.transformWorld2View(clickedNode.collisionBox.getRectangle());
+          latexPreview.update(latexContent, this.viewRectangleToClient(rectView));
+        }
+      },
+      onFinish: (text) => {
+        closeAutoComplete();
+        latexPreview.remove();
         if (clickedNode.text !== text) clickedNode.rename(text);
-        clickedNode!.isEditing = false;
+        clickedNode.isEditing = false;
         this.project.controller.isCameraLocked = false;
         if (clickedNode.text !== textBeforeEdit) {
           this.project.historyManager.recordStep();
@@ -200,41 +131,16 @@ export class ControllerUtils {
           // 编辑时框是原文的大小，自动保存可能已经把它存进了文件，再存一次
           this.project.projectState = ProjectState.Unsaved;
         }
-
-        await autoChangeTextNodeToReferenceBlock(this.project, clickedNode);
-      });
+        void autoChangeTextNodeToReferenceBlock(this.project, clickedNode);
+      },
+    });
   }
 
   editEdgeText(edge: Edge | MultiTargetUndirectedEdge, selectAll = true): Promise<void> {
     this.project.controller.isCameraLocked = true;
     this.project.camera.stopImmediately();
-    const textAreaLocation = this.project.renderer
-      .transformWorld2View(edge.textRectangle.location)
-      .add(Vector.same(Renderer.NODE_PADDING).multiply(this.project.camera.currentScale));
-    const textAreaClientLocation = this.project.canvas.viewToClient(textAreaLocation);
-    const clientScale = this.project.canvas.viewToClientScale();
     return this.project.inputElement
-      .textarea(
-        edge.text,
-        (text) => {
-          edge.rename(text);
-        },
-        {
-          position: "fixed",
-          resize: "none",
-          boxSizing: "border-box",
-          overflow: "hidden",
-          whiteSpace: "pre-wrap",
-          wordBreak: "break-all",
-          left: `${textAreaClientLocation.x.toFixed(2)}px`,
-          top: `${textAreaClientLocation.y.toFixed(2)}px`,
-          fontSize: `${edge.textFontSize * this.project.camera.currentScale * clientScale.x}px`,
-          backgroundColor: this.project.stageStyleManager.currentStyle.Background.toString(),
-          color: this.project.stageStyleManager.currentStyle.StageObjectBorder.toString(),
-          outline: "solid 1px rgba(255,255,255,0.1)",
-        },
-        selectAll,
-      )
+      .textarea(edge.text, (text) => edge.rename(text), edgeLabelInputStyle(this.project, edge), selectAll)
       .then(() => {
         this.project.controller.isCameraLocked = false;
         this.project.historyManager.recordStep();

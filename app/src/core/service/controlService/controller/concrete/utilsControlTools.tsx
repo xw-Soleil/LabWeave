@@ -113,29 +113,10 @@ export async function autoChangeTextNodeToReferenceBlock(project: Project, textN
  *
  * 封装了以下职责：
  * - 预览 div 的创建、定位与销毁
- * - 异步竞态保护（requestId）
- * - 编辑结束后的一次性关闭标志（dismissed）
  * - 从文本+光标位置检测当前所在的 $...$ 片段
  */
 export class LatexPreviewManager {
   private div: HTMLDivElement | null = null;
-  private dismissed = false;
-  private requestId = 0;
-
-  /** 自增并返回最新请求 ID，用于异步竞态保护 */
-  nextRequestId(): number {
-    return ++this.requestId;
-  }
-
-  /** 返回当前最新请求 ID */
-  currentRequestId(): number {
-    return this.requestId;
-  }
-
-  /** 编辑是否已经结束（dismissed 后不再创建预览） */
-  isDismissed(): boolean {
-    return this.dismissed;
-  }
 
   /** 移除预览 DOM，但保持可再次显示 */
   remove(): void {
@@ -143,12 +124,6 @@ export class LatexPreviewManager {
       this.div.remove();
       this.div = null;
     }
-  }
-
-  /** 编辑结束时调用，永久关闭预览，之后的异步回调不再触发 */
-  dismiss(): void {
-    this.dismissed = true;
-    this.remove();
   }
 
   /**
@@ -185,9 +160,10 @@ export class LatexPreviewManager {
       const previewHeight = this.div.offsetHeight || 60;
       const previewWidth = this.div.offsetWidth || 200;
       let left = rectView.left;
-      let top = rectView.top - previewHeight - margin;
-      if (top < margin) {
-        top = rectView.top + rectView.height + margin;
+      // 放在框的下面，上面是工具条
+      let top = rectView.top + rectView.height + margin;
+      if (top + previewHeight > window.innerHeight - margin) {
+        top = rectView.top - previewHeight - margin;
       }
       left = Math.max(margin, Math.min(left, window.innerWidth - previewWidth - margin));
       top = Math.max(margin, Math.min(top, window.innerHeight - previewHeight - margin));
@@ -236,7 +212,7 @@ export class AutoCompleteManager {
 
   /** 根据当前输入文本决定触发哪种补全，无匹配前缀则不做任何事 */
   handle = _.debounce(
-    (text: string, node: TextNode, ele: HTMLTextAreaElement, setWindowId: (id: string) => void) => {
+    (text: string, node: TextNode, ele: { value: string }, setWindowId: (id: string) => void) => {
       // 「# 标题」和「#标签」不是逻辑节点名，不弹
       if (/^#\w+#?$/.test(text)) {
         this.handleLogic(text, node, ele, setWindowId);
@@ -264,7 +240,7 @@ export class AutoCompleteManager {
     setWindowId(windowId);
   }
 
-  private handleLogic(text: string, node: TextNode, ele: HTMLTextAreaElement, setWindowId: (id: string) => void) {
+  private handleLogic(text: string, node: TextNode, ele: { value: string }, setWindowId: (id: string) => void) {
     const searchText = text.replaceAll("#", "").toLowerCase();
     const logicNodeEntries = Object.entries(LogicNodeNameToRenderNameMap).map(([key, renderName]) => ({
       key,
@@ -288,7 +264,7 @@ export class AutoCompleteManager {
   }
 
   private handleReference = _.debounce(
-    async (text: string, node: TextNode, ele: HTMLTextAreaElement, setWindowId: (id: string) => void) => {
+    async (text: string, node: TextNode, ele: { value: string }, setWindowId: (id: string) => void) => {
       const searchText = text.slice(2).toLowerCase().replace("]]", "");
       if (!searchText.includes("#")) {
         await this.handleReferenceFile(searchText, node, ele, setWindowId);
@@ -302,7 +278,7 @@ export class AutoCompleteManager {
   private async handleReferenceFile(
     searchText: string,
     node: TextNode,
-    ele: HTMLTextAreaElement,
+    ele: { value: string },
     setWindowId: (id: string) => void,
   ) {
     const recentFiles = await RecentFileManager.getRecentFiles();
@@ -330,7 +306,7 @@ export class AutoCompleteManager {
   private async handleReferenceSection(
     searchText: string,
     node: TextNode,
-    ele: HTMLTextAreaElement,
+    ele: { value: string },
     setWindowId: (id: string) => void,
   ) {
     const [fileName, sectionName] = searchText.split("#", 2);

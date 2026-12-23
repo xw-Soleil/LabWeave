@@ -6,6 +6,7 @@ import type { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/associa
 
 vi.mock("@/core/Project", () => ({ Project: class {}, service: () => (value: unknown) => value }));
 vi.mock("@/core/render/canvas2d/renderer", () => ({ Renderer: {} }));
+vi.mock("@/core/research/EdgeLabel", () => ({ edgeLabelBox: vi.fn(), renderEdgeLabel: vi.fn() }));
 vi.mock("@/core/stage/stageObject/association/MutiTargetUndirectedEdge", () => ({
   MultiTargetUndirectedEdge: class {},
 }));

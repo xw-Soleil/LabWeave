@@ -5,6 +5,7 @@ import { serialize } from "@graphif/serializer";
 import { Rectangle } from "@graphif/shapes";
 import { diffItems, sidecarItems } from "./ActivityLog";
 import { buildAiSidecar, type ResearchSidecar, type ResearchSidecarRect } from "./AiSidecarBuilder";
+import { cornerRadius } from "./CardLook";
 import type { ActivityItems } from "./ProjectRecord";
 import { ResearchFolder } from "./ResearchFolder";
 
@@ -190,6 +191,7 @@ export function renderSinceLast(project: Project, view: Rectangle, forSnapshot =
   const toView = (rect: Rectangle) => project.renderer.transformWorld2View(rect);
   // 缩得很小时线和点也要看得见，所以有个最小的像素尺寸
   const line = Math.max(1.5, 2 * scale);
+  const corner = cornerRadius(project);
   const { review } = overlay;
   const dropped = (id: string) => !!review?.dropped.has(id);
   const rectOf = (id: string) => {
@@ -203,7 +205,9 @@ export function renderSinceLast(project: Project, view: Rectangle, forSnapshot =
     const gray = style.StageObjectBorder.toNewAlpha(DROPPED_ALPHA);
     const dim = (id: string, border: Color) => {
       const rect = rectOf(id);
-      if (rect) project.shapeRenderer.renderRect(toView(rect.expandFromCenter(2)), veil, border, line, 12 * scale);
+      if (rect) {
+        project.shapeRenderer.renderRect(toView(rect.expandFromCenter(2)), veil, border, line, corner + 2 * scale);
+      }
     };
     for (const id of overlay.diff.same) if (!review.lit.has(id) || dropped(id)) dim(id, Color.Transparent);
     for (const id of [...overlay.diff.added, ...overlay.diff.edited]) if (dropped(id)) dim(id, gray);
@@ -217,7 +221,7 @@ export function renderSinceLast(project: Project, view: Rectangle, forSnapshot =
       style.StageObjectBorder.toNewAlpha(0.05),
       style.StageObjectBorder.toNewAlpha(0.3),
       Math.max(1, scale),
-      10 * scale,
+      corner,
     );
     if (ghost.title && GHOST_FONT_SIZE * scale > Settings.ignoreTextNodeTextRenderLessThanFontSize) {
       project.textRenderer.renderFittedText(
@@ -238,7 +242,7 @@ export function renderSinceLast(project: Project, view: Rectangle, forSnapshot =
       Color.Transparent,
       color,
       width,
-      (10 + OUTLINE_GAP) * scale,
+      corner + OUTLINE_GAP * scale,
     );
   };
   const addedColor = focus?.size ? ADDED.toNewAlpha(0.28) : ADDED;

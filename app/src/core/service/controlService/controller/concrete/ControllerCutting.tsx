@@ -6,6 +6,7 @@ import { LineCuttingEffect } from "@/core/service/feedbackService/effectEngine/c
 import { PenStrokeDeletedEffect } from "@/core/service/feedbackService/effectEngine/concrete/PenStrokeDeletedEffect";
 import { RectangleSplitTwoPartEffect } from "@/core/service/feedbackService/effectEngine/concrete/RectangleSplitTwoPartEffect";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { cardLookOf, sectionFill } from "@/core/research/CardLook";
 import { SoundService } from "@/core/service/feedbackService/SoundService";
 import { Settings } from "@/core/service/Settings";
 import { Association } from "@/core/stage/stageObject/abstract/Association";
@@ -363,12 +364,10 @@ export class ControllerCuttingClass extends ControllerClass {
     for (const entity of this.warningEntity) {
       const collidePoints = this.twoPointsMap[entity.uuid];
       if (collidePoints) {
-        let fillColor = Color.Transparent;
-        if (entity instanceof TextNode) {
-          fillColor = entity.color.clone();
-        } else if (entity instanceof Section) {
-          fillColor = entity.color.clone();
-        }
+        const style = this.project.stageStyleManager.currentStyle;
+        const look =
+          entity instanceof TextNode || entity instanceof Section ? cardLookOf(this.project, entity.color) : undefined;
+        const fillColor = entity instanceof Section ? sectionFill(style, entity.color) : look?.fill;
 
         if (entity instanceof PenStroke) {
           this.project.effects.addEffect(PenStrokeDeletedEffect.fromPenStroke(entity));
@@ -378,14 +377,10 @@ export class ControllerCuttingClass extends ControllerClass {
               entity.collisionBox.getRectangle(),
               collidePoints,
               50,
-              fillColor,
-              this.project.stageStyleManager.currentStyle.StageObjectBorder,
+              fillColor ?? Color.Transparent,
+              look?.border ?? style.StageObjectBorder,
               2,
-              entity instanceof TextNode
-                ? entity.getBorderRadius()
-                : entity instanceof Section
-                  ? Renderer.NODE_ROUNDED_RADIUS
-                  : 0,
+              look ? Renderer.NODE_ROUNDED_RADIUS : 0,
             ),
           );
         }

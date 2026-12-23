@@ -1,5 +1,6 @@
 import { Project } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { TEXT_PADDING } from "@/core/research/CardLook";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { Color, Vector } from "@graphif/data-structures";
@@ -64,7 +65,7 @@ export namespace TextFileImporter {
     const gap = 50;
     // 四列，每个框接在自己那一列的最下面
     const columnBottoms = [100, 100, 100, 100];
-    const columnWidth = TextNode.AUTO_WRAP_EM * Renderer.FONT_SIZE + Renderer.NODE_PADDING * 2;
+    const columnWidth = TextNode.AUTO_WRAP_EM * Renderer.FONT_SIZE + TEXT_PADDING.x * 2;
 
     for (let i = 0; i < paths.length; i++) {
       const path = paths[i];

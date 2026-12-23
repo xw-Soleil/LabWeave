@@ -1,5 +1,5 @@
 import { Project, service } from "@/core/Project";
-import { Renderer } from "@/core/render/canvas2d/renderer";
+import { cornerRadius } from "@/core/research/CardLook";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
@@ -167,7 +167,7 @@ export class EntityRenderer {
         OVERLAP_HINT_COLOR.toNewAlpha(0.06),
         OVERLAP_HINT_COLOR,
         2.5 * scale,
-        (Renderer.NODE_ROUNDED_RADIUS + 4) * scale,
+        cornerRadius(this.project) + 4 * scale,
       );
     }
   }
@@ -212,7 +212,6 @@ export class EntityRenderer {
     this.renderEntityDetails(entity);
     this.renderEntityDebug(entity);
     this.renderEntityTagShap(entity);
-    // 所有 ConnectableEntity 选中时渲染生长方向三角形
     if (entity instanceof ConnectableEntity && entity.isSelected) {
       this.renderGrowthDirectionTriangle(entity);
     }
@@ -293,7 +292,7 @@ export class EntityRenderer {
         imageNode.bitmap!,
         this.project.renderer.transformWorld2View(imageNode.rectangle.location),
         imageNode.scale,
-        Renderer.NODE_ROUNDED_RADIUS,
+        cornerRadius(this.project),
         imageNode.rotation,
       );
     } else if (imageNode.state === "notFound") {
@@ -312,7 +311,7 @@ export class EntityRenderer {
         Color.Red.toNewAlpha(0.5),
         Color.Red.clone(),
         2 * this.project.camera.currentScale,
-        Renderer.NODE_ROUNDED_RADIUS,
+        cornerRadius(this.project),
       );
     }
 
@@ -443,7 +442,7 @@ export class EntityRenderer {
   }
 
   /**
-   * 在 ConnectableEntity 选中时，于碰撞箱对应方向的中点外侧渲染一个小三角形，表示生长方向。
+   * 在 ConnectableEntity 选中、生长方向不是默认的向右时，于碰撞箱对应方向的中点外侧渲染一个小三角形，表示生长方向。
    * 三角形在世界坐标系中定义，随画布缩放/平移正确跟随节点。
    *
    * 尺寸说明（世界单位）：
@@ -453,6 +452,8 @@ export class EntityRenderer {
    */
   private renderGrowthDirectionTriangle(entity: ConnectableEntity): void {
     const direction = this.project.keyboardOnlyTreeEngine.getNodePreDirection(entity);
+    // 往右长是默认的，不用每次选中都提醒
+    if (direction === "right") return;
     const rect = entity.collisionBox.getRectangle();
 
     const triangleColor = this.project.stageStyleManager.currentStyle.CollideBoxSelected.toNewAlpha(0.6);
@@ -465,16 +466,6 @@ export class EntityRenderer {
 
     let worldPoints: Vector[];
     switch (direction) {
-      case "right": {
-        const baseX = rect.right + gap + 7.5;
-        const cy = rect.center.y;
-        worldPoints = [
-          new Vector(baseX, cy - halfWidth),
-          new Vector(baseX, cy + halfWidth),
-          new Vector(baseX + depth, cy),
-        ];
-        break;
-      }
       case "left": {
         const baseX = rect.left - gap - 7.5;
         const cy = rect.center.y;

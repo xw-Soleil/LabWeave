@@ -14,8 +14,8 @@ export interface RichTextLine {
   height: number;
   baseline: number;
   y: number;
-  /** 标题行是几级（1 大、2 中、3 小）；正文没有 */
-  heading?: 1 | 2 | 3;
+  /** 标题行是几级；正文没有 */
+  heading?: HeadingLevel;
 }
 
 export interface RichTextLayout {
@@ -33,23 +33,35 @@ export interface RichTextLayoutOptions {
   getMathMetrics: (segment: FormulaSegment) => MathMetrics | null;
   // 只有量宽函数时使用 em 框；画布调用方可传入当前字体实测的下降部。
   textDescent?: number;
-  /** 认「# 标题」「- 列表」「1. 列表」「**加粗**」，并把这些符号藏起来 */
-  markdown?: boolean;
+  /**
+   * 认「# 标题」「- 列表」「1. 列表」「**加粗**」，并把这些符号藏起来。
+   * "source" 是编辑时的样子：标题照样变大、加粗照样变粗，符号都留着
+   */
+  markdown?: boolean | "source";
   /** 贴着文字：折过行就占满 maxWidth（一列框一样宽），没折过就按最长的一行 */
   hug?: boolean;
 }
 
-const HEADINGS = {
+/** 几级标题：1 大、2 中、3 小 */
+export type HeadingLevel = 1 | 2 | 3;
+
+/** 标题的字号、上面空多少，都是正文字号的倍数。第一行上面不空 */
+export const HEADINGS = {
   1: { size: 22 / 16, before: 10 / 16 },
   2: { size: 18 / 16, before: 8 / 16 },
   3: { size: 1, before: 6 / 16 },
 } as const;
-const HEADING_LINE_HEIGHT = 1.4;
+export const HEADING_LINE_HEIGHT = 1.4;
+/** 列表里的字往里缩多少，正文字号的倍数 */
+const LIST_INDENT = 1.4;
 /** 存盘时坐标只留两位小数：正好放得下的一行，再打开时不能因为少了这么一点就折下去 */
 const ROUNDING = 0.02;
 /** 井号后面必须有空格：#AND# 这样的逻辑节点名和 #标签 不是标题 */
 const HEADING = /^(#{1,6})[ \t]+(?=\S)/;
+/** 正在打字时，「# 」后面还没有字就先按标题显示 */
+const HEADING_BEING_TYPED = /^(#{1,6})[ \t]+/;
 const LIST_ITEM = /^([ \t]*)([-*]|\d{1,3}[.)])[ \t]+(?=\S)/;
+const LIST_ITEM_BEING_TYPED = /^([ \t]*)([-*]|\d{1,3}[.)])[ \t]+/;
 const BOLD = /\*\*(?=[^\s*])([^\n]*?[^\s*])\*\*/g;
 /** 公式在整行里占的位置，配对加粗符号时用 */
 const FORMULA_MARK = "\ufffc";
@@ -57,7 +69,7 @@ const FORMULA_MARK = "\ufffc";
 type Piece = { formula: FormulaSegment; metrics: MathMetrics } | { text: string; bold: boolean };
 interface Row {
   pieces: Piece[];
-  heading?: 1 | 2 | 3;
+  heading?: HeadingLevel;
   /** 列表的圆点或编号 */
   marker?: string;
   indent: number;
@@ -89,59 +101,75 @@ function splitRows(segments: readonly MathSegment[], getMathMetrics: RichTextLay
   return rows;
 }
 
-function readMarkdown(row: Row): Row {
-  let { pieces } = row;
-  const styled: Row = { pieces, indent: 0 };
-  const first = pieces[0];
-  if (first && "text" in first) {
-    // 后面紧跟公式时，「# 」后面也算有内容
-    const start = first.text + (pieces.length > 1 ? FORMULA_MARK : "");
-    const heading = HEADING.exec(start);
-    const item = heading ? null : LIST_ITEM.exec(start);
-    if (heading) styled.heading = Math.min(3, heading[1].length) as 1 | 2 | 3;
-    if (item) {
-      styled.marker = /\d/.test(item[2]) ? item[2] : "•";
-      styled.indent = Math.min(4, Math.floor(item[1].replaceAll("\t", "  ").length / 2));
-    }
-    const hidden = (heading ?? item)?.[0].length ?? 0;
-    if (hidden) pieces = [{ text: first.text.slice(hidden), bold: false }, ...pieces.slice(1)];
-  }
+export interface LineMarks {
+  heading?: HeadingLevel;
+  /** 列表的圆点或编号 */
+  marker?: string;
+  /** 列表缩进几层 */
+  indent: number;
+  /** 行首的「# 」「- 」一共占几个字 */
+  prefix: number;
+  /** 加粗的几段，连两头的 ** 一起算 */
+  bold: { from: number; to: number }[];
+}
 
-  const whole = pieces.map((piece) => ("text" in piece ? piece.text : FORMULA_MARK)).join("");
-  const ranges = [...whole.matchAll(BOLD)].map(({ index, 0: { length } }) => [index, index + length]);
-  if (ranges.length) {
-    let at = 0;
-    pieces = pieces.flatMap((piece): Piece[] => {
-      if (!("text" in piece)) {
-        at++;
-        return [piece];
-      }
-      const from = at;
-      at += piece.text.length;
-      const parts: Piece[] = [];
-      const cut = (start: number, end: number, bold: boolean) => {
-        const text = piece.text.slice(Math.max(start, from) - from, Math.max(0, Math.min(end, at) - from));
-        if (text) parts.push({ text, bold });
-      };
-      let plain = from;
-      for (const [start, end] of ranges) {
-        cut(plain, start, false);
-        cut(start + 2, end - 2, true);
-        plain = Math.max(plain, end);
-      }
-      cut(plain, at, false);
-      return parts;
-    });
-  }
-  styled.pieces = pieces.filter((piece) => !("text" in piece) || piece.text);
-  return styled;
+/** 这一行里有哪些 Markdown 符号。typing 是正在编辑这一行：「# 」「- 」后面还没有字也算 */
+export function readLineMarks(line: string, typing = false): LineMarks {
+  const heading = (typing ? HEADING_BEING_TYPED : HEADING).exec(line);
+  const item = heading ? null : (typing ? LIST_ITEM_BEING_TYPED : LIST_ITEM).exec(line);
+  const prefix = (heading ?? item)?.[0].length ?? 0;
+  return {
+    ...(heading && { heading: Math.min(3, heading[1].length) as HeadingLevel }),
+    ...(item && { marker: /\d/.test(item[2]) ? item[2] : "•" }),
+    indent: item ? Math.min(4, Math.floor(item[1].replaceAll("\t", "  ").length / 2)) : 0,
+    prefix,
+    bold: [...line.slice(prefix).matchAll(BOLD)].map(({ index, 0: { length } }) => ({
+      from: prefix + index,
+      to: prefix + index + length,
+    })),
+  };
+}
+
+function readMarkdown(row: Row, showMarks: boolean): Row {
+  const whole = row.pieces.map((piece) => ("text" in piece ? piece.text : FORMULA_MARK)).join("");
+  const { heading, marker, indent, prefix, bold } = readLineMarks(whole, showMarks);
+  // 从左到右每一段到哪里为止、粗不粗；null 是要藏起来的符号
+  const mark = showMarks ? false : null;
+  const spans: { end: number; bold: boolean | null }[] = [
+    { end: prefix, bold: mark },
+    ...bold.flatMap(({ from, to }) => [
+      { end: from, bold: !!heading },
+      { end: from + 2, bold: mark },
+      { end: to - 2, bold: true },
+      { end: to, bold: mark },
+    ]),
+    { end: whole.length, bold: !!heading },
+  ];
+  let at = 0;
+  const pieces = row.pieces.flatMap((piece): Piece[] => {
+    if (!("text" in piece)) {
+      at++;
+      return [piece];
+    }
+    const parts: Piece[] = [];
+    const start = at;
+    at += piece.text.length;
+    for (let from = start; from < at; ) {
+      const span = spans.find(({ end }) => end > from)!;
+      const to = Math.min(span.end, at);
+      if (span.bold !== null) parts.push({ text: piece.text.slice(from - start, to - start), bold: span.bold });
+      from = to;
+    }
+    return parts;
+  });
+  return showMarks ? { pieces, heading, indent: 0 } : { pieces, heading, marker, indent };
 }
 
 /** 去掉标题、列表和加粗的符号，只留看得见的字：拿文字框的内容去当名字时用。「1. 」这样的编号留着，它也是内容 */
 export function withoutMarks(text: string): string {
   return splitRows([{ type: "text", text }], () => null)
     .map((row) => {
-      const { marker, pieces } = readMarkdown(row);
+      const { marker, pieces } = readMarkdown(row, false);
       const words = pieces.map((piece) => ("text" in piece ? piece.text : "")).join("");
       return marker && marker !== "•" ? `${marker} ${words}` : words;
     })
@@ -163,6 +191,53 @@ export function textUnderHeading(text: string, level: number): string {
   ].join("\n");
 }
 
+/** 把一行改成几级标题，0 是正文。行首原来的 # 或列表符号换掉 */
+export function withHeading(line: string, level: HeadingLevel | 0): string {
+  const { heading, prefix } = readLineMarks(line, true);
+  if (!level) return heading ? line.slice(prefix) : line;
+  return `${"#".repeat(level)} ${line.slice(prefix).trimStart()}`;
+}
+
+/** 在列表里换行时下一条开头写什么；这一条还空着返回 ""，不是列表返回 null */
+export function continueList(line: string): string | null {
+  const item = LIST_ITEM_BEING_TYPED.exec(line);
+  if (!item) return null;
+  if (item[0].length === line.length) return "";
+  return item[0].replace(/\d+/, (number) => String(Number(number) + 1));
+}
+
+/** 这几行改成列表，或者从列表改回正文。标题和空行不动，除非没有别的行 */
+export function withList(lines: readonly string[], isList: boolean): string[] {
+  const rows = lines.map((line) => ({ line, ...readLineMarks(line, true) }));
+  const filled = rows.filter(({ line }) => line.trim());
+  const body = filled.filter(({ heading }) => !heading);
+  const targets = [body, filled, rows].find((group) => group.length > 0) ?? [];
+  return rows.map((row) => {
+    if (!targets.includes(row) || !!row.marker === isList) return row.line;
+    const text = row.line.slice(row.prefix).trimStart();
+    return isList ? `- ${text}` : text;
+  });
+}
+
+/**
+ * 按标题把一段文字分开：后面最大的那一级标题，每个连它下面的字各成一段，前面的字是 title。
+ * 第一行就是同一级的标题时没有 title。没有能分的标题返回 null
+ */
+export function splitAtHeadings(text: string): { title: string; parts: string[] } | null {
+  const lines = text.split("\n");
+  const levels = lines.map((line) => HEADING.exec(line)?.[1].length ?? Infinity);
+  const level = Math.min(...levels.slice(1));
+  if (level === Infinity) return null;
+  const starts = lines.flatMap((_, index) => (levels[index] === level ? [index] : []));
+  const parts = starts.map((start, index) =>
+    lines
+      .slice(start, starts[index + 1])
+      .join("\n")
+      .trimEnd(),
+  );
+  return { title: lines.slice(0, starts[0]).join("\n").trimEnd(), parts };
+}
+
 export function layoutRichText({
   segments,
   fontSize,
@@ -179,18 +254,19 @@ export function layoutRichText({
   let wrapped = false;
 
   for (const source of splitRows(segments, getMathMetrics)) {
-    const row = markdown ? readMarkdown(source) : source;
+    const row = markdown ? readMarkdown(source, markdown === "source") : source;
     const style = row.heading && HEADINGS[row.heading];
     const scale = style?.size ?? 1;
     const size = fontSize * scale;
     const descent = textDescent * scale;
     const rowLineHeight = style ? HEADING_LINE_HEIGHT : lineHeight;
-    const measure = (text: string, bold: boolean) => measureText(text, size, bold || !!style);
+    const measure = (text: string, bold: boolean) => measureText(text, size, bold);
     if (style && lines.length > 0) height += fontSize * style.before;
 
-    const markerX = row.indent * fontSize;
-    // 折下来的行和圆点后面的字对齐
-    const left = row.marker ? markerX + Math.max(fontSize * 1.1, measure(`${row.marker} `, false)) : 0;
+    // 折下来的行和圆点后面的字对齐；圆点靠着字，不贴着框边
+    const markerWidth = row.marker ? measure(`${row.marker} `, false) : 0;
+    const left = row.marker ? row.indent * fontSize + Math.max(fontSize * LIST_INDENT, markerWidth) : 0;
+    const markerX = left - markerWidth;
     const limit = Math.max(maxWidth - left, size) + ROUNDING;
     let fragments: RichTextFragment[] = [];
     let width = 0;
@@ -250,17 +326,9 @@ export function layoutRichText({
 
     const append = (text: string, bold: boolean) => {
       const last = fragments.at(-1);
-      if (last?.type === "text" && !!last.bold === (bold || !!style)) last.text += text;
+      if (last?.type === "text" && !!last.bold === bold) last.text += text;
       else {
-        fragments.push({
-          type: "text",
-          text,
-          x: 0,
-          width: 0,
-          height: size,
-          descent,
-          ...((bold || style) && { bold: true }),
-        });
+        fragments.push({ type: "text", text, x: 0, width: 0, height: size, descent, ...(bold && { bold }) });
       }
     };
     /**
@@ -285,7 +353,7 @@ export function layoutRichText({
           run = { text: "", bold: false };
         }
       }
-      for (const { text, bold } of parts) add({ text, bold: bold || !!style });
+      for (const part of parts) add(part);
       total += isFormula ? measure(run.text, run.bold) + needed : measure(run.text.trimEnd(), run.bold);
       if (total > limit) return false;
       width = total - needed;

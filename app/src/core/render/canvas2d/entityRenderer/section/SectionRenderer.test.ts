@@ -6,10 +6,8 @@ import { Rectangle } from "@graphif/shapes";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/core/Project", () => ({ Project: class {}, service: () => (value: unknown) => value }));
-vi.mock("@/core/render/canvas2d/renderer", () => ({
-  Renderer: { FONT_SIZE: 32, NODE_PADDING: 14, NODE_ROUNDED_RADIUS: 12 },
-}));
-vi.mock("@/core/service/Settings", () => ({ Settings: { sectionBackgroundFillMode: "titleOnly" } }));
+vi.mock("@/core/render/canvas2d/renderer", () => ({ Renderer: { FONT_SIZE: 32, NODE_PADDING: 14 } }));
+vi.mock("@/core/service/Settings", () => ({ Settings: { showDebug: false } }));
 vi.mock("@/utils/font", async (importActual) => ({
   ...(await importActual<typeof import("@/utils/font")>()),
   getFontIdentity: () => "",
@@ -60,28 +58,53 @@ function setup(scale: number) {
 }
 
 describe("分组的画法", () => {
-  it("标题条从完整的外框里裁出来，窄条的圆角不突出外框", () => {
-    const { project, section, renderer } = setup(0.1);
-    renderer.renderBackgroundColor(section({ rectangle: new Rectangle(new Vector(100, 200), new Vector(800, 400)) }));
-    const { ctx } = project.canvas;
-    const [x, y, width, height] = ctx.rect.mock.calls[0];
-    expect([x, y, width]).toEqual([10, 20, 80]);
-    expect(height).toBeCloseTo(6);
-    expect(ctx.clip).toHaveBeenCalledOnce();
-    const [frame, , , , radius] = project.shapeRenderer.renderRect.mock.calls[0];
-    expect((frame as Rectangle).size).toEqual(new Vector(80, 40));
-    expect(radius).toBe(12);
+  it("整个框铺一层半透明的底色，没设颜色的铺淡灰；圆角缩小时跟着变小", () => {
+    for (const [color, seen] of [
+      [Color.Red, Color.Red],
+      [Color.Transparent, Color.Black],
+    ]) {
+      const { project, section, renderer } = setup(0.1);
+      const rectangle = new Rectangle(new Vector(100, 200), new Vector(800, 400));
+      renderer.renderBackgroundColor(section({ color, rectangle }));
+      expect(project.shapeRenderer.renderRect).toHaveBeenCalledOnce();
+      const [frame, fill, border, , radius] = project.shapeRenderer.renderRect.mock.calls[0];
+      expect(frame).toEqual(new Rectangle(new Vector(10, 20), new Vector(80, 40)));
+      expect((fill as Color).toSolid()).toEqual(seen);
+      expect((fill as Color).a).toBeGreaterThan(0);
+      expect((fill as Color).a).toBeLessThan(0.5);
+      expect((border as Color).a).toBe(0);
+      expect(radius).toBeLessThan(5);
+    }
   });
 
-  it.each([0.1, 0.25, 1, 2])("缩放 %s 时最外层的边线至少 1 像素", (scale) => {
+  it("折叠起来的、藏在折叠分组里的不铺底色", () => {
+    const { order, section, renderer } = setup(1);
+    renderer.renderBackgroundColor(section({ isCollapsed: true }));
+    renderer.renderBackgroundColor(section({ isHiddenBySectionCollapse: true }));
+    expect(order).toEqual([]);
+  });
+
+  it("折叠起来的画成一张双层边的卡片，名字写在里面", () => {
+    const { project, order, section, renderer } = setup(1);
+    expect(renderer.render(section({ isCollapsed: true }))).toBe(false);
+    expect(order).toEqual(["rect", "rect", "text"]);
+    const [[outer, fill], [inner]] = project.shapeRenderer.renderRect.mock.calls;
+    expect((fill as Color).a).toBe(1);
+    expect((outer as Rectangle).size).toEqual((inner as Rectangle).size.add(Vector.same(8)));
+  });
+
+  it.each([0.1, 0.25, 1, 2])("缩放 %s 时边线至少 1 像素，而且只是淡淡一条", (scale) => {
     for (const borderStyle of ["solid", "dashed"]) {
-      for (const nested of [false, true]) {
+      for (const color of [Color.Red, Color.Transparent]) {
         const { project, section, renderer } = setup(scale);
         // 没起名字的不蒙，也没有名字条：只剩边线
-        renderer.render(section({ borderStyle, text: "", parentSection: nested ? section({ text: "" }) : null }));
+        renderer.render(section({ borderStyle, color, text: "" }));
         const { renderRect, renderDashedRect } = project.shapeRenderer;
         const call = (borderStyle === "solid" ? renderRect : renderDashedRect).mock.calls[0];
-        expect(call[3]).toBe(nested ? 2 * scale : Math.max(1, 2 * scale));
+        expect(call[3]).toBe(Math.max(1, 1.5 * scale));
+        if (borderStyle === "solid") expect((call[2] as Color).a).toBeLessThanOrEqual(0.5);
+        // 虚线太淡就看不出是虚线了
+        else expect((call[2] as Color).a).toBeGreaterThan(0.3);
       }
     }
   });

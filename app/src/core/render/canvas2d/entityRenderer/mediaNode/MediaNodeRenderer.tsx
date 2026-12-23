@@ -1,6 +1,6 @@
 import { Project, service } from "@/core/Project";
 import { superellipseRect } from "@/utils/superellipse";
-import { Renderer } from "@/core/render/canvas2d/renderer";
+import { cardLookOf, cornerRadius, renderCard } from "@/core/research/CardLook";
 import { Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { MediaPlaybackManager } from "@/core/service/mediaPlaybackService/MediaPlaybackManager";
@@ -36,7 +36,7 @@ export class MediaNodeRenderer {
       this.renderUnsupportedState(entity, viewLocation, viewSize, scale);
     } else if (entity.state === "ready") {
       if (entity.mediaKind === "video") {
-        this.renderVideoReady(entity, viewLocation, viewSize, scale);
+        this.renderVideoReady(entity, viewLocation, viewSize);
       } else {
         this.renderAudioReady(entity, viewLocation, viewSize, scale);
       }
@@ -48,13 +48,7 @@ export class MediaNodeRenderer {
   }
 
   private renderLoadingState(viewLocation: Vector, viewSize: Vector, scale: number) {
-    this.project.shapeRenderer.renderRect(
-      new Rectangle(viewLocation, viewSize),
-      new Color(128, 128, 128, 0.1),
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * scale,
-      Renderer.NODE_ROUNDED_RADIUS,
-    );
+    renderCard(this.project, new Rectangle(viewLocation, viewSize), cardLookOf(this.project, Color.Transparent));
     this.project.textRenderer.renderTextFromCenter(
       "加载中...",
       viewLocation.add(viewSize.multiply(0.5)),
@@ -69,7 +63,7 @@ export class MediaNodeRenderer {
       Color.Red.toNewAlpha(0.15),
       Color.Red.clone(),
       2 * scale,
-      Renderer.NODE_ROUNDED_RADIUS,
+      cornerRadius(this.project),
     );
     this.project.textRenderer.renderTextFromCenter(
       "媒体文件缺失",
@@ -80,13 +74,7 @@ export class MediaNodeRenderer {
   }
 
   private renderUnsupportedState(entity: MediaNode, viewLocation: Vector, viewSize: Vector, scale: number) {
-    this.project.shapeRenderer.renderRect(
-      new Rectangle(viewLocation, viewSize),
-      new Color(128, 128, 128, 0.15),
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * scale,
-      Renderer.NODE_ROUNDED_RADIUS,
-    );
+    renderCard(this.project, new Rectangle(viewLocation, viewSize), cardLookOf(this.project, Color.Transparent));
     this.project.textRenderer.renderTextFromCenter(
       entity.title || "不支持的媒体格式",
       viewLocation.add(viewSize.multiply(0.5)),
@@ -95,16 +83,16 @@ export class MediaNodeRenderer {
     );
   }
 
-  private renderVideoReady(entity: MediaNode, viewLocation: Vector, viewSize: Vector, scale: number) {
+  private renderVideoReady(entity: MediaNode, viewLocation: Vector, viewSize: Vector) {
     if (entity.poster) {
       this.renderCoverImage(entity.poster, viewLocation, viewSize);
     } else {
       this.project.shapeRenderer.renderRect(
         new Rectangle(viewLocation, viewSize),
         new Color(30, 30, 30, 1),
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2 * scale,
-        Renderer.NODE_ROUNDED_RADIUS,
+        Color.Transparent,
+        0,
+        cornerRadius(this.project),
       );
     }
   }
@@ -113,9 +101,9 @@ export class MediaNodeRenderer {
     this.project.shapeRenderer.renderRect(
       new Rectangle(viewLocation, viewSize),
       new Color(45, 45, 55, 1),
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * scale,
-      Renderer.NODE_ROUNDED_RADIUS,
+      Color.Transparent,
+      0,
+      cornerRadius(this.project),
     );
 
     const iconSize = viewSize.y * 0.5;
@@ -262,14 +250,7 @@ export class MediaNodeRenderer {
     const ctx = this.project.canvas.ctx;
     ctx.save();
     ctx.beginPath();
-    superellipseRect(
-      ctx,
-      viewLocation.x,
-      viewLocation.y,
-      viewSize.x,
-      viewSize.y,
-      Renderer.NODE_ROUNDED_RADIUS,
-    );
+    superellipseRect(ctx, viewLocation.x, viewLocation.y, viewSize.x, viewSize.y, cornerRadius(this.project));
     ctx.clip();
     ctx.drawImage(bitmap, sx, sy, sw, sh, viewLocation.x, viewLocation.y, viewSize.x, viewSize.y);
     ctx.restore();

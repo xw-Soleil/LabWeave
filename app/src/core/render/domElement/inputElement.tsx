@@ -9,6 +9,21 @@ import { isMac } from "@/utils/platform";
 import { Vector } from "@graphif/data-structures";
 import { toast } from "sonner";
 
+/** 正在打字的地方：文字框的编辑层，或者连线上的输入框 */
+export interface TypingField {
+  readonly value: string;
+  /** 光标在第几个字后面；选了一段时是这段的末尾 */
+  readonly selectionEnd: number;
+  breakLine(): void;
+  finish(value?: string): void;
+}
+
+/** 按下的是不是某个单键快捷键（「g g」这种连按的不算） */
+function matchesKeyBind(id: string, event: KeyboardEvent): boolean {
+  const key = KeyBindsUI.getUIKeyBind(id)?.key.trim();
+  return !!key && !key.includes(" ") && matchSingleEmacsKey(key, event);
+}
+
 /**
  * 主要用于解决canvas上无法输入的问题，用临时生成的jsdom元素透明地贴在上面
  */
@@ -161,6 +176,7 @@ export class InputElement {
       if (plainTextLabel) textareaElement.setAttribute("aria-label", plainTextLabel);
 
       textareaElement.id = "pg-textarea";
+      textareaElement.rows = 1; // 默认是两行，只写一行字时下面会空出一行
       textareaElement.autocomplete = "off"; // 禁止使用自动填充内容，防止影响输入体验
       textareaElement.style.zIndex = "9999";
       // const initSizeView = this.project.textRenderer.measureMultiLineTextSize(
@@ -316,9 +332,17 @@ export class InputElement {
           isComposing = false;
         }, 100);
       });
-      textareaElement.addEventListener("click", () => {
-        console.log("click");
-      });
+
+      const breakLine = () => {
+        const start = textareaElement.selectionStart;
+        const end = textareaElement.selectionEnd;
+        textareaElement.value = textareaElement.value.substring(0, start) + "\n" + textareaElement.value.substring(end);
+        textareaElement.selectionStart = start + 1;
+        textareaElement.selectionEnd = start + 1;
+        // 调整
+        adjustSize(); // 调整textarea
+        onChange(textareaElement.value, textareaElement); // 调整canvas渲染上去的框大小
+      };
 
       textareaElement.addEventListener("keydown", (event) => {
         event.stopPropagation();
@@ -340,78 +364,18 @@ export class InputElement {
             event.preventDefault();
           }
         }
-
-        // 动态检测广度生长快捷键（generateNodeTreeWithBroadMode）
-        const broadKeyBind = KeyBindsUI.getUIKeyBind("generateNodeTreeWithBroadMode");
-        const isBroadKeySingleKey = broadKeyBind && !broadKeyBind.key.trim().includes(" ");
-        const isBroadKeyMatch = isBroadKeySingleKey && matchSingleEmacsKey(broadKeyBind!.key.trim(), event);
-
-        // 动态检测深度生长快捷键（generateNodeTreeWithDeepMode）
-        const deepKeyBind = KeyBindsUI.getUIKeyBind("generateNodeTreeWithDeepMode");
-        const isDeepKeySingleKey = deepKeyBind && !deepKeyBind.key.trim().includes(" ");
-        const isDeepKeyMatch = isDeepKeySingleKey && matchSingleEmacsKey(deepKeyBind!.key.trim(), event);
-
-        if (isBroadKeyMatch) {
-          const currentSelectNode = this.project.stageManager.getConnectableEntity().find((node) => node.isSelected);
-          if (!currentSelectNode) return;
-          if (this.project.graphMethods.isCurrentNodeInTreeStructAndNotRoot(currentSelectNode)) {
-            // 广度生长节点
-            if (Settings.enableBackslashGenerateNodeInInput) {
-              event.preventDefault();
-              let currentValue = textareaElement.value;
-              if (currentValue.endsWith("、")) {
-                // 删除结尾 防止把顿号写进去
-                currentValue = currentValue.slice(0, -1);
-              }
-              finish(currentValue);
-              this.project.keyboardOnlyTreeEngine.onBroadGenerateNode();
-            }
-          }
-        } else if (event.code === "Backspace") {
-          // event.preventDefault();  // 不能这样否则就删除不了了。
-          if (textareaElement.value === "") {
-            if (Settings.textNodeBackspaceDeleteWhenEmpty) {
-              // 已经要删空了。
-              finish("");
-              this.project.stageManager.deleteSelectedStageObjects();
-            } else {
-              // 整一个特效
-              this.addFailEffect(false);
-            }
-          }
-        } else if (isDeepKeyMatch) {
-          // 深度生长快捷键匹配（默认为 Tab）
-          // 如果是 Tab 键，无论是否开启生长都要阻止默认行为（防止焦点跳走）
-          if (event.key === "Tab") {
-            event.preventDefault();
-          }
-          if (Settings.enableTabGenerateNodeInInput) {
-            event.preventDefault();
-            // const start = textareaElement.selectionStart;
-            const end = textareaElement.selectionEnd;
-
-            // 获取光标后面的内容：
-            const afterText = textareaElement.value.substring(end);
-
-            // 生长后是否选中后面的内容
-            let selectAllTextWhenCreated = true;
-            if (afterText.trim() !== "") {
-              // 如果后面有内容，则在当前节点删除后面的内容
-              textareaElement.value = textareaElement.value.substring(0, end);
-              selectAllTextWhenCreated = false;
-            }
-
-            finish();
-            // xmind用户
-            this.project.keyboardOnlyTreeEngine.onDeepGenerateNode(afterText, selectAllTextWhenCreated);
-          }
-        } else if (event.key === "Tab") {
-          // 深度生长键已被改为其他键，但 Tab 键仍需阻止默认行为（防止焦点跳走）
+        if (event.key === "Enter") {
           event.preventDefault();
-        } else if (event.key === "Escape") {
-          event.preventDefault(); // 这里可以阻止mac退出全屏
-          // Escape 是通用的取消编辑的快捷键
-          finish();
+          // 使用event.isComposing和自定义isComposing双重检查
+          if (event.isComposing || isComposing) return;
+          // 连线上的字一般就一行：回车写完，按着 Shift、Ctrl 或 Alt 才换行
+          if (getEnterKey(event) === "enter") finish();
+          else breakLine();
+          return;
+        }
+        const { value, selectionEnd } = textareaElement;
+        if (this.handleTypingKey(event, { value, selectionEnd, breakLine, finish })) {
+          event.preventDefault();
         } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
           // 如果按下了撤销键但没撤销，则textarea撤销栈已空，认为用户的想法是退出编辑
           setTimeout(() => {
@@ -421,43 +385,64 @@ export class InputElement {
           }, 10); // 延迟10ms再检测撤销操作是否完成
           hasTextareaUndone = false; // 重置标志
         }
-
-        const breakLine = () => {
-          const start = textareaElement.selectionStart;
-          const end = textareaElement.selectionEnd;
-          textareaElement.value =
-            textareaElement.value.substring(0, start) + "\n" + textareaElement.value.substring(end);
-          textareaElement.selectionStart = start + 1;
-          textareaElement.selectionEnd = start + 1;
-          // 调整
-          adjustSize(); // 调整textarea
-          onChange(textareaElement.value, textareaElement); // 调整canvas渲染上去的框大小
-        };
-
-        const exitEditMode = () => {
-          finish();
-        };
-
-        if (event.key === "Enter") {
-          event.preventDefault();
-          // 使用event.isComposing和自定义isComposing双重检查
-          if (!(event.isComposing || isComposing)) {
-            const enterKeyDetail = getEnterKey(event);
-            if (Settings.textNodeExitEditMode === enterKeyDetail) {
-              // 用户想退出编辑
-              exitEditMode();
-              this.addSuccessEffect();
-            } else if (Settings.textNodeContentLineBreak === enterKeyDetail) {
-              // 用户想换行
-              breakLine();
-            } else {
-              // 用户可能记错了快捷键
-              this.addFailEffect();
-            }
-          }
-        }
       });
     });
+  }
+
+  /** 打字时的特殊按键，文字框和连线上的字共用。返回 true 表示已经处理了，不用再当成打字 */
+  handleTypingKey(event: KeyboardEvent, field: TypingField): boolean {
+    if (matchesKeyBind("generateNodeTreeWithBroadMode", event)) {
+      const currentSelectNode = this.project.stageManager.getConnectableEntity().find((node) => node.isSelected);
+      if (!currentSelectNode || !Settings.enableBackslashGenerateNodeInInput) return false;
+      if (!this.project.graphMethods.isCurrentNodeInTreeStructAndNotRoot(currentSelectNode)) return false;
+      // 删除结尾 防止把顿号写进去
+      field.finish(field.value.replace(/、$/, ""));
+      this.project.keyboardOnlyTreeEngine.onBroadGenerateNode();
+      return true;
+    }
+    if (event.code === "Backspace" && field.value === "") {
+      if (Settings.textNodeBackspaceDeleteWhenEmpty) {
+        // 已经要删空了。
+        field.finish("");
+        this.project.stageManager.deleteSelectedStageObjects();
+      } else {
+        // 整一个特效
+        this.addFailEffect(false);
+      }
+      return true;
+    }
+    if (matchesKeyBind("generateNodeTreeWithDeepMode", event) && Settings.enableTabGenerateNodeInInput) {
+      // 光标后面还有内容的话，挪到新节点里
+      const afterText = field.value.substring(field.selectionEnd);
+      const hasAfterText = afterText.trim() !== "";
+      field.finish(hasAfterText ? field.value.substring(0, field.selectionEnd) : field.value);
+      // xmind用户
+      this.project.keyboardOnlyTreeEngine.onDeepGenerateNode(afterText, !hasAfterText);
+      return true;
+    }
+    // 防止焦点跳走
+    if (event.key === "Tab") return true;
+    if (event.key === "Escape") {
+      // Escape 是通用的取消编辑的快捷键
+      field.finish();
+      return true;
+    }
+    if (event.key === "Enter") {
+      const enterKeyDetail = getEnterKey(event);
+      if (Settings.textNodeExitEditMode === enterKeyDetail) {
+        // 用户想退出编辑
+        this.addSuccessEffect();
+        field.finish();
+      } else if (Settings.textNodeContentLineBreak === enterKeyDetail) {
+        // 用户想换行
+        field.breakLine();
+      } else {
+        // 用户可能记错了快捷键
+        this.addFailEffect();
+      }
+      return true;
+    }
+    return false;
   }
 
   private addSuccessEffect() {

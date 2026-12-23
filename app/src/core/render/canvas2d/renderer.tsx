@@ -1,4 +1,5 @@
 import { Project, service } from "@/core/Project";
+import { CORNER_RADIUS, TEXT_PADDING } from "@/core/research/CardLook";
 import { renderLookbackTransition } from "@/core/research/LookbackTransition";
 import { renderSinceLast } from "@/core/research/SnapshotDiff";
 import { renderTaskHover } from "@/core/research/TaskHover";
@@ -30,7 +31,7 @@ export class Renderer {
   static FONT_SIZE = 32;
   static NODE_PADDING = 14;
   /// 节点的圆角半径
-  static NODE_ROUNDED_RADIUS = 16;
+  static NODE_ROUNDED_RADIUS = CORNER_RADIUS;
 
   w = 0;
   h = 0;
@@ -277,7 +278,7 @@ export class Renderer {
         autoLevel = Math.round(-2 * Math.log2(cameraScale)) + Settings.newNodeScaleByCameraOffset;
       }
       const fontSize = Renderer.FONT_SIZE * 2 ** (autoLevel / 2);
-      const padding = (fontSize / Renderer.FONT_SIZE) * Renderer.NODE_PADDING;
+      const padding = (fontSize / Renderer.FONT_SIZE) * TEXT_PADDING.y;
       const textNodeHeight = fontSize * 1.5 + padding * 2;
       const viewHalfHeight = (textNodeHeight * cameraScale) / 2;
 

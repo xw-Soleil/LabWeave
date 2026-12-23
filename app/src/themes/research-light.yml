@@ -38,7 +38,7 @@ sidebar-ring: "rgba(35, 131, 226, 0.7)"
 brand: "#2383e2"
 
 stage:
-  Background: "#fafaf9"
+  Background: "#f7f7f5"
   GridNormal: "rgba(140, 144, 148, 0.45)"
   GridHeavy: "rgba(120, 124, 128, 0.6)"
   DetailsDebugText: "rgba(120, 119, 116, 0.8)"

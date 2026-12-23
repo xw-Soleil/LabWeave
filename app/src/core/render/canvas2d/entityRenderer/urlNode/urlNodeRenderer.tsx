@@ -1,9 +1,10 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { cardLookOf, renderCard } from "@/core/research/CardLook";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
 import { UrlNode } from "@/core/stage/stageObject/entity/UrlNode";
-import { colorInvert, Vector } from "@graphif/data-structures";
+import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 
 @service("urlNodeRenderer")
@@ -11,23 +12,14 @@ export class UrlNodeRenderer {
   constructor(private readonly project: Project) {}
 
   render(urlNode: UrlNode): void {
-    if (urlNode.isSelected) {
-      // 在外面增加一个框
-      this.project.collisionBoxRenderer.render(
-        urlNode.collisionBox,
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-      );
-    }
-    // 节点身体矩形
-    this.project.shapeRenderer.renderRect(
+    const look = cardLookOf(this.project, urlNode.color);
+    renderCard(
+      this.project,
       new Rectangle(
         this.project.renderer.transformWorld2View(urlNode.rectangle.location),
         urlNode.rectangle.size.multiply(this.project.camera.currentScale),
       ),
-      urlNode.color,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * this.project.camera.currentScale,
-      Renderer.NODE_ROUNDED_RADIUS,
+      look,
     );
     const titleFontSize = Renderer.FONT_SIZE * this.project.camera.currentScale;
     // 视野缩放过小就不渲染内部文字和分界线
@@ -38,9 +30,7 @@ export class UrlNodeRenderer {
           urlNode.title,
           this.project.renderer.transformWorld2View(urlNode.rectangle.location.add(Vector.same(Renderer.NODE_PADDING))),
           titleFontSize,
-          urlNode.color.a === 1
-            ? colorInvert(urlNode.color)
-            : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+          look.text,
         );
       }
       // 绘制分界线
@@ -49,9 +39,7 @@ export class UrlNodeRenderer {
         this.project.renderer.transformWorld2View(
           urlNode.rectangle.location.add(new Vector(urlNode.rectangle.size.x, UrlNode.titleHeight)),
         ),
-        urlNode.color.a === 1
-          ? colorInvert(urlNode.color)
-          : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+        look.text.toNewAlpha(0.35),
         1 * this.project.camera.currentScale,
         4 * this.project.camera.currentScale,
       );
@@ -64,9 +52,13 @@ export class UrlNodeRenderer {
           ),
         ),
         Renderer.FONT_SIZE * 0.5 * this.project.camera.currentScale,
-        urlNode.color.a === 1
-          ? colorInvert(urlNode.color)
-          : colorInvert(this.project.stageStyleManager.currentStyle.Background),
+        look.text.toNewAlpha(0.7),
+      );
+    }
+    if (urlNode.isSelected) {
+      this.project.collisionBoxRenderer.render(
+        urlNode.collisionBox,
+        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
       );
     }
     // 绘制特效

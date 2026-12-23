@@ -5,6 +5,8 @@ import { ConnectionPulseEffect } from "@/core/service/feedbackService/effectEngi
 import { CircleFlameEffect } from "@/core/service/feedbackService/effectEngine/concrete/CircleFlameEffect";
 import { LineCuttingEffect } from "@/core/service/feedbackService/effectEngine/concrete/LineCuttingEffect";
 import { Effect } from "@/core/service/feedbackService/effectEngine/effectObject";
+import { edgeColorOf, edgeWidthOf } from "@/core/research/CardLook";
+import { edgeLabelSvg, renderEdgeLabel } from "@/core/research/EdgeLabel";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
@@ -166,6 +168,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
 
   public renderNormalState(edge: LineEdge): void {
     // this.renderTest(edge);
+    const edgeColor = edgeColorOf(this.project, edge);
     // 直线绘制
     if (edge.text.trim() === "") {
       const verticalDirection = this.getVerticalDirection(edge);
@@ -210,8 +213,8 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
             this.project.renderer.transformWorld2View(p3),
             this.project.renderer.transformWorld2View(p4),
           ],
-          new Color(204, 204, 204),
-          2 * this.project.camera.currentScale,
+          edgeColor,
+          edgeWidthOf(this.project, 2),
         );
 
         if (this.shouldRenderTargetArrow(edge)) {
@@ -220,7 +223,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
             edge.bodyLine.start.clone(),
             verticalDirection,
             15,
-            edge.color,
+            edgeColor,
             edge.arrowType || "default",
             2,
           );
@@ -267,8 +270,8 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
             this.project.renderer.transformWorld2View(p3),
             this.project.renderer.transformWorld2View(p4),
           ],
-          new Color(204, 204, 204),
-          2 * this.project.camera.currentScale,
+          edgeColor,
+          edgeWidthOf(this.project, 2),
         );
 
         if (this.shouldRenderTargetArrow(edge)) {
@@ -277,7 +280,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
             edge.bodyLine.start.clone(),
             verticalDirection,
             15,
-            edge.color,
+            edgeColor,
             edge.arrowType || "default",
             2,
           );
@@ -295,28 +298,13 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
       // );
     } else {
       // 有文字的边
-      const midPoint = edge.bodyLine.midPoint();
-      const startHalf = new Line(edge.bodyLine.start, midPoint);
-      const endHalf = new Line(midPoint, edge.bodyLine.end);
-      this.project.textRenderer.renderTextFromCenter(
-        edge.text,
-        this.project.renderer.transformWorld2View(midPoint),
-        edge.textFontSize * this.project.camera.currentScale,
-      );
-      const edgeTextRectangle = edge.textRectangle;
-
       this.project.curveRenderer.renderSolidLine(
         this.project.renderer.transformWorld2View(edge.bodyLine.start),
-        this.project.renderer.transformWorld2View(edgeTextRectangle.getLineIntersectionPoint(startHalf)),
-        new Color(204, 204, 204),
-        2 * this.project.camera.currentScale,
-      );
-      this.project.curveRenderer.renderSolidLine(
         this.project.renderer.transformWorld2View(edge.bodyLine.end),
-        this.project.renderer.transformWorld2View(edgeTextRectangle.getLineIntersectionPoint(endHalf)),
-        new Color(204, 204, 204),
-        2 * this.project.camera.currentScale,
+        edgeColor,
+        edgeWidthOf(this.project, 2),
       );
+      renderEdgeLabel(this.project, edge, edge.bodyLine.midPoint());
       // 画箭头
       if (this.shouldRenderTargetArrow(edge)) {
         const size = 15;
@@ -331,7 +319,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
           edge.bodyLine.start.clone(),
           direction,
           size,
-          edge.color,
+          edgeColor,
           edge.arrowType || "default",
           2,
         );
@@ -345,44 +333,21 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
     const endLine = new Line(shiftingMidPoint, edge.target.collisionBox.getRectangle().center);
     const startPoint = edge.source.collisionBox.getRectangle().getLineIntersectionPoint(startLine);
     const endPoint = edge.target.collisionBox.getRectangle().getLineIntersectionPoint(endLine);
+    const edgeColor = edgeColorOf(this.project, edge);
 
-    if (edge.text.trim() === "") {
-      // 没有文字的边
-      this.project.curveRenderer.renderSolidLine(
-        this.project.renderer.transformWorld2View(startPoint),
-        this.project.renderer.transformWorld2View(shiftingMidPoint),
-        new Color(204, 204, 204),
-        2 * this.project.camera.currentScale,
-      );
-      this.project.curveRenderer.renderSolidLine(
-        this.project.renderer.transformWorld2View(shiftingMidPoint),
-        this.project.renderer.transformWorld2View(endPoint),
-        new Color(204, 204, 204),
-        2 * this.project.camera.currentScale,
-      );
-    } else {
-      // 有文字的边
-      this.project.textRenderer.renderTextFromCenter(
-        edge.text,
-        this.project.renderer.transformWorld2View(shiftingMidPoint),
-        edge.textFontSize * this.project.camera.currentScale,
-      );
-      const edgeTextRectangle = edge.textRectangle;
-      const start2MidPoint = edgeTextRectangle.getLineIntersectionPoint(startLine);
-      const mid2EndPoint = edgeTextRectangle.getLineIntersectionPoint(endLine);
-      this.project.curveRenderer.renderSolidLine(
-        this.project.renderer.transformWorld2View(startPoint),
-        this.project.renderer.transformWorld2View(start2MidPoint),
-        new Color(204, 204, 204),
-        2 * this.project.camera.currentScale,
-      );
-      this.project.curveRenderer.renderSolidLine(
-        this.project.renderer.transformWorld2View(mid2EndPoint),
-        this.project.renderer.transformWorld2View(endPoint),
-        new Color(204, 204, 204),
-        2 * this.project.camera.currentScale,
-      );
-    }
+    this.project.curveRenderer.renderSolidLine(
+      this.project.renderer.transformWorld2View(startPoint),
+      this.project.renderer.transformWorld2View(shiftingMidPoint),
+      edgeColor,
+      edgeWidthOf(this.project, 2),
+    );
+    this.project.curveRenderer.renderSolidLine(
+      this.project.renderer.transformWorld2View(shiftingMidPoint),
+      this.project.renderer.transformWorld2View(endPoint),
+      edgeColor,
+      edgeWidthOf(this.project, 2),
+    );
+    renderEdgeLabel(this.project, edge, shiftingMidPoint);
     if (this.shouldRenderTargetArrow(edge)) {
       this.renderArrowHead(
         edge,
@@ -403,7 +368,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
       startPoint,
       direction,
       size,
-      edge.color,
+      edgeColorOf(this.project, edge),
       edge.arrowType || "default",
       edgeWidth,
     );
@@ -416,7 +381,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
       (edge.target.collisionBox.getRectangle().size.y / 2) * this.project.camera.currentScale,
       Math.PI / 2,
       0,
-      new Color(204, 204, 204),
+      edgeColorOf(this.project, edge),
       2 * this.project.camera.currentScale,
     );
     // 画箭头
@@ -430,7 +395,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
           endPoint,
           direction,
           size,
-          edge.color,
+          edgeColorOf(this.project, edge),
           edge.arrowType || "default",
           2,
         );
@@ -438,30 +403,9 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
     }
   }
   public getNormalStageSvg(edge: LineEdge): React.ReactNode {
-    let textNode: React.ReactNode = <></>;
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
-
-    let lineBody: React.ReactNode;
-    if (edge.text.trim() === "") {
-      // 没有文字的边
-      lineBody = SvgUtils.line(edge.bodyLine.start, edge.bodyLine.end, edgeColor, 2);
-    } else {
-      // 有文字的边
-      const midPoint = edge.bodyLine.midPoint();
-      const startHalf = new Line(edge.bodyLine.start, midPoint);
-      const endHalf = new Line(midPoint, edge.bodyLine.end);
-      const edgeTextRectangle = edge.textRectangle;
-
-      textNode = SvgUtils.textFromCenter(edge.text, midPoint, edge.textFontSize, edgeColor);
-      lineBody = (
-        <>
-          {SvgUtils.line(edge.bodyLine.start, edgeTextRectangle.getLineIntersectionPoint(startHalf), edgeColor, 2)}
-          {SvgUtils.line(edge.bodyLine.end, edgeTextRectangle.getLineIntersectionPoint(endHalf), edgeColor, 2)}
-        </>
-      );
-    }
+    const edgeColor = edgeColorOf(this.project, edge);
+    const lineBody = SvgUtils.line(edge.bodyLine.start, edge.bodyLine.end, edgeColor, 2);
+    const textNode = edgeLabelSvg(this.project, edge, edge.bodyLine.midPoint());
     // 加箭头
     const arrowHead = this.shouldRenderTargetArrow(edge)
       ? this.project.edgeRenderer.generateArrowHeadSvg(

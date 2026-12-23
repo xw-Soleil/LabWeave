@@ -10,6 +10,8 @@ import { CubicBezierCurve, Line, SymmetryCurve } from "@graphif/shapes";
 import { Project, service } from "@/core/Project";
 import { EdgeRendererClass } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass";
 import { SvgUtils } from "@/core/render/svg/SvgUtils";
+import { edgeColorOf, edgeWidthOf } from "@/core/research/CardLook";
+import { edgeLabelSvg, renderEdgeLabel } from "@/core/research/EdgeLabel";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { ConnectPoint } from "@/core/stage/stageObject/entity/ConnectPoint";
@@ -167,13 +169,8 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     const curve = new SymmetryCurve(start, startDirection, end, endDirection);
 
     // 曲线模式先不屏蔽箭头，有点不美观，空出来一段距离
-    this.renderArrowCurve(
-      curve,
-      edge.color.equals(Color.Transparent) ? this.project.stageStyleManager.currentStyle.StageObjectBorder : edge.color,
-      edgeWidth,
-      edge,
-    );
-    this.renderText(edge);
+    this.renderArrowCurve(curve, edgeColorOf(this.project, edge), edgeWidth, edge);
+    renderEdgeLabel(this.project, edge, edge.textCenter);
   }
 
   public renderShiftingState(edge: LineEdge): void {
@@ -199,20 +196,13 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       endLine.direction().multiply(-1),
       Math.abs(endPoint.subtract(startPoint).magnitude()) / 2,
     );
-    this.renderArrowCurve(
-      curve,
-      edge.color.equals(Color.Transparent) ? this.project.stageStyleManager.currentStyle.StageObjectBorder : edge.color,
-      2,
-      edge,
-    );
-    this.renderText(edge);
+    this.renderArrowCurve(curve, edgeColorOf(this.project, edge), 2, edge);
+    renderEdgeLabel(this.project, edge, edge.textCenter);
   }
 
   public renderCycleState(edge: LineEdge): void {
     // 自环
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
+    const edgeColor = edgeColorOf(this.project, edge);
     this.project.shapeRenderer.renderArc(
       this.project.renderer.transformWorld2View(edge.target.collisionBox.getRectangle().location),
       (edge.target.collisionBox.getRectangle().size.y / 2) * this.project.camera.currentScale,
@@ -237,32 +227,10 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
         edgeWidth,
       );
     }
-    // 画文字
-    if (edge.text.trim() === "") {
-      return;
-    }
-    // 画文本底色
-    this.project.shapeRenderer.renderRect(
-      this.project.renderer.transformWorld2View(edge.textRectangle),
-      this.project.stageStyleManager.currentStyle.Background.toNewAlpha(Settings.windowBackgroundAlpha),
-      Color.Transparent,
-      1,
-    );
-    this.project.textRenderer.renderMultiLineTextFromCenter(
-      edge.text,
-      this.project.renderer.transformWorld2View(
-        edge.target.collisionBox.getRectangle().location.add(new Vector(0, -50)),
-      ),
-      edge.textFontSize * this.project.camera.currentScale,
-      Infinity,
-      edgeColor,
-    );
+    renderEdgeLabel(this.project, edge, edge.textCenter);
   }
   public getNormalStageSvg(edge: LineEdge): React.ReactNode {
-    let textNode: React.ReactNode = <></>;
-    const edgeColor = edge.color.equals(Color.Transparent)
-      ? this.project.stageStyleManager.currentStyle.StageObjectBorder
-      : edge.color;
+    const edgeColor = edgeColorOf(this.project, edge);
 
     const start = edge.bodyLine.start;
     const end = edge.bodyLine.end;
@@ -338,15 +306,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     const adjustedBezier = new CubicBezierCurve(bezier.start, bezier.ctrlPt1, bezier.ctrlPt2, adjustedEnd);
     const lineBody = SvgUtils.bezierCurve(adjustedBezier, edgeColor, 2);
 
-    if (edge.text.trim() !== "") {
-      textNode = SvgUtils.textFromCenterWithStroke(
-        edge.text,
-        edge.textCenter,
-        edge.textFontSize,
-        edgeColor,
-        this.project.stageStyleManager.currentStyle.Background,
-      );
-    }
+    const textNode = edgeLabelSvg(this.project, edge, edge.textCenter);
 
     // 加箭头（箭头尖端在 arrowTip，方向指向节点）
     const arrowHead = this.shouldRenderTargetArrow(edge)
@@ -517,7 +477,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
         5 * this.project.camera.currentScale,
       );
     } else {
-      this.project.worldRenderUtils.renderSymmetryCurve(curve, color, width * this.project.camera.currentScale);
+      this.project.worldRenderUtils.renderSymmetryCurve(curve, color, edgeWidthOf(this.project, width));
     }
     // 画箭头
     if (!edge || this.shouldRenderTargetArrow(edge)) {
@@ -578,17 +538,4 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
   //   curve.end = curve.end.subtract(curve.endDirection.multiply(size / -2));
   //   WorldRenderUtils.renderSymmetryCurve(curve, new Color(204, 204, 204), 2);
   // }
-
-  private renderText(edge: LineEdge): void {
-    if (edge.text.trim() === "") {
-      return;
-    }
-    this.project.textRenderer.renderMultiLineTextFromCenterWithStroke(
-      edge.text,
-      this.project.renderer.transformWorld2View(edge.textCenter),
-      edge.textFontSize * this.project.camera.currentScale,
-      edge.color.equals(Color.Transparent) ? this.project.stageStyleManager.currentStyle.StageObjectBorder : edge.color,
-      this.project.stageStyleManager.currentStyle.Background,
-    );
-  }
 }
