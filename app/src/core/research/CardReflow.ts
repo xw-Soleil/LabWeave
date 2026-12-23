@@ -15,6 +15,7 @@ import { keepSavedSizes, type SavedBoxes } from "./SavedBoxes";
  * 打开白板时，文字框的大小按现在的规则重新量：旧文件里一行到底的长框折成窄框，会比存盘时高。
  * 这里把被它压住的东西往下（变宽了就往右）让开，相互的位置照旧。
  * 只看「现在比存盘时大了多少」：没变大的一概不动，存过一次以后再打开也不会再动。
+ * 点工具条把一排框改成标题、把一个框拆成几张时，用的也是这一套。
  */
 
 /** 差这么点不算变了：存盘时坐标只留两位小数 */
@@ -169,35 +170,15 @@ function subtree(entity: Entity): Entity[] {
   return entity instanceof Section ? [entity, ...entity.children.flatMap(subtree)] : [entity];
 }
 
-/**
- * 白板读进来以后跑一次。返回再存盘会不会换掉文件里旧的排法：有文字框和文件里存的不一样大，或者还量不出多大。
- * 不能放进 deserialize：撤销、粘贴也走那里，那时候不该挪东西。
- */
-export async function reflowOpenedBoard(project: Project, saved: SavedBoxes): Promise<boolean> {
-  const { stageManager } = project;
-  // 公式的大小要等画出来才知道，画完就往下走。
-  // 等不到的先照旧的大小放，不能按还没画出来的样子去推别的；它们画出来以后不会再排一次，所以多等一会儿
-  const unmeasured = await project.getService("inlineMath")?.whenMeasured(10_000);
-  if (unmeasured?.length) keepSavedSizes(project, saved, unmeasured);
-  const entities = stageManager.getEntities();
-  const resized = entities.some((entity) => {
-    const old = entity instanceof TextNode && saved.get(entity.uuid);
-    if (!old) return false;
-    const { size } = entity.collisionBox.getRectangle();
-    return Math.abs(size.x - old.right + old.left) > SAME || Math.abs(size.y - old.bottom + old.top) > SAME;
-  });
-  if (!resized) return !!unmeasured?.length;
+/** 涂鸦画在卡片上，背景图垫在卡片底下，都不占地方 */
+const takesRoom = (entity: Entity) =>
+  !(entity instanceof PenStroke) && !(entity instanceof ImageNode && entity.isBackground);
 
-  const before = new Map(entities.map((entity) => [entity, saved.get(entity.uuid) ?? boxOf(entity)]));
-  const innermostFirst = [...stageManager.getSections()].sort((a, b) => b.sectionDepth - a.sectionDepth);
-  for (const section of innermostFirst) {
-    if (saved.has(section.uuid)) continue;
-    const box = boundsAround(
-      section,
-      section.children.map((child) => before.get(child) ?? boxOf(child)),
-    );
-    if (box) before.set(section, box);
-  }
+const innermostFirst = ({ stageManager }: Project) =>
+  [...stageManager.getSections()].sort((a, b) => b.sectionDepth - a.sectionDepth);
+
+/** 变大的把别的让开，before 是变大之前各自在哪里 */
+function reflow(project: Project, before: ReadonlyMap<Entity, Box>): void {
   const moved = new Map<Entity, Vector>();
   const shift = (entity: Entity, delta: Vector) => {
     if (delta.x === 0 && delta.y === 0) return;
@@ -223,10 +204,7 @@ export async function reflowOpenedBoard(project: Project, saved: SavedBoxes): Pr
   };
 
   const layOut = (siblings: readonly Entity[]) => {
-    // 背景图垫在卡片底下，不占地方，留在原处
-    const cards = siblings.filter(
-      (entity) => !(entity instanceof PenStroke) && !(entity instanceof ImageNode && entity.isBackground),
-    );
+    const cards = siblings.filter(takesRoom);
     const items = cards.map((entity) => {
       const old = before.get(entity)!;
       const now = boxOf(entity);
@@ -245,11 +223,78 @@ export async function reflowOpenedBoard(project: Project, saved: SavedBoxes): Pr
   };
 
   // 先排最里层的：里面让开了框才会变大，再轮到外面一层让
-  for (const section of innermostFirst) {
+  for (const section of innermostFirst(project)) {
     layOut(section.children);
     section.adjustLocationAndSize();
   }
-  layOut(stageManager.getTopLevelEntities());
-  stageManager.updateReferences();
+  layOut(project.stageManager.getTopLevelEntities());
+  project.stageManager.updateReferences();
+}
+
+/** 写着写着变大、已经盖到了右边或下面的别的卡片：按没盖住时算占多大，它们才算排在右边、下面 */
+function uncovered({ left, top, right, bottom }: Box, others: readonly Box[]): Box {
+  for (const card of others) {
+    if (overlapArea({ left, top, right, bottom }, card) === 0) continue;
+    const isBeside = card.left > left && (card.top <= top || right - card.left <= bottom - card.top);
+    if (isBeside) right = Math.max(left + 1, card.left - KEEP_GAP);
+    else if (card.top > top) bottom = Math.max(top + 1, card.top - KEEP_GAP);
+  }
+  return { left, top, right, bottom };
+}
+
+/**
+ * 点一下就会让卡片变大、或者拆成几张的改动放在 change 里：改完以后新压到的往右、往下让开，分组跟着变大。
+ * change 返回新加的卡片各是从哪张拆出来的；拆的时候，原来就盖着的也让开。
+ */
+export function changeCards(project: Project, change: () => [piece: Entity, whole: Entity][]): void {
+  const { stageManager } = project;
+  const before = new Map(stageManager.getEntities().map((entity) => [entity, boxOf(entity)]));
+  const pieces = change();
+  for (const whole of new Set(pieces.map(([, whole]) => whole))) {
+    for (let entity: Entity | null = whole; entity; entity = entity.parentSection) {
+      const siblings = entity.parentSection?.children ?? stageManager.getTopLevelEntities();
+      const others = siblings.filter((other) => other !== entity && takesRoom(other));
+      before.set(
+        entity,
+        uncovered(
+          before.get(entity)!,
+          others.map((other) => before.get(other)).filter((box) => !!box),
+        ),
+      );
+    }
+  }
+  for (const [piece, whole] of pieces) before.set(piece, before.get(whole)!);
+  reflow(project, before);
+}
+
+/**
+ * 白板读进来以后跑一次。返回再存盘会不会换掉文件里旧的排法：有文字框和文件里存的不一样大，或者还量不出多大。
+ * 不能放进 deserialize：撤销、粘贴也走那里，那时候不该挪东西。
+ */
+export async function reflowOpenedBoard(project: Project, saved: SavedBoxes): Promise<boolean> {
+  const { stageManager } = project;
+  // 公式的大小要等画出来才知道，画完就往下走。
+  // 等不到的先照旧的大小放，不能按还没画出来的样子去推别的；它们画出来以后不会再排一次，所以多等一会儿
+  const unmeasured = await project.getService("inlineMath")?.whenMeasured(10_000);
+  if (unmeasured?.length) keepSavedSizes(project, saved, unmeasured);
+  const entities = stageManager.getEntities();
+  const resized = entities.some((entity) => {
+    const old = entity instanceof TextNode && saved.get(entity.uuid);
+    if (!old) return false;
+    const { size } = entity.collisionBox.getRectangle();
+    return Math.abs(size.x - old.right + old.left) > SAME || Math.abs(size.y - old.bottom + old.top) > SAME;
+  });
+  if (!resized) return !!unmeasured?.length;
+
+  const before = new Map(entities.map((entity) => [entity, saved.get(entity.uuid) ?? boxOf(entity)]));
+  for (const section of innermostFirst(project)) {
+    if (saved.has(section.uuid)) continue;
+    const box = boundsAround(
+      section,
+      section.children.map((child) => before.get(child) ?? boxOf(child)),
+    );
+    if (box) before.set(section, box);
+  }
+  reflow(project, before);
   return true;
 }

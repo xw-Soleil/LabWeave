@@ -29,7 +29,7 @@ import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
-import { planReflow, reflowOpenedBoard, type ReflowItem } from "./CardReflow";
+import { changeCards, planReflow, reflowOpenedBoard, type ReflowItem } from "./CardReflow";
 import { boxesOverlap, type Box } from "./OverlapResolver";
 import { keepSavedSizes, keepSavedSizesOfGrown, readSavedBoxes } from "./SavedBoxes";
 
@@ -159,6 +159,7 @@ function load(json: unknown, unmeasured: string[] = []) {
     getService: () => ({ whenMeasured: async () => project.stage.filter(({ uuid }) => unmeasured.includes(uuid)) }),
     stageManager: null as unknown as StageManager,
     syncAssociationManager: { syncFrom: vi.fn() },
+    sectionCollisionSolver: { solveOverlaps: vi.fn() },
   };
   project.stageManager = new StageManager(project as unknown as Project);
   const data = structuredClone(json);
@@ -378,6 +379,83 @@ describe("打开旧白板", () => {
       null,
     ]);
     expect([...boxes]).toEqual([["math", box(1, 2, 3, 4)]]);
+  });
+});
+
+describe("点一下就让卡片变大、拆成几张的改动", () => {
+  /** 外面一组里有里面一组（a、b）和一张卡片 c，再外面右边、下边各有一张 */
+  async function nested() {
+    const { project, at } = await open([
+      oldText("a", "左边", 30, 110),
+      oldText("b", "右边", 160, 110),
+      oldSection("in", "里", box(0, 30, 282, 186), [{ $: "/0" }, { $: "/1" }]),
+      oldText("c", "挨着里面那组的", 300, 110),
+      oldSection("out", "外", box(-30, -50, 612, 296), [{ $: "/2" }, { $: "/3" }]),
+      oldText("beside", "外面右边的", 600, 110),
+      oldText("below", "外面下边的", 0, 280),
+    ]);
+    const node = project.stage.find(({ uuid }) => uuid === "a") as TextNode;
+    const places = () => project.stage.map(({ uuid }) => at(uuid).clone());
+    return { project, board: project as unknown as Project, at, node, places };
+  }
+
+  it("同一组里的往右让，组跟着变大，外面一层的往右、往下让，间隔都照旧", async () => {
+    const { board, at, node } = await nested();
+    const gaps = () =>
+      [
+        at("b").left - at("a").right,
+        at("c").left - at("in").right,
+        at("beside").left - at("out").right,
+        at("below").top - at("out").bottom,
+        // 让开的距离取整，最多多出不到 1
+      ].map((gap) => Math.floor(gap + 0.02));
+    const before = gaps();
+    expect(before.every((gap) => gap > 0)).toBe(true);
+    changeCards(board, () => {
+      node.rename("# 左边这张变成了标题");
+      return [];
+    });
+    expect(at("a").width).toBeGreaterThan(300);
+    expect(gaps()).toEqual(before);
+  });
+
+  it("没有变大的，一个都不动", async () => {
+    const { board, node, places } = await nested();
+    const before = places();
+    changeCards(board, () => {
+      node.rename("换字");
+      return [];
+    });
+    expect(places()).toEqual(before);
+  });
+
+  it("打字时变大、已经盖到了别的卡片：拆开以后里面外面都分得开", async () => {
+    const { project, board, at, node } = await nested();
+    const covered = (...uuids: string[]) =>
+      uuids.some((a, index) => uuids.slice(index + 1).some((b) => boxesOverlap(at(a), at(b))));
+    node.rename(LONG);
+    expect([covered("a", "b"), covered("in", "c"), covered("out", "beside"), covered("out", "below")]).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    changeCards(board, () => {
+      node.rename("# 总标题");
+      const { rightTop, size } = node.rectangle;
+      const part = new TextNode(board, {
+        uuid: "part",
+        text: "拆出来的".repeat(12),
+        collisionBox: new CollisionBox([new Rectangle(rightTop.add(new Vector(96, 0)), size.clone())]),
+      });
+      project.stage.push(part);
+      node.parentSection!.children.push(part);
+      project.stageManager.updateReferences();
+      return [[part, node]];
+    });
+    expect(covered("a", "part", "b") || covered("in", "c") || covered("out", "beside", "below")).toBe(false);
+    expect(at("in").right).toBeGreaterThanOrEqual(at("b").right + 30);
+    expect(at("out").right).toBeGreaterThanOrEqual(at("c").right + 30);
   });
 });
 

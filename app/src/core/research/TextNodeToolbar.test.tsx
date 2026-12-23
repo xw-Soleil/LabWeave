@@ -16,6 +16,7 @@ vi.mock("@/core/service/Settings", () => ({
   Settings: { watch: vi.fn(), defaultFontFamily: "sans-serif", viewerMode: false },
 }));
 vi.mock("@/core/stage/stageObject/tools/entityDetailsManager", () => ({ DetailsManager: class {} }));
+vi.mock("./CardReflow", () => ({ changeCards: vi.fn((_project: unknown, change: () => unknown) => void change()) }));
 vi.mock("./LookbackBoard", () => ({ LookbackBoard: class {} }));
 vi.mock("./TextNodeEditor", () => ({ textNodeEditorOf: vi.fn() }));
 vi.mock("./TextNodeSplit", () => ({ splitTextNode: vi.fn() }));

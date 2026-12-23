@@ -11,6 +11,7 @@ import { ChevronDown, Ellipsis, List, Sparkle } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cardLook } from "./CardLook";
+import { changeCards } from "./CardReflow";
 import { LookbackBoard } from "./LookbackBoard";
 import { HEADINGS, readLineMarks, splitAtHeadings, withHeading, withList, type HeadingLevel } from "./RichTextLayout";
 import { textNodeEditorOf } from "./TextNodeEditor";
@@ -101,11 +102,14 @@ export function changeTextNodeLines(project: Project, change: (lines: string[]) 
     editor.changeLines(change);
     return;
   }
-  for (const node of shown.nodes) {
-    const lines = node.text.split("\n");
-    const changed = only === "first" ? [...change(lines.slice(0, 1)), ...lines.slice(1)] : change(lines);
-    node.rename(changed.join("\n"));
-  }
+  changeCards(project, () => {
+    for (const node of shown.nodes) {
+      const lines = node.text.split("\n");
+      const changed = only === "first" ? [...change(lines.slice(0, 1)), ...lines.slice(1)] : change(lines);
+      node.rename(changed.join("\n"));
+    }
+    return [];
+  });
   project.historyManager.recordStep();
 }
 

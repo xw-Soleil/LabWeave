@@ -3,6 +3,7 @@ import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import { changeCards } from "./CardReflow";
 import { splitAtHeadings } from "./RichTextLayout";
 
 /**
@@ -17,37 +18,39 @@ export function splitTextNode(project: Project, node: TextNode): void {
   const [own, ...others] = hasTitle ? [split.title, ...split.parts] : split.parts;
   const { left, top } = node.rectangle;
   const gap = node.getFontSize();
-  node.rename(own);
+  let parts: TextNode[] = [];
 
-  const x = hasTitle ? node.rectangle.right + gap * 3 : left;
-  let y = hasTitle ? top : node.rectangle.bottom + gap;
-  const parts = others.map((text) => {
-    const part = new TextNode(project, {
-      text,
-      collisionBox: new CollisionBox([new Rectangle(new Vector(x, y), node.rectangle.size.clone())]),
-      color: node.color.clone(),
-      sizeAdjust: node.sizeAdjust === "manual" ? "manual" : "auto",
-      fontScaleLevel: node.fontScaleLevel,
-      fontFamily: node.fontFamily,
-      fontWeight: node.fontWeight,
-      borderStyle: node.borderStyle,
-      textAlign: node.textAlign,
+  changeCards(project, () => {
+    node.rename(own);
+    const x = hasTitle ? node.rectangle.right + gap * 3 : left;
+    let y = hasTitle ? top : node.rectangle.bottom + gap;
+    parts = others.map((text) => {
+      const part = new TextNode(project, {
+        text,
+        collisionBox: new CollisionBox([new Rectangle(new Vector(x, y), node.rectangle.size.clone())]),
+        color: node.color.clone(),
+        sizeAdjust: node.sizeAdjust === "manual" ? "manual" : "auto",
+        fontScaleLevel: node.fontScaleLevel,
+        fontFamily: node.fontFamily,
+        fontWeight: node.fontWeight,
+        borderStyle: node.borderStyle,
+        textAlign: node.textAlign,
+      });
+      y = part.rectangle.bottom + gap;
+      project.stageManager.add(part);
+      return part;
     });
-    y = part.rectangle.bottom + gap;
-    project.stageManager.add(part);
-    return part;
-  });
-  if (hasTitle) {
-    // 总标题对着右边这一列的中间
-    node.moveTo(new Vector(left, Math.max(top, (top + y - gap - node.rectangle.height) / 2)));
-    for (const part of parts) {
-      project.nodeConnector.connectConnectableEntity(node, part, "", [0.01, 0.5], [0.99, 0.5]);
+    if (hasTitle) {
+      // 总标题对着右边这一列的中间
+      node.moveTo(new Vector(left, Math.max(top, (top + y - gap - node.rectangle.height) / 2)));
+      for (const part of parts) {
+        project.nodeConnector.connectConnectableEntity(node, part, "", [0.01, 0.5], [0.99, 0.5]);
+      }
     }
-  }
-  if (node.parentSection) {
-    project.sectionInOutManager.goInSection(parts, node.parentSection);
-    node.parentSection.adjustLocationAndSize();
-  }
+    if (node.parentSection) project.sectionInOutManager.goInSection(parts, node.parentSection);
+    return parts.map((part) => [part, node]);
+  });
+
   project.stageManager.clearSelectAll();
   for (const each of [node, ...parts]) each.isSelected = true;
   project.historyManager.recordStep();
