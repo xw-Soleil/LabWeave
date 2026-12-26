@@ -1,14 +1,16 @@
-// |x|⁴ + |y|⁴ = 1; the normalized quarter is shared by all canvas corners.
+// 旧版画布没有 roundRect 时用同样的四分之一圆弧。
 const quarter = Array.from({ length: 33 }, (_, i) => {
   if (i === 0) return [1, 0] as const;
   if (i === 32) return [0, 1] as const;
   const angle = (i / 32) * (Math.PI / 2);
-  return [Math.cos(angle) ** (2 / 4), Math.sin(angle) ** (2 / 4)] as const;
+  return [Math.cos(angle), Math.sin(angle)] as const;
 });
 
-type PathTarget = Pick<CanvasRenderingContext2D, "moveTo" | "lineTo" | "closePath" | "rect">;
+type PathTarget = Pick<CanvasRenderingContext2D, "moveTo" | "lineTo" | "closePath" | "rect"> & {
+  roundRect?: (x: number, y: number, width: number, height: number, radius: number) => void;
+};
 
-export function superellipseRect(ctx: PathTarget, x: number, y: number, width: number, height: number, radius: number) {
+function normalizedRect(x: number, y: number, width: number, height: number, radius: number) {
   if (width < 0) {
     x += width;
     width = -width;
@@ -18,8 +20,17 @@ export function superellipseRect(ctx: PathTarget, x: number, y: number, width: n
     height = -height;
   }
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
+  return { x, y, width, height, r };
+}
+
+export function superellipseRect(ctx: PathTarget, left: number, top: number, w: number, h: number, radius: number) {
+  const { x, y, width, height, r } = normalizedRect(left, top, w, h, radius);
   if (r === 0) {
     ctx.rect(x, y, width, height);
+    return;
+  }
+  if (ctx.roundRect) {
+    ctx.roundRect(x, y, width, height, r);
     return;
   }
   ctx.moveTo(x + width, y + height - r);
@@ -35,28 +46,14 @@ export function superellipseRect(ctx: PathTarget, x: number, y: number, width: n
   ctx.closePath();
 }
 
-export function superellipseSvgPath(x: number, y: number, width: number, height: number, radius: number) {
-  const commands: string[] = [];
-  superellipseRect(
-    {
-      moveTo: (px, py) => {
-        commands.push(`M${px} ${py}`);
-      },
-      lineTo: (px, py) => {
-        commands.push(`L${px} ${py}`);
-      },
-      closePath: () => {
-        commands.push("Z");
-      },
-      rect: (px, py, w, h) => {
-        commands.push(`M${px} ${py}h${w}v${h}h${-w}Z`);
-      },
-    },
-    x,
-    y,
-    width,
-    height,
-    radius,
-  );
-  return commands.join(" ");
+export function superellipseSvgPath(left: number, top: number, w: number, h: number, radius: number) {
+  const { x, y, width, height, r } = normalizedRect(left, top, w, h, radius);
+  if (!r) return `M${x} ${y}h${width}v${height}h${-width}Z`;
+  const arc = `A${r} ${r} 0 0 1`;
+  return [
+    `M${x + r} ${y}H${x + width - r}${arc} ${x + width} ${y + r}`,
+    `V${y + height - r}${arc} ${x + width - r} ${y + height}`,
+    `H${x + r}${arc} ${x} ${y + height - r}`,
+    `V${y + r}${arc} ${x + r} ${y}Z`,
+  ].join(" ");
 }

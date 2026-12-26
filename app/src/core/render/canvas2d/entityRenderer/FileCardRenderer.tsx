@@ -17,6 +17,7 @@ import {
 import { cardText, joinPdfLines, stripExtension } from "@/core/research/FileCardContent";
 import { fileNameOf, resolveFileCardPath, scheduleFileCardMissingCheck } from "@/core/research/FileCardFactory";
 import { captionFontSize, captionLineHeight, captionPadding } from "@/core/research/ImageCardCaption";
+import { imageLabelLayout, pictureBounds, renderImageLabel } from "@/core/research/ImageLabel";
 import { noteBody, renderNotePreview } from "@/core/research/NotePreview";
 import { ResearchFolder } from "@/core/research/ResearchFolder";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
@@ -125,7 +126,7 @@ const showsAsPicture = (card: FileCardNode) =>
  * 文件卡片。图片整张就是图，写了说明的在图下面、同一张卡片里；PDF 是首页加标题；Markdown 是标题和开头文字；
  * PDF 摘录：框的图同图片卡片，圈的字画成涂了高亮的一段。
  * 原文件不见了时卡片描红，并写上「文件不见了」。文件名在鼠标移上去时显示在卡片上方。
- * 图片卡片的图上不压任何字：「外部文件」并进鼠标移上去的那行字里，「文件不见了」那行字一直显示。
+ * 图片标题、原图和图下说明都画在同一张卡片里。
  */
 export function renderFileCard(project: Project, card: FileCardNode): void {
   card.ensureThumbnail();
@@ -133,12 +134,15 @@ export function renderFileCard(project: Project, card: FileCardNode): void {
   scheduleFileCardMissingCheck(project, card);
 
   const isPicture = showsAsPicture(card);
+  const content = card.captionRectangle ? card.collisionBox.getRectangle() : card.rectangle;
+  const label = isPicture ? imageLabelLayout(project, card, content) : undefined;
+  const frame = label?.cardRect ?? content;
   const radius = isPicture ? pictureRadius(project) : cornerRadius(project);
   // PDF 摘录带的是那条高亮的颜色，不是卡片的底色
   const look = cardInkOf(project, card, cardLookOf(project, card.pdfPage > 0 ? Color.Transparent : card.color));
   renderFilledCard(
     project,
-    project.renderer.transformWorld2View(outerRectangle(card)),
+    project.renderer.transformWorld2View(frame),
     card.missing ? { ...look, border: MISSING_COLOR } : look,
     { radius, borderWidth: card.missing ? 3 * project.camera.currentScale : borderWidthOf(project) },
     () => {
@@ -147,58 +151,29 @@ export function renderFileCard(project: Project, card: FileCardNode): void {
       else if (card.fileKind === "pdf") renderPaper(project, card, look);
       else renderNote(project, card, look);
       renderCaption(project, card, look);
+      if (label) renderImageLabel(project, label, look.text);
     },
   );
   if (card.isSelected) {
-    renderCardOutline(project, card, project.stageStyleManager.currentStyle.CollideBoxSelected);
-    if (card.canResize) renderResizeHandle(project, card);
+    renderCardOutline(project, frame, radius, project.stageStyleManager.currentStyle.CollideBoxSelected);
   }
-  renderHoverState(project, card);
+  renderHoverState(project, card, frame, radius);
 }
-
-/** 整张卡片。带说明的图片卡片是图和说明两个矩形，合起来才是一张 */
-const outerRectangle = (card: FileCardNode): Rectangle =>
-  card.captionRectangle ? card.collisionBox.getRectangle() : card.rectangle;
 
 /** 选中、鼠标移上去时描的那圈框 */
-function renderCardOutline(project: Project, card: FileCardNode, color: Color) {
-  project.collisionBoxRenderer.render(
-    card.captionRectangle ? new CollisionBox([outerRectangle(card)]) : card.collisionBox,
-    color,
-    false,
-    showsAsPicture(card) ? pictureRadius(project) : cornerRadius(project),
-  );
-}
-
-function renderResizeHandle(project: Project, card: FileCardNode) {
-  const style = project.stageStyleManager.currentStyle;
-  const cameraScale = project.camera.currentScale;
-  const handle = card.getResizeHandleRect();
-  const viewHandle = new Rectangle(
-    project.renderer.transformWorld2View(handle.location),
-    handle.size.multiply(cameraScale),
-  );
-  project.shapeRenderer.renderRect(
-    viewHandle,
-    style.CollideBoxSelected,
-    style.StageObjectBorder,
-    2 * cameraScale,
-    8 * cameraScale,
-  );
-  project.shapeRenderer.renderResizeArrow(viewHandle, style.StageObjectBorder, 2 * cameraScale);
+function renderCardOutline(project: Project, frame: Rectangle, radius: number, color: Color) {
+  project.collisionBoxRenderer.render(new CollisionBox([frame]), color, false, radius);
 }
 
 /** 整张图（卡片和图片比例不一致时居中、不裁切） */
 function renderPicture(project: Project, card: FileCardNode, bitmap: ImageBitmap) {
-  const { rectangle: rect } = card;
+  const bounds = pictureBounds(card);
   // 预览图通常比画出来的大，缩小时用高质量插值，图表里的细线和小字不发毛
   project.canvas.ctx.imageSmoothingQuality = "high";
-  const scale = Math.min(rect.size.x / bitmap.width, rect.size.y / bitmap.height);
-  const size = new Vector(bitmap.width * scale, bitmap.height * scale);
   project.imageRenderer.renderImageElement(
     bitmap,
-    project.renderer.transformWorld2View(rect.center.subtract(size.multiply(0.5))),
-    scale,
+    project.renderer.transformWorld2View(bounds.location),
+    bounds.width / bitmap.width,
   );
 }
 
@@ -369,16 +344,17 @@ function renderQuote(project: Project, card: FileCardNode, look: CardInk) {
 }
 
 /** 「文件名 · 双击打开」：宽度不超过卡片，放不下时省略文件名中间，扩展名和后面的话保留 */
-function renderHoverState(project: Project, card: FileCardNode) {
+function renderHoverState(project: Project, card: FileCardNode, frame: Rectangle, radius: number) {
   const mouseLocation = project.renderer.transformView2World(MouseLocation.vector());
   const hovered =
-    card.collisionBox.isContainsPoint(mouseLocation) && !project.sectionMethods.isEntityCoveredByBigTitleSection(card);
+    (card.collisionBox.isContainsPoint(mouseLocation) || (card.imageLabel && frame.isPointIn(mouseLocation))) &&
+    !project.sectionMethods.isEntityCoveredByBigTitleSection(card);
   // 图片卡片的图上不压字，「原文件不见了」只能靠这行字说，所以不等鼠标移上去就显示
   if (!hovered && !(card.missing && card.canCaption)) return;
   const style = project.stageStyleManager.currentStyle;
   const cameraScale = project.camera.currentScale;
   if (hovered && !card.isSelected) {
-    renderCardOutline(project, card, style.CollideBoxPreSelected);
+    renderCardOutline(project, frame, radius, style.CollideBoxPreSelected);
   }
   if (HINT_FONT_SIZE * cameraScale <= Settings.ignoreTextNodeTextRenderLessThanFontSize) return;
   const hint = cardText(card.missing ? "missingHint" : "openHint", { name: HINT_NAME_SLOT });
@@ -392,9 +368,9 @@ function renderHoverState(project: Project, card: FileCardNode) {
     slot < 0
       ? template
       : { head: template.slice(0, slot), body: stem, tail: ext + template.slice(slot + HINT_NAME_SLOT.length) },
-    project.renderer.transformWorld2View(card.rectangle.location.add(new Vector(0, -HINT_FONT_SIZE - HINT_GAP))),
+    project.renderer.transformWorld2View(new Vector(frame.left, frame.top - HINT_FONT_SIZE - HINT_GAP)),
     HINT_FONT_SIZE * cameraScale,
-    card.rectangle.size.x * cameraScale,
+    frame.width * cameraScale,
     card.missing ? MISSING_COLOR : style.StageObjectBorder,
   );
 }

@@ -60,9 +60,19 @@ describe("curve hover highlight", () => {
     expect(draw.mock.calls[1][1]).toBe(Color.White);
     expect(draw.mock.calls[0][2]).toBe(8);
     expect(draw.mock.calls[1][2]).toBe(4);
-    // 默认箭头是两笔，线要一直连到尖端；空心三角里面不能有线
-    const { x } = draw.mock.calls[1][0].end as Vector;
-    if (arrowType === "hollow-triangle") expect(x).toBeLessThan(100);
-    if (arrowType === "default") expect(x).toBe(100);
+    // 线宽为 2 时燕尾长 16，线身退到凹口，箭尖仍贴住节点。
+    const curve = draw.mock.calls[1][0] as SymmetryCurve;
+    const inset = arrowType === "default" ? 8 : arrowType.endsWith("triangle") ? 16 * 1.8 : 0;
+    expect(curve.end).toEqual(new Vector(100 - inset, 30));
+    expect(project.edgeRenderer.renderArrowByType).toHaveBeenCalledWith(
+      new Vector(100, 30),
+      new Vector(0, 0),
+      expect.any(Vector),
+      16,
+      Color.White,
+      arrowType,
+      2,
+      new Vector(1, 0),
+    );
   });
 });

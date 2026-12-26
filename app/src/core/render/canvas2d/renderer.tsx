@@ -1,5 +1,13 @@
 import { Project, service } from "@/core/Project";
-import { CORNER_RADIUS, TEXT_PADDING } from "@/core/research/CardLook";
+import {
+  CORNER_RADIUS,
+  cornerRadius,
+  DEFAULT_TEXT_SIZE,
+  entityRadius,
+  sectionRadius,
+  TEXT_PADDING,
+} from "@/core/research/CardLook";
+import { boundsWithImageLabel } from "@/core/research/ImageLabel";
 import { renderLookbackTransition } from "@/core/research/LookbackTransition";
 import { renderSinceLast } from "@/core/research/SnapshotDiff";
 import { renderTaskHover } from "@/core/research/TaskHover";
@@ -13,6 +21,7 @@ import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { CubicCatmullRomSplineEdge } from "@/core/stage/stageObject/association/CubicCatmullRomSplineEdge";
 import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
+import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { getTextSize } from "@/utils/font";
 import { isFrame, isMac } from "@/utils/platform";
 import { Color, mixColors, Vector } from "@graphif/data-structures";
@@ -28,7 +37,7 @@ export class Renderer {
   /**
    * 节点上的文字大小
    */
-  static FONT_SIZE = 32;
+  static FONT_SIZE = DEFAULT_TEXT_SIZE;
   static NODE_PADDING = 14;
   /// 节点的圆角半径
   static NODE_ROUNDED_RADIUS = CORNER_RADIUS;
@@ -212,7 +221,7 @@ export class Renderer {
   // 是否超出了视野之外
   isOverView(viewRectangle: Rectangle, entity: StageObject): boolean {
     if (this.only && !this.only.has(entity)) return true;
-    return !viewRectangle.isCollideWith(entity.collisionBox.getRectangle());
+    return !viewRectangle.isCollideWith(boundsWithImageLabel(this.project, entity));
   }
 
   /**
@@ -317,8 +326,10 @@ export class Renderer {
         continue;
       }
       this.project.collisionBoxRenderer.render(
-        section.collisionBox,
+        new CollisionBox([section.rectangle]),
         this.project.stageStyleManager.currentStyle.CollideBoxPreSelected,
+        false,
+        sectionRadius(this.project),
       );
     }
     for (const multiTargetUndirectedEdge of this.project.mouseInteraction.hoverMultiTargetEdges) {
@@ -568,7 +579,7 @@ export class Renderer {
                 Color.Transparent,
                 mixColors(this.project.stageStyleManager.currentStyle.StageObjectBorder, Color.Transparent, 0.5),
                 2 * this.project.camera.currentScale,
-                Renderer.NODE_ROUNDED_RADIUS,
+                cornerRadius(this.project),
               );
             }
           }
@@ -610,7 +621,7 @@ export class Renderer {
 
     const boundingRectangle = Rectangle.getBoundingRectangle(
       this.project.stageManager.getSelectedEntities().map((entity) => {
-        return entity.collisionBox.getRectangle();
+        return boundsWithImageLabel(this.project, entity);
       }),
     );
     const targetBoundingRectangle = new Rectangle(
@@ -633,7 +644,7 @@ export class Renderer {
         Color.Transparent,
         this.project.stageStyleManager.currentStyle.StageObjectBorder.toNewAlpha(0.8),
         2 * this.project.camera.currentScale,
-        Renderer.NODE_ROUNDED_RADIUS,
+        sectionRadius(this.project),
       );
     }
 
@@ -645,7 +656,7 @@ export class Renderer {
       Color.Transparent,
       Color.Green.toNewAlpha(0.5),
       2,
-      Renderer.NODE_ROUNDED_RADIUS,
+      cornerRadius(this.project),
     );
     this.project.shapeRenderer.renderDashedRect(
       new Rectangle(
@@ -655,7 +666,7 @@ export class Renderer {
       Color.Transparent,
       Color.Green.toNewAlpha(0.5),
       2,
-      Renderer.NODE_ROUNDED_RADIUS,
+      cornerRadius(this.project),
     );
 
     this.renderJumpLine(boundingRectangle.leftTop, targetBoundingRectangle.leftTop);
@@ -722,8 +733,10 @@ export class Renderer {
     // 待删除的节点
     for (const node of this.project.controller.cutting.warningEntity) {
       this.project.collisionBoxRenderer.render(
-        node.collisionBox,
+        "imageLabel" in node ? new CollisionBox([boundsWithImageLabel(this.project, node)]) : node.collisionBox,
         this.project.stageStyleManager.currentStyle.effects.warningShadow.toNewAlpha(0.5),
+        false,
+        entityRadius(this.project, node),
       );
     }
     // 待删除的边
@@ -741,8 +754,10 @@ export class Renderer {
     }
     for (const section of this.project.controller.cutting.warningSections) {
       this.project.collisionBoxRenderer.render(
-        section.collisionBox,
+        new CollisionBox([section.rectangle]),
         this.project.stageStyleManager.currentStyle.effects.warningShadow.toNewAlpha(0.5),
+        false,
+        sectionRadius(this.project),
       );
     }
   }

@@ -2265,11 +2265,11 @@ keyBinds:
     title: 將所有可連接節點的座標位置對齊到整數
     description: 可以大幅度減小json文件的體積
   switchToDarkTheme:
-    title: 切換成黑色主題
-    description: 切換後需要在舞臺上劃一刀才生生效
+    title: 切換到深色模式
+    description: 使用在設置中選定的深色主題。
   switchToLightTheme:
-    title: 切換成白色主題
-    description: 切換後需要在舞臺上劃一刀才生生效
+    title: 切換到淺色模式
+    description: 使用在設置中選定的淺色主題。
   switchToParkTheme:
     title: 切換成公園主題
     description: 切換後需要在舞臺上劃一刀才生生效
@@ -3182,7 +3182,7 @@ research:
       ink: 手繪
       eraser: 橡皮擦（擦除手繪）
       snip: 截圖記靈感
-      snipHint: 框一塊圖，框完在下面寫想法，連圖帶出處記進靈感庫（Ctrl+Shift+A，可以在快捷鍵設置裡改）
+      snipHint: 按 Ctrl+Shift+A 框選，鬆手即保存截圖、文獻和頁碼。可在選區下方補寫想法或撤銷。
       color: 批註顏色
       colors:
         yellow: 黃色
@@ -3410,7 +3410,7 @@ research:
         description: 彈出一個小窗記靈感，記完留在原來的頁面；在 PDF、筆記裡會帶上正在讀的文件和頁碼
       researchSnipCapture:
         title: 截圖記靈感
-        description: 在 PDF 裡框一塊圖，框完在截圖框下面寫想法；記下時圖和出處（哪份 PDF、第幾頁）一起進靈感庫
+        description: 框選後自動存入靈感庫，可在選區下方補充想法。在 PDF 中會記錄文獻和頁碼。
       researchToggleAlwaysOnTop:
         title: 窗口置頂
         description: 讓窗口一直顯示在其他窗口上面，再選一次取消
@@ -3928,6 +3928,15 @@ research:
     pdfNoText: 這個 PDF 裡沒有能複製的文字，可能是掃描件
     thumbnailFailed: "縮略圖沒做出來：{{error}}"
     targetClosed: 要放卡片的白板已經關掉了，{{count}} 張卡片沒有放上去，請重新拖一次
+    imageLabel:
+      add: 添加圖片標題
+      edit: 編輯圖片標題
+      hint: 輸入標題或短注，清空可移除
+      position: 圖片標題位置
+      topLeft: 圖上方靠左
+      topRight: 圖上方靠右
+      bottomLeft: 圖下方靠左
+      bottomRight: 圖下方靠右
     caption:
       menu: 添加圖片說明
       editMenu: 編輯圖片說明
@@ -4339,6 +4348,30 @@ research:
     star: 收藏到本機
     unstar: 取消收藏
     gridView: 卡片視圖
+    imageSource: 圖片出處
+    imageUseSource: 使用本條出處
+    imageChangeSource: 修改圖片出處
+    imageNoSource: 未標註出處
+    imageInherited: 沿用本條出處
+    imageNote: 圖片靈感
+    imageOcr: 圖片文字
+    myThoughts: 我的想法
+    imageNumber: 第 {{n}} 張圖
+    imageSourceHint: 粘貼網頁或視頻鏈接
+    saveSource: 保存出處
+    invalidTime: 請輸入分:秒或秒數
+    flash:
+      name: 桌面閃記
+      short: 閃記
+      start: 框選截圖    Ctrl+Shift+A
+      started: 已請求啟動，請在系統托盤查看閃記助手。
+      missing: 請把 LabWeaveFlash.exe 放在主程序旁邊，再啟動桌面閃記。
+      launchFailed: 未能啟動桌面框選，請重新打開閃記助手後重試。
+      tip: 桌面、瀏覽器和 PDF 都按 Ctrl+Shift+A。鬆手自動保存，可在選區下方補充想法或撤銷。瀏覽器允許時自動記錄網址。
+      ocr: 保存圖片後在本機識別文字
+      privacy: 僅使用 Windows 本機識別。圖片文字可搜索，手動調用 AI 時才會使用所選材料。
+      failed: 圖片已保存，未能識別文字。請檢查閃記助手和 Windows 識別語言。
+      compatibility: 舊版仍可打開原有靈感庫。備份時請保留整個 .workbench 文件夾，包含圖片和補充信息。
     listView: 列表視圖
     orderManual: 手動排序
     orderRecent: 最新創建
@@ -4418,7 +4451,7 @@ research:
     videoTime: 時間點
     videoTimePlaceholder: 從幾分幾秒
     search: 搜索靈感
-    searchPlaceholder: 搜文字、標籤、出處、網址
+    searchPlaceholder: 搜圖片文字、標籤或出處
     clearSearch: 清空搜索
     filter: 篩選
     filterKinds: 種類
@@ -4520,10 +4553,43 @@ research:
       rendering: 正在截圖…
       placeholder: 對這張圖有什麼想法？敲 # 加標籤
       cancel: 不記了
-      needsPdf: 截圖記靈感要在 PDF 裡用：先打開一份 PDF，再按這個快捷鍵框圖
+      saved: 已自動保存
+      undo: 撤銷
+      close: 關閉並保留
+      done: 完成
+      needsPdf: 請先打開一份 PDF，再按這個快捷鍵框圖
+    knowledge:
+      title: 合集與問答
+      order: 原文順序
+      empty: 同一出處或主題下有兩條靈感時，會自動組成合集。
+      ask: 搜整個靈感庫，例如哪篇論文用過查找表？
+      askGroup: 在當前合集中提問
+      local: "本機匹配到 {{n}} 條摘錄，展開核對後勾選要發送的內容。"
+      include: "發送《{{name}}》的摘錄"
+      open: 查看靈感和出處
+      redacted: "將發送的問題為"
+      disclosure: 點擊發送後，當前彙報模型會處理所選文字，可能使用雲端服務。圖片保留在本機。
+      send: 發送並提問
+      stop: 停止
+      answer: AI 回答 · 點擊引文核對
+      insufficient: 現有摘錄不足以回答這個問題。
+      invalid: 回答缺少可核對的引文，請查看上面的原文或重試。
+      none: 沒有找到匹配的摘錄。試試論文名、關鍵詞或截圖中的文字。
+      organize: AI 整理
+      preview: 整理此條
+      close: 收起
+      excerpt: 查看將發送的文字
+      generate: 發送並預覽
+      keep: 保存為 AI 整理結果
+      clear: 移除已保存的 AI 整理結果
+      failure: 未能解析整理結果，請重試。
+      noText: 先寫下想法或識別截圖文字，再請 AI 整理。
+      related: 相關靈感
     loadFailed: "靈感庫沒讀出來：{{message}}"
     errors:
       corrupt: 靈感庫的文件（項目文件夾裡的 .workbench/靈感庫.json）內容不對，讀不了。為了不把它蓋掉，現在不能記新的；把這個文件改好或者挪走再試
+      changed: 靈感庫已在其他窗口更改，請刷新後重試。
+      supplement: 靈感庫補充文件無法讀取，已停止寫入以保護原有資料。
       newer: 靈感庫的文件是更新版本的程序寫的，這一版讀不了。為了不把它蓋掉，現在不能記新的；請把程序更新到最新版
       missing: 這一條已經在別處刪掉了
       empty: 內容不能是空的：寫一句話，或者加一張圖、一個鏈接

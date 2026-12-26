@@ -582,6 +582,27 @@ describe("copying for other apps", () => {
     return written;
   }
 
+  it("includes a label on a single copied image and keeps it editable on the board", async () => {
+    const written = webClipboard();
+    snapshot.png = png;
+    const project = fakeProject();
+    const node = new ImageNode(project as unknown as Project, {
+      imageLabel: "实验组",
+      imageLabelCorner: "bottomLeft",
+      collisionBox: new CollisionBox([new Rectangle(Vector.getZero(), new Vector(200, 120))]),
+    });
+    project.stage.push(node);
+    node.isSelected = true;
+    const engine = engineOf(project);
+    await engine.copy();
+    expect(snapshot.render).toHaveBeenCalledWith(project, { objects: [node] });
+    expect(await written[0]["image/png"]).toBe(png);
+    await engine.paste();
+    const copies = project.stage.filter((item) => item instanceof ImageNode);
+    expect(copies).toHaveLength(2);
+    expect(copies[1]).toMatchObject({ imageLabel: "实验组", imageLabelCorner: "bottomLeft" });
+  });
+
   it("hands a picture of the copied nodes and their text to the web clipboard together", async () => {
     const written = webClipboard();
     snapshot.png = png;

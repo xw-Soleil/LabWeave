@@ -1,8 +1,19 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
-import { cardLookOf, onCanvas, sectionBorder, sectionFill, sectionInk } from "@/core/research/CardLook";
+import {
+  cardLookOf,
+  onCanvas,
+  PICTURE_RADIUS,
+  SECTION_RADIUS,
+  sectionBorder,
+  sectionFill,
+  sectionInk,
+  textNodeLookOf,
+} from "@/core/research/CardLook";
 import { isSideways } from "@/core/research/ImageRotation";
+import { boundsWithImageLabel, imageLabelLayout } from "@/core/research/ImageLabel";
 import { richTextSvg } from "@/core/research/RichTextSvg";
+import { SECTION_TITLE_WEIGHT } from "@/core/research/SectionNames";
 import { Settings } from "@/core/service/Settings";
 import { SvgUtils } from "@/core/render/svg/SvgUtils";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
@@ -52,7 +63,7 @@ export class StageExportSvg {
 
     // 获取详细信息数据属性
     const detailsData = this.getEntityDetailsDataAttribute(node);
-    const look = cardLookOf(this.project, node.color);
+    const look = textNodeLookOf(this.project, node);
     const bare = node.borderStyle === "none";
 
     return (
@@ -88,13 +99,16 @@ export class StageExportSvg {
           Color.Transparent,
           sectionBorder(style, section.color, section.borderStyle),
           1.5,
+          SECTION_RADIUS,
         )}
-        {SvgUtils.textFromLeftTop(
-          section.text,
-          section.rectangle.leftTop,
-          Renderer.FONT_SIZE,
-          sectionInk(style, section.color, seen),
-        )}
+        <g fontWeight={SECTION_TITLE_WEIGHT}>
+          {SvgUtils.textFromLeftTop(
+            section.text,
+            section.rectangle.leftTop,
+            Renderer.FONT_SIZE,
+            sectionInk(style, section.color, seen),
+          )}
+        </g>
         {this.dumpEntityDetails(section)}
       </g>
     );
@@ -110,7 +124,7 @@ export class StageExportSvg {
       return <></>;
     }
     const fill = sectionFill(this.project.stageStyleManager.currentStyle, section.color);
-    return <>{SvgUtils.rectangle(section.rectangle, fill, Color.Transparent, 0)}</>;
+    return <>{SvgUtils.rectangle(section.rectangle, fill, Color.Transparent, 0, SECTION_RADIUS)}</>;
   }
 
   dumpEdge(edge: LineEdge): React.ReactNode {
@@ -188,15 +202,15 @@ export class StageExportSvg {
         )}
         {/* 分界线 */}
         {SvgUtils.dashedLine(
-          node.rectangle.location.add(new Vector(0, UrlNode.titleHeight)),
-          node.rectangle.location.add(new Vector(node.rectangle.size.x, UrlNode.titleHeight)),
+          node.rectangle.location.add(new Vector(0, node.titleHeight)),
+          node.rectangle.location.add(new Vector(node.rectangle.size.x, node.titleHeight)),
           textColor.toNewAlpha(0.35),
           1,
         )}
         {/* URL */}
         {SvgUtils.textFromLeftTop(
           displayUrl,
-          node.rectangle.location.add(new Vector(0, UrlNode.titleHeight + Renderer.NODE_PADDING / 2)),
+          node.rectangle.location.add(new Vector(0, node.titleHeight + Renderer.NODE_PADDING / 2)),
           Renderer.FONT_SIZE * 0.5,
           textColor.toNewAlpha(0.7),
         )}
@@ -261,7 +275,8 @@ export class StageExportSvg {
       );
     }
 
-    // 获取详细信息数据属性
+    const label = imageLabelLayout(this.project, node);
+    const look = cardLookOf(this.project, Color.Transparent);
     const detailsData = this.getEntityDetailsDataAttribute(node);
     const { leftTop, size, center } = node.rectangle;
     // 图片文件是没转过的：按原来的朝向摆在同一个中心上，再转过去
@@ -272,41 +287,44 @@ export class StageExportSvg {
     return (
       <g data-details={detailsData}>
         {SvgUtils.rectangle(
-          node.rectangle,
-          Color.Transparent,
-          this.project.stageStyleManager.currentStyle.StageObjectBorder,
-          2,
+          label?.cardRect ?? node.rectangle,
+          label ? look.fill : Color.Transparent,
+          label ? look.border : this.project.stageStyleManager.currentStyle.StageObjectBorder,
+          label ? 1.5 : 2,
+          PICTURE_RADIUS,
         )}
         <image
           href={href}
           {...image}
           {...(node.rotation !== 0 && { transform: `rotate(${node.rotation} ${center.x} ${center.y})` })}
         />
+        {label && (
+          <g fill={look.text.toString()}>
+            {label.lines.map(({ line, center }, index) => (
+              <text
+                key={index}
+                x={center.x}
+                y={center.y}
+                textAnchor="middle"
+                dominantBaseline="central"
+                fontFamily={Settings.defaultFontFamily}
+                fontSize={label.size}
+              >
+                {line}
+              </text>
+            ))}
+          </g>
+        )}
         {this.dumpEntityDetails(node)}
       </g>
     );
   }
 
   private getEntitiesOuterRectangle(entities: Entity[], padding: number): Rectangle {
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const entity of entities) {
-      if (entity.collisionBox.getRectangle().location.x < minX) {
-        minX = entity.collisionBox.getRectangle().location.x - padding;
-      }
-      if (entity.collisionBox.getRectangle().location.y < minY) {
-        minY = entity.collisionBox.getRectangle().location.y - padding;
-      }
-      if (entity.collisionBox.getRectangle().location.x + entity.collisionBox.getRectangle().size.x > maxX) {
-        maxX = entity.collisionBox.getRectangle().location.x + entity.collisionBox.getRectangle().size.x + padding;
-      }
-      if (entity.collisionBox.getRectangle().location.y + entity.collisionBox.getRectangle().size.y > maxY) {
-        maxY = entity.collisionBox.getRectangle().location.y + entity.collisionBox.getRectangle().size.y + padding;
-      }
-    }
-    return new Rectangle(new Vector(minX, minY), new Vector(maxX - minX, maxY - minY));
+    return Rectangle.getBoundingRectangle(
+      entities.map((entity) => boundsWithImageLabel(this.project, entity)),
+      padding,
+    );
   }
 
   private dumpSelected(): React.ReactNode {
@@ -314,13 +332,6 @@ export class StageExportSvg {
     if (selectedEntities.length === 0) {
       return "";
     }
-    const padding = 30; // 留白
-    const viewRectangle = this.getEntitiesOuterRectangle(selectedEntities, padding);
-    // 计算画布的大小
-    const width = viewRectangle.size.x;
-    const height = viewRectangle.size.y;
-    // 计算画布的 viewBox
-    const viewBox = `${viewRectangle.location.x} ${viewRectangle.location.y} ${width} ${height}`;
     // fix:bug section选中了，但是内部的东西没有追加进入
     const newEntities = this.project.sectionMethods.getAllEntitiesInSelectedSectionsOrEntities(selectedEntities);
     // 合并两个数组并更新
@@ -329,6 +340,9 @@ export class StageExportSvg {
         selectedEntities.push(entity);
       }
     }
+    const viewRectangle = this.getEntitiesOuterRectangle(selectedEntities, 30);
+    const { width, height } = viewRectangle;
+    const viewBox = `${viewRectangle.location.x} ${viewRectangle.location.y} ${width} ${height}`;
     // 所有实际包含的uuid集合
     const selectedEntitiesUUIDSet = new Set<string>();
     for (const entity of selectedEntities) {

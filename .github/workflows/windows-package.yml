@@ -31,7 +31,9 @@ jobs:
         run: pnpm build:no-tauri
 
       - name: Build installer
-        run: pnpm --filter @graphif/project-graph tauri build --bundles nsis
+        env:
+          TAURI_BUILD_ARGS: --bundles nsis
+        run: pnpm --filter @graphif/project-graph tauri:build
 
       # 辅助程序没打进去的话白板打不开，所以连同没打包的两个程序一起留下来核对
       - uses: actions/upload-artifact@v4

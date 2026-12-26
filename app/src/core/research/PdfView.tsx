@@ -87,6 +87,7 @@ import {
   pdfReaderError,
   readPdfBuffer,
 } from "./PdfReader";
+import { screenshotPage } from "./PdfScreenshot";
 import { bindPdfZoom, pdfPanelMotion, zoomPdf } from "./PdfZoom";
 import { updateReadingContext } from "./ReadingContext";
 import {
@@ -188,6 +189,7 @@ function PdfPage({
   onError,
   onNavigate,
   annotations,
+  spotlight,
 }: {
   document: PdfDocumentObject;
   engine: PdfReaderEngine;
@@ -198,6 +200,7 @@ function PdfPage({
   onError: (error: unknown) => void;
   onNavigate: (target: PdfLinkTarget | undefined) => void;
   annotations: AnnotationController;
+  spotlight?: Rect;
 }) {
   const documentId = pdf.id;
   const [painted, setPainted] = useState(false);
@@ -280,6 +283,19 @@ function PdfPage({
           );
         })}
         <PdfAnnotationLayer controller={annotations} page={page} scale={scale} />
+        {spotlight && (
+          <div
+            data-pdf-inspiration-region=""
+            aria-hidden
+            className="pointer-events-none absolute z-10 rounded-sm bg-amber-300/15 ring-2 ring-amber-500"
+            style={{
+              left: spotlight.origin.x * scale,
+              top: spotlight.origin.y * scale,
+              width: spotlight.size.width * scale,
+              height: spotlight.size.height * scale,
+            }}
+          />
+        )}
       </PagePointerProvider>
     </div>
   );
@@ -388,6 +404,12 @@ export function PdfReaderContent({
   // 再算一次缩放，并按它记着的滚动位置摆放页面；排版慢时浏览器还没报上刚才那次滚动，页面就被拉回开头。
   // 这期间缩放一重算把页面拉走了，就再滚回来，被拉到的那页也不记
   const landed = useRef<{ target: PdfTarget; page: number } | undefined>(undefined);
+  const [spotlight, setSpotlight] = useState<{ pageIndex: number; rect: Rect }>();
+  useEffect(() => {
+    if (!spotlight) return;
+    const timer = setTimeout(() => setSpotlight(undefined), 3200);
+    return () => clearTimeout(timer);
+  }, [spotlight]);
   const [, landAgain] = useReducer((count: number) => count + 1, 0);
   const { provides: scrollApi } = useScrollCapability();
   const { provides: viewportApi } = useViewportCapability();
@@ -458,6 +480,50 @@ export function PdfReaderContent({
   const pages = pdf.pages.length;
 
   const [laidOut, setLaidOut] = useState(false);
+  const lookup = useRef<AbortController | null>(null);
+  const screenshot = tab.pdfScreenshot;
+  useEffect(() => {
+    if (!screenshot || !laidOut || tab.pdfScreenshot !== screenshot) return;
+    if (!canCopyContents || tab.pdfTarget || tab.closing || store.get(activeTabAtom) !== tab) {
+      tab.pdfScreenshot = undefined;
+      return;
+    }
+    const controller = new AbortController();
+    lookup.current = controller;
+    const stop = () => {
+      if (tab.pdfScreenshot === screenshot) tab.pdfScreenshot = undefined;
+      controller.abort();
+    };
+    const unsubscribe = store.sub(activeTabAtom, () => {
+      if (store.get(activeTabAtom) !== tab) stop();
+    });
+    const timeout = setTimeout(stop, 5000);
+    const release = () => {
+      if (lookup.current !== controller) return;
+      clearTimeout(timeout);
+      unsubscribe();
+      lookup.current = null;
+    };
+    void screenshotPage(screenshot, pdf, engine, controller.signal)
+      .then((page) => {
+        if (controller.signal.aborted || tab.pdfScreenshot !== screenshot) return;
+        tab.pdfScreenshot = undefined;
+        if (!page || tab.closing || tab.pdfTarget || store.get(activeTabAtom) !== tab) return;
+        // 沿用阅读位置恢复，实际滚动前若用户已开始操作，takeOver 会取消这次定位。
+        resume.current = { page };
+        tab.changed();
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        if (tab.pdfScreenshot === screenshot) tab.pdfScreenshot = undefined;
+        reportToast(error);
+      })
+      .finally(release);
+    return () => {
+      controller.abort();
+      release();
+    };
+  }, [screenshot, laidOut, tab, pdf, engine, canCopyContents]);
   useEffect(() => {
     if (!scroll || !scrollApi || !zoom || !viewportApi) return;
     const movement = (motion.current = pdfPanelMotion(readingArea.current!));
@@ -558,7 +624,22 @@ export function PdfReaderContent({
       arrived();
       return;
     }
-    const origin = item && pdfRectToReader(pageObject, annotationBounds(item.position)).origin;
+    const box = target.box;
+    let focus: Rect | undefined;
+    if (!item && box?.length === 4 && box.every(Number.isFinite) && pageObject.index === target.page - 1) {
+      const rect = pdfRectToReader(pageObject, [box[0], box[1], box[2], box[3]]);
+      const { origin, size } = rect;
+      if (
+        size.width > 0 &&
+        size.height > 0 &&
+        origin.x >= -1 &&
+        origin.y >= -1 &&
+        origin.x + size.width <= pageObject.size.width + 1 &&
+        origin.y + size.height <= pageObject.size.height + 1
+      )
+        focus = rect;
+    }
+    const origin = item ? pdfRectToReader(pageObject, annotationBounds(item.position)).origin : focus?.origin;
     // 激活标签、展开批注栏都会改变阅读区大小，等阅读器按新尺寸排好页再滚动。
     let frame = 0;
     const observer = new ResizeObserver(() => {
@@ -575,6 +656,7 @@ export function PdfReaderContent({
         // 先清掉目标、把这一页记成「现在读到这里」，再滚
         arrived();
         landed.current = { target, page: pageObject.index + 1 };
+        setSpotlight(focus ? { pageIndex: pageObject.index, rect: focus } : undefined);
         tab.setPdfLocation({ page: pageObject.index + 1 });
         scrollToSpot(pageObject.index, origin?.x, origin?.y);
         observer.disconnect();
@@ -842,9 +924,11 @@ export function PdfReaderContent({
   };
 
   const takeOver = useCallback(() => {
+    tab.pdfScreenshot = undefined;
+    lookup.current?.abort();
     resume.current = undefined;
     landed.current = undefined;
-  }, []);
+  }, [tab]);
   const onManipulate = useCallback(() => {
     takeOver();
     tab.pdfTarget = undefined;
@@ -1260,6 +1344,7 @@ export function PdfReaderContent({
                       document={pdf}
                       engine={engine}
                       page={pdf.pages[pageIndex]}
+                      spotlight={spotlight?.pageIndex === pageIndex ? spotlight.rect : undefined}
                       scale={zoomState.currentZoomLevel}
                       pinching={pinching}
                       onPaint={onPaint}
@@ -1310,7 +1395,12 @@ export function PdfReaderContent({
                   bottom: snip.client.bottom - readingArea.current.getBoundingClientRect().top,
                 }}
                 bounds={{ width: readingArea.current.clientWidth, height: readingArea.current.clientHeight }}
-                document={{ path: tab.path, title: tab.title.replace(/\.pdf$/i, ""), page: snip.pageIndex + 1 }}
+                document={{
+                  path: tab.path,
+                  title: tab.title.replace(/\.pdf$/i, ""),
+                  page: snip.pageIndex + 1,
+                  box: snip.box,
+                }}
                 loadImage={snipImage}
                 onClose={() => {
                   annotations.setSnip(undefined);

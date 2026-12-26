@@ -6,6 +6,8 @@ mod cmd;
 #[cfg(target_os = "windows")]
 mod custom_drag_drop;
 mod external_ai_clients;
+#[cfg(target_os = "windows")]
+mod flash_capture;
 mod local_agent;
 mod local_agent_mcp;
 #[cfg(target_os = "macos")]
@@ -136,6 +138,12 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
+            #[cfg(target_os = "windows")]
+            if let Err(reason) = flash_capture::follow(app.handle()) {
+                if reason != "flashMissing" {
+                    eprintln!("[flash] {reason}");
+                }
+            }
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
                 macos_resize_cursor::install(&window)?;
@@ -194,6 +202,10 @@ pub fn run() {
             project_reference_store::save_project_reference_snapshot,
             project_runtime_bridge::respond_project_runtime_bridge,
             cmd::research::set_research_root,
+            #[cfg(target_os = "windows")]
+            flash_capture::launch_flash_capture,
+            #[cfg(target_os = "windows")]
+            flash_capture::recognize_flash_image,
             cmd::research::authorize_research_project,
             cmd::research_workspace::load_research_workspace,
             cmd::research_workspace::save_research_workspace,

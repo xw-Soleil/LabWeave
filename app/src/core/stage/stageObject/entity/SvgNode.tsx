@@ -1,6 +1,11 @@
 import { Project } from "@/core/Project";
+import { boundsWithImageLabel, type ImageLabelCorner } from "@/core/research/ImageLabel";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
-import { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import {
+  widthKeepingRatio,
+  type ResizeAble,
+  type ResizeHandle,
+} from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
@@ -23,6 +28,10 @@ export class SvgNode extends ConnectableEntity implements ResizeAble {
   collisionBox: CollisionBox;
   @serializable
   attachmentId: string;
+  @serializable
+  imageLabel: string;
+  @serializable
+  imageLabelCorner: ImageLabelCorner;
   isHiddenBySectionCollapse: boolean = false;
 
   originalSize: Vector = Vector.getZero();
@@ -34,6 +43,8 @@ export class SvgNode extends ConnectableEntity implements ResizeAble {
       uuid = crypto.randomUUID(),
       details = [],
       attachmentId = "",
+      imageLabel = "",
+      imageLabelCorner = "topLeft" as ImageLabelCorner,
       collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), Vector.getZero())]),
       scale = 1,
       color = Color.Transparent,
@@ -44,6 +55,8 @@ export class SvgNode extends ConnectableEntity implements ResizeAble {
     this.details = details;
     this.scale = scale;
     this.attachmentId = attachmentId;
+    this.imageLabel = imageLabel;
+    this.imageLabelCorner = imageLabelCorner;
     this.collisionBox = collisionBox;
     this.color = color;
 
@@ -60,6 +73,10 @@ export class SvgNode extends ConnectableEntity implements ResizeAble {
         new Rectangle(this.collisionBox.getRectangle().location, this.originalSize.multiply(this.scale)),
       ]);
     };
+  }
+
+  override connectionRectangleAt(): Rectangle {
+    return boundsWithImageLabel(this.project, this);
   }
 
   public get geometryCenter(): Vector {
@@ -133,39 +150,13 @@ export class SvgNode extends ConnectableEntity implements ResizeAble {
     // 因为只是改了颜色所以不用重新计算大小
   }
 
-  /**
-   * 处理拖拽缩放逻辑
-   * @param delta 拖拽距离向量
-   */
-  resizeHandle(delta: Vector) {
-    if (this.originalSize.x === 0 || this.originalSize.y === 0) return;
-
-    // 计算当前显示尺寸
-    const currentDisplayWidth = this.originalSize.x * this.scale;
-
-    // 根据delta计算新的显示尺寸（只使用delta.x，保持等比例缩放）
-    const newDisplayWidth = Math.max(currentDisplayWidth + delta.x, this.originalSize.x * 0.1);
-
-    // 计算新的缩放比例
-    const newScale = newDisplayWidth / this.originalSize.x;
-
-    // 更新缩放比例，使用现有的scaleUpdate方法保持一致性
-    const scaleDiff = newScale - this.scale;
-    this.scaleUpdate(scaleDiff);
+  get keepsRatio(): boolean {
+    return true;
   }
 
-  /**
-   * 获取缩放控制点矩形
-   * 返回右下角的一个小矩形，用于拖拽缩放
-   */
-  getResizeHandleRect(): Rectangle {
-    // 确保collisionBox和rectangle都已初始化
-    const rect = this.collisionBox.getRectangle();
-    if (!rect) {
-      // 如果rect不存在，返回一个默认的矩形
-      return new Rectangle(Vector.same(0), new Vector(25, 25));
-    }
-    // 创建一个25x25的矩形，位于右下角
-    return new Rectangle(new Vector(rect.right - 25, rect.bottom - 25), new Vector(25, 25));
+  resizeTo(size: Vector, handle: ResizeHandle): void {
+    const { x: width, y: height } = this.originalSize;
+    if (width === 0 || height === 0) return;
+    this.scaleUpdate(widthKeepingRatio(size, handle, width / height) / width - this.scale);
   }
 }

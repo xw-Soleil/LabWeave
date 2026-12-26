@@ -77,6 +77,8 @@ export class DocumentTab extends Tab {
   pdfLocation: PdfLocation = { page: 1, scale: "fit-width" };
   /** 白板上的 PDF 摘录卡片双击过来：跳到这一页（从 1 数）并选中这条批注，阅读器处理完清空 */
   pdfTarget?: PdfTarget;
+  /** 只在本次点击后尝试定位，绝不写回截图或 PDF。 */
+  pdfScreenshot?: string[];
   /** 看 PPT 时翻到第几页（从 0 数），切走标签页再回来还在这一页 */
   slidesPage = 0;
   slideEditor?: SlideEditor;
@@ -326,13 +328,15 @@ const opening = new Map<string, Promise<DocumentTab>>();
 export interface PdfTarget {
   page: number;
   annotationId?: string;
+  /** 灵感截图的 PDF 坐标，仅临时定位，不创建批注。 */
+  box?: number[];
   /** AI 回答里的引用带过来的原句：打开后用阅读器的查找把它标出来 */
   quote?: string;
 }
 
 export async function openDocumentFile(
   path: string,
-  options?: { heading?: string; pdf?: PdfTarget },
+  options?: { heading?: string; pdf?: PdfTarget; pdfScreenshot?: string[] },
 ): Promise<DocumentTab | undefined> {
   const kind = documentKindOf(path);
   if (!kind) {
@@ -366,10 +370,11 @@ export async function openDocumentFile(
       tab.markdownHeading = options.heading;
       tab.changed();
     }
-    if (options?.pdf && tab.kind === "pdf") {
+    if (tab.kind === "pdf" && (options?.pdf || options?.pdfScreenshot || tab.pdfScreenshot)) {
       // 刚打开的标签页按 pdfLocation 定初始页，先落到那一页，免得从上次读到的地方再跳一次
-      tab.setPdfLocation({ page: options.pdf.page });
-      tab.pdfTarget = options.pdf;
+      if (options?.pdf) tab.setPdfLocation({ page: options.pdf.page });
+      tab.pdfTarget = options?.pdf;
+      tab.pdfScreenshot = options?.pdf ? undefined : options?.pdfScreenshot;
       tab.changed();
     }
     if (TabWorkspace.get(tab.id)) TabWorkspace.focus(tab.id);

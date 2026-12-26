@@ -3,7 +3,11 @@ import { RecentFileManager } from "@/core/service/dataFileService/RecentFileMana
 import { GenerateScreenshot } from "@/core/service/dataGenerateService/generateScreenshot";
 import { onOpenFile } from "@/core/service/GlobalMenu";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
-import { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import {
+  widthKeepingRatio,
+  type ResizeAble,
+  type ResizeHandle,
+} from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { PathString } from "@/utils/pathString";
 import { Vector } from "@graphif/data-structures";
@@ -232,34 +236,13 @@ export class ReferenceBlockNode extends ConnectableEntity implements ResizeAble 
     );
   }
 
-  /**
-   * 处理拖拽缩放逻辑
-   * @param delta 拖拽距离向量
-   */
-  resizeHandle(delta: Vector) {
-    if (!this.bitmap) return;
-
-    // 计算当前显示尺寸
-    const currentDisplayWidth = this.bitmap.width * this.scale;
-
-    // 根据delta计算新的显示尺寸（只使用delta.x，保持等比例缩放）
-    const newDisplayWidth = Math.max(currentDisplayWidth + delta.x, this.bitmap.width * 0.1);
-
-    // 计算新的缩放比例
-    const newScale = newDisplayWidth / this.bitmap.width;
-
-    // 更新缩放比例，使用现有的scaleUpdate方法保持一致性
-    const scaleDiff = newScale - this.scale;
-    this.scaleUpdate(scaleDiff);
+  get keepsRatio(): boolean {
+    return true;
   }
 
-  /**
-   * 获取缩放控制点矩形
-   * 返回右下角的一个小矩形，用于拖拽缩放
-   */
-  getResizeHandleRect(): Rectangle {
-    const rect = this.collisionBox.getRectangle();
-    // 创建一个25x25的矩形，位于右下角
-    return new Rectangle(new Vector(rect.right - 25, rect.bottom - 25), new Vector(25, 25));
+  resizeTo(size: Vector, handle: ResizeHandle): void {
+    if (!this.bitmap) return;
+    const { width, height } = this.bitmap;
+    this.scaleUpdate(widthKeepingRatio(size, handle, width / height) / width - this.scale);
   }
 }

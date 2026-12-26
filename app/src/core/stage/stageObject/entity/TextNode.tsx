@@ -5,7 +5,7 @@ import { layoutRichText, type RichTextLayout, type RichTextLayoutOptions } from 
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
-import type { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import type { ResizeAble, ResizeHandle } from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { getTextSize } from "@/utils/font";
@@ -47,8 +47,8 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
 
   /** 没定过宽度的框一行最多放这么多个字（按自己的字号算），更长的折行往下长 */
   static readonly AUTO_WRAP_EM = 20;
-  /** 拖右边最窄能拖到多窄 */
-  private static readonly MIN_WIDTH = 75;
+  /** 最窄能拖到多窄 */
+  private static readonly MIN_WIDTH = 60;
 
   /**
    * 调整大小的模式
@@ -57,6 +57,10 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
    */
   @serializable
   public sizeAdjust: string = "auto";
+
+  /** 用户把框拖得比字高时，框至少这么高；0 是跟着字走。字多到放不下时照样往下长 */
+  @serializable
+  public minHeight: number = 0;
 
   /**
    * 自定义字体，空字符串表示使用默认字体
@@ -141,6 +145,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
       collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), Vector.getZero())]),
       color = Color.Transparent,
       sizeAdjust = "auto",
+      minHeight = 0,
       fontScaleLevel = 0,
       fontFamily = "",
       fontWeight = "",
@@ -152,6 +157,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
       details?: Value;
       color?: Color;
       sizeAdjust?: "auto" | "manual";
+      minHeight?: number;
       collisionBox?: CollisionBox;
       fontScaleLevel?: number;
       fontFamily?: string;
@@ -168,6 +174,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     this.collisionBox = collisionBox;
     this.color = color;
     this.sizeAdjust = sizeAdjust;
+    this.minHeight = minHeight;
     this.fontScaleLevel = fontScaleLevel;
     this.fontFamily = fontFamily;
     this.fontWeight = fontWeight;
@@ -331,6 +338,13 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     return layout;
   }
 
+  /** 排成这样的字，框要多大 */
+  public boxSizeFor(layout: Pick<RichTextLayout, "width" | "height">): Vector {
+    const width = this.sizeAdjust === "manual" ? this.wrapWidth : layout.width;
+    const size = this.getPadding().multiply(2).add(new Vector(width, layout.height));
+    return new Vector(size.x, Math.max(size.y, this.minHeight));
+  }
+
   /** 按文字重新量一遍：没定过宽度的贴着文字，最多 20 个字宽；定过宽度的只重算高度 */
   public fitToText() {
     if (this.resizeToText()) this.updateFatherSectionByMove();
@@ -339,10 +353,7 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
   /** 只改自己的大小；外面的框还要跟着变时返回 true */
   private resizeToText(): boolean {
     if (this.project.inlineMath?.resize(this)) return false;
-    const layout = this.getTextLayout();
-    const size = this.getPadding()
-      .multiply(2)
-      .add(new Vector(this.sizeAdjust === "manual" ? this.wrapWidth : layout.width, layout.height));
+    const size = this.boxSizeFor(this.getTextLayout());
     // 没变就不动：拖动画布时会把所有框重新量一遍，不能每次都去推旁边的分组
     if (this.rectangle.size.equals(size)) return false;
     this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), size);
@@ -358,10 +369,27 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     }
   }
 
-  /** 拖右边改宽度，高度跟着文字走。拖过以后宽度就定住了 */
-  resizeHandle(delta: Vector) {
-    if (delta.x === 0) return;
-    this.resizeWidthTo(this.rectangle.size.x + delta.x);
+  get keepsRatio(): boolean {
+    return false;
+  }
+
+  /** 拖过宽度以后宽度就定住了，高度跟着文字走；拖得比字高时，多出来的留着 */
+  resizeTo(size: Vector, handle: ResizeHandle): void {
+    if (handle.y !== 0) this.minHeight = 0;
+    if (handle.x !== 0) this.resizeWidthTo(size.x);
+    if (handle.y === 0) return;
+    this.fitToText();
+    if (size.y <= this.rectangle.size.y) return;
+    this.minHeight = size.y;
+    this.fitToText();
+  }
+
+  resetSize(): boolean {
+    if (this.sizeAdjust !== "manual" && this.minHeight === 0) return false;
+    this.sizeAdjust = "auto";
+    this.minHeight = 0;
+    this.fitToText();
+    return true;
   }
 
   resizeWidthTo(width: number) {
@@ -380,13 +408,6 @@ export class TextNode extends ConnectableEntity implements ResizeAble {
     this.sizeAdjust = "auto";
     this.fitToText();
     return true;
-  }
-
-  /** 用来拖宽度的一条，压在右边线上，大半在框外：在屏幕上里面占 5 像素、外面占 9 像素 */
-  getResizeHandleRect(): Rectangle {
-    const rect = this.collisionBox.getRectangle();
-    const pixel = Math.min(25 / 14, 1 / this.project.camera.currentScale);
-    return new Rectangle(rect.rightTop.subtract(new Vector(5 * pixel, 0)), new Vector(14 * pixel, rect.size.y));
   }
 
   /**

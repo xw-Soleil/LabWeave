@@ -3,12 +3,17 @@ import { spawn } from "child_process";
 import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
+import { prepareFlash } from "./prepare-flash.js";
 
 // 从环境变量获取参数并分割成数组
 const tauriBuildArgs = process.env.TAURI_BUILD_ARGS ? process.env.TAURI_BUILD_ARGS.split(" ") : [];
 
 // 构造完整命令参数
 const args = ["tauri", "build", ...tauriBuildArgs];
+if (process.platform === "win32") {
+  prepareFlash();
+  args.push("--config", "src-tauri/tauri.flash.conf.json");
+}
 
 // Rust 依赖库的报错位置是打包那台电脑上的绝对路径（如 ~/.cargo/registry/…），会原样留进安装包，露出用户名和磁盘名。
 // 打包时换成通用写法。rustc 以后写的规则为准，所以范围最大的 home 放最前面。

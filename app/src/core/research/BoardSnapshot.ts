@@ -4,6 +4,7 @@ import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { Rectangle } from "@graphif/shapes";
+import { boundsWithImageLabel } from "./ImageLabel";
 
 export type BoardSnapshotOptions = {
   /** 只画这些对象（连它们的连线要自己放进来）；不给就画整块白板 */
@@ -54,7 +55,7 @@ function layout(project: Project, options: BoardSnapshotOptions) {
   const bounds =
     options.region ??
     Rectangle.getBoundingRectangle(
-      objects.map((object) => object.collisionBox.getRectangle()),
+      objects.map((object) => boundsWithImageLabel(project, object)),
       MARGIN,
     );
   const maxSide = options.maxSide ?? 4096;
@@ -137,7 +138,7 @@ export async function renderBoardImage(project: Project, options: BoardSnapshotO
   const region = options.region;
   await waitForImages(
     project,
-    region ? objects.filter((object) => region.isCollideWith(object.collisionBox.getRectangle())) : objects,
+    region ? objects.filter((object) => region.isCollideWith(boundsWithImageLabel(project, object))) : objects,
   );
   const canvas = drawBoard(project, options);
   if (!canvas) return null;

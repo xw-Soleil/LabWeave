@@ -13,6 +13,7 @@ import { cn } from "@/utils/cn";
 import {
   Archive,
   ArrowDownWideNarrow,
+  BookOpen,
   Columns2,
   Grid2X2,
   Hash,
@@ -55,7 +56,10 @@ import {
   type Translate,
 } from "./InspirationCard";
 import { InspirationComposer } from "./InspirationCapture";
-import { describeLink, describeSource } from "./InspirationLinks";
+import { describeSource, inspirationCaption } from "./InspirationLinks";
+import { FlashCaptureTools } from "./FlashCaptureTools";
+import { collectionOrder, ideaCollections, sourceKey } from "./InspirationKnowledge";
+import { KnowledgeBrowser, KnowledgeDetail } from "./InspirationKnowledgeView";
 import {
   joinInspirationWithBoard,
   placeInspirationBesideBoard,
@@ -93,19 +97,13 @@ function readStars(key: string): Set<string> {
 type SourceGroup = "quick" | "doc" | "board" | "web" | "video" | "ai" | "other";
 const SOURCE_GROUPS: SourceGroup[] = ["quick", "doc", "web", "video", "board", "ai", "other"];
 
-function sourceGroup({ source, images, links }: Inspiration): SourceGroup | undefined {
-  if (!source) return images.length || links.length ? undefined : "quick";
-  return source.kind === "pdf" || source.kind === "markdown" ? "doc" : source.kind;
-}
-
-/** 「这个视频里记过的全部」：同一个视频不管从第几秒开始都算一个出处 */
-function sourceKey(source: InspirationSource): string {
-  if (source.kind === "web" || source.kind === "video") {
-    const info = describeLink(source.ref);
-    if (info && info.site !== "web" && info.detail) return `${info.site}:${info.detail}`;
-    return source.ref.split("#")[0];
+function sourceGroups({ source, images, links }: Inspiration): Set<SourceGroup> {
+  const groups = new Set<SourceGroup>();
+  if (!source && !images.length && !links.length) groups.add("quick");
+  for (const entry of [source, ...images.map((image) => image.source)]) {
+    if (entry) groups.add(entry.kind === "pdf" || entry.kind === "markdown" ? "doc" : entry.kind);
   }
-  return `${source.kind}:${source.ref || source.title}`;
+  return groups;
 }
 
 interface Filters {
@@ -195,14 +193,15 @@ function countItems(searched: Inspiration[], inStatus: Inspiration[], starred: S
     status[inspirationStatus(item)]++;
     if (starred.has(item.id)) status.starred++;
   }
+  // 上白板只增加关联，未归档的原卡片仍在默认列表里。
+  status.open += status.placed;
   const kind = { idea: 0, question: 0, todo: 0 };
   const group = { quick: 0, doc: 0, board: 0, web: 0, video: 0, ai: 0, other: 0 };
   const tagCounts = new Map<string, number>();
   let images = 0;
   for (const item of inStatus) {
     kind[item.kind]++;
-    const owned = sourceGroup(item);
-    if (owned) group[owned]++;
+    for (const owned of sourceGroups(item)) group[owned]++;
     if (item.images.length) images++;
     // 标签树上父级的数是子级加起来的条数（一张卡只算一次）
     for (const prefix of new Set(item.tags.flatMap((tag) => tagPrefixes(tag))))
@@ -484,6 +483,7 @@ function InspirationWorkspace({ root }: { root: string }) {
   const [list, setList] = useState(false);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [query, setQuery] = useState("");
+  const [browsing, setBrowsing] = useState(false);
   const [selected, setSelected] = useState("");
   const [width, setWidth] = useState(1200);
   // overBoard：拖到了旁边分屏的白板上，松手就放上白板
@@ -549,6 +549,10 @@ function InspirationWorkspace({ root }: { root: string }) {
   }, [root]);
 
   const all = useMemo(() => items ?? [], [items]);
+  const collections = useMemo(() => ideaCollections(all), [all]);
+  const collection = filters.source ? collections.get(filters.source.key) : undefined;
+  const timeOrdered =
+    collection?.kind === "source" && [...collection.members.values()].some((value) => value !== undefined);
   const knownTags = useMemo(
     () => [...new Set([...all.flatMap((item) => item.tags), ...loadedLibraryTags(Settings.literatureLibraryPath)])],
     [all],
@@ -561,6 +565,7 @@ function InspirationWorkspace({ root }: { root: string }) {
   const inStatus = useMemo(() => {
     if (filters.status === "all") return searched;
     if (filters.status === "starred") return searched.filter((item) => starred.has(item.id));
+    if (filters.status === "open") return searched.filter((item) => inspirationStatus(item) !== "archived");
     return searched.filter((item) => inspirationStatus(item) === filters.status);
   }, [searched, filters.status, starred]);
   const counts = useMemo(() => countItems(searched, inStatus, starred), [searched, inStatus, starred]);
@@ -569,21 +574,22 @@ function InspirationWorkspace({ root }: { root: string }) {
       inStatus.filter(
         (item) =>
           (!filters.kind || item.kind === filters.kind) &&
-          (!filters.group || sourceGroup(item) === filters.group) &&
-          (!filters.source || (item.source && sourceKey(item.source) === filters.source.key)) &&
+          (!filters.group || sourceGroups(item).has(filters.group)) &&
+          (!filters.source || collection?.members.has(item.id)) &&
           filters.tags.every((tag) => hasTag(item, tag)) &&
           (!filters.images || item.images.length > 0),
       ),
-    [inStatus, filters],
+    [inStatus, filters, collection],
   );
   const displayed = useMemo(() => {
     if (recent) return [...shown].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (timeOrdered && collection) return collectionOrder(shown, collection);
     if (!order) return shown;
     const byId = new Map(shown.map((item) => [item.id, item]));
     const sorted = order.flatMap((id) => byId.get(id) ?? []);
     // 拖着的时候别处新记了一条：排在最前面
     return [...shown.filter((item) => !order.includes(item.id)), ...sorted];
-  }, [shown, order, recent]);
+  }, [shown, order, recent, collection, timeOrdered]);
   const detail = selected ? all.find((item) => item.id === selected) : undefined;
 
   const wide = width >= 940;
@@ -597,6 +603,7 @@ function InspirationWorkspace({ root }: { root: string }) {
     change({ tags: filters.tags.includes(tag) ? filters.tags.filter((own) => own !== tag) : [...filters.tags, tag] });
   const filterBySource = (source: InspirationSource) => {
     const summary = describeSource(source, t);
+    setRecent(false);
     change({ source: { key: sourceKey(source), label: summary.name }, group: null });
   };
 
@@ -631,7 +638,7 @@ function InspirationWorkspace({ root }: { root: string }) {
       return !!rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
     };
     const reorderAt = (x: number, y: number) => {
-      if (recent) return;
+      if (recent || timeOrdered) return;
       const scrolled = { x, y: y + (wall.current?.scrollTop ?? 0) };
       if (lastSwap && Math.hypot(scrolled.x - lastSwap.x, scrolled.y - lastSwap.y) < 8) return;
       const target = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-inspiration-card]");
@@ -766,6 +773,7 @@ function InspirationWorkspace({ root }: { root: string }) {
               />
             </div>
             <div className={cn("flex shrink-0 items-start gap-1.5", compact && "w-full")}>
+              <FlashCaptureTools key={root} root={root} />
               <label
                 className={cn(
                   "pg-board-bar text-muted-foreground focus-within:ring-foreground/20 flex h-10 shrink-0 items-center gap-2 px-3 focus-within:ring-1",
@@ -811,18 +819,29 @@ function InspirationWorkspace({ root }: { root: string }) {
               <span className="text-muted-foreground text-xs font-normal tabular-nums">{shown.length}</span>
             </h3>
             {!wide && <FilterMenu filters={filters} counts={counts} onChange={change} t={t} />}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={browsing}
+              className="aria-expanded:bg-accent h-7 gap-1.5 px-2 text-xs"
+              onClick={() => setBrowsing(!browsing)}
+            >
+              <BookOpen className="size-3.5" />
+              {t("knowledge.title")}
+            </Button>
             <div className="pg-board-bar ml-auto flex items-center gap-0.5 px-1">
               <Button
                 variant="ghost"
                 size="sm"
                 className="h-7 gap-1.5 px-1.5 text-xs"
-                title={t(recent ? "orderManual" : "orderRecent")}
+                title={t(recent ? (timeOrdered ? "knowledge.order" : "orderManual") : "orderRecent")}
                 aria-label={t("orderRecent")}
                 aria-pressed={recent}
                 onClick={() => setRecent(!recent)}
               >
                 <ArrowDownWideNarrow className="size-3.5" />
-                {t(recent ? "orderRecent" : "orderManual")}
+                {t(recent ? "orderRecent" : timeOrdered ? "knowledge.order" : "orderManual")}
               </Button>
               {[Grid2X2, List].map((Icon, index) => {
                 const mode = index === 1;
@@ -851,6 +870,20 @@ function InspirationWorkspace({ root }: { root: string }) {
           </div>
           <ActiveFilters filters={filters} onChange={change} showKindAndSource={!wide} t={t} />
         </div>
+        {browsing && (
+          <KnowledgeBrowser
+            items={filters.source ? shown : all}
+            index={collections}
+            onSelect={setSelected}
+            active={filters.source?.key}
+            onChoose={({ key, label }) => {
+              setFilters({ ...NO_FILTERS, status: "all", source: filters.source?.key === key ? null : { key, label } });
+              setQuery("");
+              setRecent(false);
+              if (wall.current) wall.current.scrollTop = 0;
+            }}
+          />
+        )}
         {error ? (
           <p className="text-destructive px-5 py-4 text-[13px]">{t("loadFailed", { message: error })}</p>
         ) : (
@@ -898,6 +931,7 @@ function InspirationWorkspace({ root }: { root: string }) {
             item={detail}
             root={root}
             knownTags={knownTags}
+            extra={<KnowledgeDetail root={root} item={detail} items={all} index={collections} onSelect={setSelected} />}
             onClose={() => setSelected("")}
           />
         </div>
@@ -908,7 +942,9 @@ function InspirationWorkspace({ root }: { root: string }) {
             className="pg-board-bar pointer-events-none fixed z-[9999] w-52 -rotate-2 px-2.5 py-1.5 text-[12px]"
             style={{ left: drag.x + 12, top: drag.y + 8 }}
           >
-            <p className="line-clamp-2 font-semibold">{drag.item.text || drag.item.source?.title || t("untitled")}</p>
+            <p className="line-clamp-2 font-semibold">
+              {inspirationCaption(drag.item) || t(drag.item.images.length ? "imageNote" : "untitled")}
+            </p>
             {drag.overBoard && <p className="text-muted-foreground mt-1 text-[11.5px]">{t("dropHint")}</p>}
           </div>,
           document.body,

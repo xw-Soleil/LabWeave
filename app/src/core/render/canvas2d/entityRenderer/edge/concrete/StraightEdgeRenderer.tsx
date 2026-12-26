@@ -39,8 +39,8 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 
-    const sourceRect = startNode.collisionBox.getRectangle();
-    const targetRect = toNode.collisionBox.getRectangle();
+    const sourceRect = startNode.connectionRectangleAt(sourceRate);
+    const targetRect = toNode.connectionRectangleAt(targetRate);
     const sourceInner = sourceRect.getInnerLocationByRateVector(sourceRate);
     const targetInner = targetRect.getInnerLocationByRateVector(targetRate);
     const line = new Line(sourceInner, targetInner);
@@ -188,8 +188,8 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   public renderShiftingState(edge: LineEdge): void {
     const shiftingMidPoint = edge.shiftingMidPoint;
     // 从source.Center到shiftingMidPoint的线
-    const sourceRectangle = edge.source.collisionBox.getRectangle();
-    const targetRectangle = edge.target.collisionBox.getRectangle();
+    const sourceRectangle = edge.source.connectionRectangleAt(edge.sourceRectangleRate);
+    const targetRectangle = edge.target.connectionRectangleAt(edge.targetRectangleRate);
     const startLine = new Line(
       sourceRectangle.getInnerLocationByRateVector(edge.sourceRectangleRate),
       shiftingMidPoint,
@@ -200,7 +200,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
     const scaledWidth = edgeWidthOf(this.project, 2);
 
     // 最后一段线体终点根据箭头类型缩进
-    const arrowDirection = edge.target.collisionBox.getRectangle().getCenter().subtract(shiftingMidPoint).normalize();
+    const arrowDirection = targetRectangle.center.subtract(shiftingMidPoint).normalize();
     const adjustedEndPoint = this.getAdjustedLineEnd(endPoint, arrowDirection, edge.arrowType || "default", 2);
 
     this.renderLine(
@@ -245,7 +245,7 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
 
   public renderVirtualEdge(startNode: ConnectableEntity, mouseLocation: Vector, sourceRectangleRate?: Vector): void {
     const rate = sourceRectangleRate ?? Vector.same(0.5);
-    const startRect = startNode.collisionBox.getRectangle();
+    const startRect = startNode.connectionRectangleAt(rate);
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 
@@ -283,8 +283,8 @@ export class StraightEdgeRenderer extends EdgeRendererClass {
   ): void {
     const sourceRate = sourceRectangleRate ?? Vector.same(0.5);
     const targetRate = targetRectangleRate ?? Vector.same(0.5);
-    const startRect = startNode.collisionBox.getRectangle();
-    const endRect = endNode.collisionBox.getRectangle();
+    const startRect = startNode.connectionRectangleAt(sourceRate);
+    const endRect = endNode.connectionRectangleAt(targetRate);
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 

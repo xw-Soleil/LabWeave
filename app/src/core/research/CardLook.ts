@@ -1,15 +1,10 @@
 import type { Project } from "@/core/Project";
 import type { StageStyle } from "@/core/service/feedbackService/stageStyle/stageStyle";
+import type { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
+import type { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import { superellipseRect } from "@/utils/superellipse";
 import { Color, colorInvert, LruCache, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
-
-/*
- * 白板上卡片、分组、连线长什么样。颜色都从主题的画布底色和文字色调出来，主题里不用另外写：
- * - 卡片：比画布亮的底、一圈淡边、一点阴影；设了颜色的，边是同色系深一点的，字是同色系很深的；
- * - 分组：整个框铺一层淡淡的底色，没有粗黑边；
- * - 连线：比字浅的灰，不和卡片里的字抢。
- */
 
 export interface CardLook {
   fill: Color;
@@ -17,7 +12,7 @@ export interface CardLook {
   text: Color;
 }
 
-type StyleColors = Pick<StageStyle, "Background" | "StageObjectBorder">;
+type StyleColors = Pick<StageStyle, "Background" | "StageObjectBorder"> & Partial<StageStyle>;
 type BorderStyle = "solid" | "dashed" | "none";
 
 interface Palette {
@@ -26,6 +21,7 @@ interface Palette {
   ink: Color;
   /** 没设颜色的卡片 */
   plain: CardLook;
+  heading?: CardLook;
   edge: Color;
   edgeText: Color;
   tinted: LruCache<string, CardLook>;
@@ -60,12 +56,16 @@ function paletteOf(style: StyleColors): Palette {
     canvas,
     ink,
     plain: {
-      fill: dark ? mixColors(canvas, Color.White, 0.06) : Color.White,
-      border: mixColors(canvas, ink, dark ? 0.15 : 0.11),
-      text: mixColors(colorInvert(canvas), ink, 0.8),
+      fill: style.CardFill ?? (dark ? mixColors(canvas, Color.White, 0.06) : Color.White),
+      border: style.CardBorder ?? mixColors(canvas, ink, dark ? 0.15 : 0.11),
+      text: style.CardText ?? mixColors(colorInvert(canvas), ink, 0.8),
     },
-    edge: mixColors(canvas, ink, edgeRate),
-    edgeText: mixColors(canvas, ink, Math.max(0.8, edgeRate)),
+    heading:
+      style.HeadingFill && style.HeadingBorder && style.HeadingText
+        ? { fill: style.HeadingFill, border: style.HeadingBorder, text: style.HeadingText }
+        : undefined,
+    edge: style.EdgeMain ?? mixColors(canvas, ink, edgeRate),
+    edgeText: style.CardText ?? mixColors(canvas, ink, Math.max(0.8, edgeRate)),
     tinted: new LruCache(200),
   };
   palettes.set(style, palette);
@@ -99,10 +99,20 @@ export function cardLook(style: StyleColors, color: Color): CardLook {
 export const cardLookOf = (project: Project, color: Color): CardLook =>
   cardLook(project.stageStyleManager.currentStyle, color);
 
+/** 字号达到默认值的约 1.41 倍时用标题配色，不改变节点保存的颜色。 */
+export function textNodeLookOf(project: Project, node: Pick<TextNode, "color" | "fontScaleLevel">): CardLook {
+  const style = project.stageStyleManager.currentStyle;
+  if (node.color.a === 0 && node.fontScaleLevel >= 1) {
+    const palette = paletteOf(style);
+    return palette.heading ?? palette.plain;
+  }
+  return cardLook(style, node.color);
+}
+
 /** 分组整个框的底色。半透明，套在里面的分组会比外层深一点 */
 export function sectionFill(style: StyleColors, color: Color): Color {
   const { dark, ink } = paletteOf(style);
-  if (color.a === 0) return ink.toNewAlpha(dark ? 0.06 : 0.045);
+  if (color.a === 0) return style.SectionFill ?? ink.toNewAlpha(dark ? 0.06 : 0.045);
   return color.toNewAlpha(color.a * (dark ? 0.24 : 0.4));
 }
 
@@ -110,12 +120,14 @@ export function sectionFill(style: StyleColors, color: Color): Color {
 export function sectionBorder(style: StyleColors, color: Color, borderStyle: BorderStyle): Color {
   if (borderStyle === "none") return Color.Transparent;
   const dashed = borderStyle === "dashed";
+  if (!dashed && color.a === 0 && style.SectionBorder) return style.SectionBorder;
   if (color.a === 0) return paletteOf(style).ink.toNewAlpha(dashed ? 0.35 : 0.08);
   return cardLook(style, color).border.toNewAlpha(dashed ? 1 : 0.5);
 }
 
 /** 缩得很小时蒙在整个分组上的那层颜色 */
 export function sectionWash(style: StyleColors, color: Color, alpha: number): Color {
+  if (color.a === 0 && style.SectionFill) return onCanvas(style, style.SectionFill).toNewAlpha(alpha);
   const { canvas, ink } = paletteOf(style);
   return (color.a === 0 ? mixColors(canvas, ink, 0.1) : color).toNewAlpha(alpha);
 }
@@ -127,12 +139,18 @@ export function onCanvas(style: StyleColors, ...layers: Color[]): Color {
 
 /** 写在分组底色上的字。seen 是底色叠在画布上看上去的颜色 */
 export function sectionInk(style: StyleColors, color: Color, seen: Color): Color {
-  return color.a === 0 ? paletteOf(style).plain.text : inkOn(seen);
+  return color.a === 0 ? (style.SectionText ?? paletteOf(style).plain.text) : inkOn(seen);
 }
 
-/** 没设颜色的连线是中性灰 */
-export const edgeColorOf = (project: Project, { color }: { color: Color }): Color =>
-  color.a === 0 ? paletteOf(project.stageStyleManager.currentStyle).edge : color;
+/** 与绘制连线时的线宽保持一致，不随镜头缩放改变主次。 */
+export function edgeColorOf(project: Project, { color, source }: { color: Color; source?: object }): Color {
+  if (color.a !== 0) return color;
+  const style = project.stageStyleManager.currentStyle;
+  if (style.EdgeBranch && source && "getBorderWidth" in source && typeof source.getBorderWidth === "function") {
+    if (source.getBorderWidth() <= 2) return style.EdgeBranch;
+  }
+  return paletteOf(style).edge;
+}
 
 /** 连线上的字比线深，小字才看得清 */
 export const edgeTextColorOf = (project: Project, { color }: { color: Color }): Color =>
@@ -142,15 +160,30 @@ export const edgeTextColorOf = (project: Project, { color }: { color: Color }): 
 export const edgeWidthOf = (project: Project, width: number): number =>
   Math.max(1, width * project.camera.currentScale);
 
-/** 文字框里的字离框边多远（按默认字号）。上下少留一点：每行的行高里已经有空隙了 */
-export const TEXT_PADDING = { x: 28, y: 20 } as const;
+/** 普通文本框和图片标题共用的白板字号。 */
+export const DEFAULT_TEXT_SIZE = 32;
 
-/** 卡片、分组的圆角 */
-export const CORNER_RADIUS = 16;
+/** 文字框里的字离框边多远（按默认字号） */
+export const TEXT_PADDING = { x: 14, y: 14 } as const;
 
-/** 外框的圆角，屏幕像素。缩小时跟着变小，不然小框会变成药丸 */
-export const cornerRadius = (project: Project): number =>
-  CORNER_RADIUS * Math.min(1, project.camera.currentScale / 0.45);
+/** 圆角和框一起按白板坐标缩放。固定屏幕半径会让放大后的框看起来像直角。 */
+export const CORNER_RADIUS = 12;
+export const SECTION_RADIUS = 20;
+export const PICTURE_RADIUS = 10;
+
+export const cornerRadius = (project: Project): number => CORNER_RADIUS * project.camera.currentScale;
+export const sectionRadius = (project: Project): number => SECTION_RADIUS * project.camera.currentScale;
+export const pictureRadius = (project: Project): number => PICTURE_RADIUS * project.camera.currentScale;
+
+/** 拖放和删除的描边也要贴合各类卡片的外框。 */
+export function entityRadius(project: Project, node: StageObject): number {
+  if ("isCollapsed" in node) return sectionRadius(project);
+  if ("imageLabel" in node) {
+    if ("canCaption" in node) return node.canCaption ? pictureRadius(project) : cornerRadius(project);
+    return node.imageLabel || ("isBackground" in node && !node.isBackground) ? pictureRadius(project) : 0;
+  }
+  return cornerRadius(project);
+}
 
 /** 卡片、分组的边线在屏幕上有多宽。缩得再小也有 1 像素 */
 export const borderWidthOf = (project: Project): number => Math.max(1, 1.5 * project.camera.currentScale);
@@ -204,10 +237,6 @@ export function renderCard(
   const border = borderStyle === "none" ? Color.Transparent : look.border;
   project.shapeRenderer.renderRect(rect, look.fill, border, borderWidth, radius);
 }
-
-/** 图的四角可能有内容，圆角比别的卡片小 */
-export const pictureRadius = (project: Project): number =>
-  Math.min(cornerRadius(project), 8 * project.camera.currentScale);
 
 /** 画一张卡片和里面的内容：内容裁在圆角里面；铺到边上的图会盖住边线，画完再描一遍 */
 export function renderFilledCard(

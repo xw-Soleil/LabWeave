@@ -1,0 +1,91 @@
+name: macOS package (Apple Silicon)
+
+on:
+  push:
+    branches: ["release/v*"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 打包的标签或提交
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || inputs.ref }}
+          persist-credentials: false
+
+      - name: Check Apple Silicon runner and source revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          git rev-parse HEAD
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          fi
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend
+        run: pnpm build:no-tauri
+
+      - name: Build macOS app and disk image with ad hoc signing
+        env:
+          CI: "true"
+          APPLE_SIGNING_IDENTITY: "-"
+        run: pnpm --filter @graphif/project-graph tauri build --bundles app,dmg
+
+      - name: Verify binaries and archive LabWeave.app
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' app/src-tauri/tauri.conf.json)
+          bundle=app/src-tauri/target/release/bundle
+          app="$bundle/macos/LabWeave.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+          for executable in project-graph project-graph-ownership-helper; do
+            binary="$app/Contents/MacOS/$executable"
+            test -x "$binary"
+            lipo "$binary" -verify_arch arm64
+            codesign --verify --strict --verbose=2 "$binary"
+          done
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dvvv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+
+          output="$RUNNER_TEMP/labweave-macos"
+          mkdir -p "$output"
+          name="LabWeave_${version}_aarch64"
+          dmg="$bundle/dmg/$name.dmg"
+          hdiutil verify "$dmg"
+          cp "$dmg" "$output/$name.dmg"
+          COPYFILE_DISABLE=1 tar -czf "$output/$name.app.tar.gz" -C "$bundle/macos" LabWeave.app
+          shasum -a 256 "$output/$name.dmg" "$output/$name.app.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-aarch64-package
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/labweave-macos/LabWeave_*_aarch64.dmg
+            ${{ runner.temp }}/labweave-macos/LabWeave_*_aarch64.app.tar.gz

@@ -64,17 +64,17 @@ export namespace SvgUtils {
     return <>{result.map((item) => item)}</>;
   }
 
-  export function rectangle(rectangle: Rectangle, fillColor: Color, strokeColor: Color, strokeWidth: number) {
+  export function rectangle(
+    rectangle: Rectangle,
+    fillColor: Color,
+    strokeColor: Color,
+    strokeWidth: number,
+    radius = Renderer.NODE_ROUNDED_RADIUS,
+  ) {
     return (
       <path
         key={v4()}
-        d={superellipseSvgPath(
-          rectangle.location.x,
-          rectangle.location.y,
-          rectangle.size.x,
-          rectangle.size.y,
-          Renderer.NODE_ROUNDED_RADIUS,
-        )}
+        d={superellipseSvgPath(rectangle.location.x, rectangle.location.y, rectangle.size.x, rectangle.size.y, radius)}
         fill={fillColor.toString()}
         stroke={strokeColor.toString()}
         strokeWidth={strokeWidth}

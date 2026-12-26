@@ -15,6 +15,7 @@ import {
   parseInspirations,
   removeInspiration,
   serializeInspirations,
+  storeImageText,
   syncBoardPlacements,
   updateInspiration,
   type BoardPlacements,
@@ -56,7 +57,7 @@ describe("inspiration library file", () => {
     expect(() => parseInspirations('{"version":"2","items":[]}')).toThrow("inspiration.corrupt");
     expect(() => parseInspirations('{"version":1,"items":[{"id":"a","kind":"dream"}]}')).toThrow("inspiration.corrupt");
     // 更新版本的程序写的：说清楚是版本问题，同样不覆盖
-    expect(() => parseInspirations('{"version":3,"items":[]}')).toThrow("inspiration.newer");
+    expect(() => parseInspirations('{"version":4,"items":[]}')).toThrow("inspiration.newer");
 
     const { io, disk, writes } = memoryFiles({ [file]: "{ not json" });
     await expect(addInspiration(root, { kind: "idea", text: "新想法" }, io)).rejects.toThrow("inspiration.corrupt");
@@ -92,6 +93,95 @@ describe("inspiration library file", () => {
   });
 });
 
+describe("shared library with the 0.3.6 desktop client", () => {
+  const side = `${root}/.workbench/灵感库补充.json`;
+  const source = { kind: "pdf" as const, ref: "paper.pdf", title: "Paper", page: 3, box: [1, 2, 3, 4] };
+  const image = { path: "a.png", alt: "", width: 90, height: 50, source, ocr: "OCR" };
+  const insight = { title: "Title", summary: "Summary", tags: ["test"] };
+  async function shared() {
+    const files = memoryFiles();
+    files.io.compatibility = true;
+    const item = await addInspiration(root, { kind: "idea", text: "original", source, images: [image] }, files.io);
+    await updateInspiration(root, item.id, { insight }, files.io);
+    return { ...files, id: item.id };
+  }
+
+  it("keeps version 2 clean while preserving searchable data through edits in the old client", async () => {
+    const { disk, io } = await shared();
+    expect(JSON.parse(disk.get(file)!).version).toBe(2);
+    const [legacy] = parseInspirations(disk.get(file));
+    expect(legacy.source?.box).toBeUndefined();
+    expect(legacy.insight).toBeUndefined();
+    expect(legacy.images[0].source).toBeUndefined();
+    expect(legacy.images[0].ocr).toBeUndefined();
+    disk.set(file, serializeInspirations([{ ...legacy, text: "old client edited" }]));
+    const [merged] = await loadInspirations(root, io);
+    expect(merged).toMatchObject({ text: "old client edited", source, images: [image], insight });
+    expect(JSON.parse(serializeInspirations([merged])).version).toBe(3);
+    expect(disk.get(side)).not.toContain("original");
+  });
+  it("splits an existing rich version 3 file on the next desktop edit without losing metadata", async () => {
+    const { disk, io, id } = await shared();
+    disk.set(file, serializeInspirations(await loadInspirations(root, io)));
+    disk.delete(side);
+    await updateInspiration(root, id, { text: "revised" }, io);
+    expect(JSON.parse(disk.get(file)!).version).toBe(2);
+    expect((await loadInspirations(root, io))[0]).toMatchObject({ text: "revised", source, images: [image], insight });
+  });
+  it("waits for a missing main file instead of replacing an existing supplement", async () => {
+    const { disk, io, writes } = await shared();
+    disk.delete(file);
+    writes.length = 0;
+    await expect(addInspiration(root, { kind: "idea", text: "new" }, io)).rejects.toThrow("inspiration.changed");
+    expect(writes).toEqual([]);
+  });
+  it("never applies a box to a different page or OCR to a replaced image or recycled card", async () => {
+    const { disk, io } = await shared();
+    const [legacy] = parseInspirations(disk.get(file));
+    legacy.images[0].path = "replace.png";
+    legacy.source!.page = 4;
+    disk.set(file, serializeInspirations([legacy]));
+    const [merged] = await loadInspirations(root, io);
+    expect(merged.images[0].ocr).toBeUndefined();
+    expect(merged.images[0].source).toBeUndefined();
+    expect(merged.source?.box).toBeUndefined();
+    disk.set(file, serializeInspirations([{ ...legacy, createdAt: "new" }]));
+    expect((await loadInspirations(root, io))[0].insight).toBeUndefined();
+  });
+  it.each([
+    ["{", "inspiration.supplement"],
+    ['{"version":2,"items":[]}', "inspiration.newer"],
+  ])("rejects unsafe supplements %s", async (invalid, code) => {
+    const { disk, io, writes, id } = await shared();
+    disk.set(side, invalid);
+    writes.length = 0;
+    await expect(updateInspiration(root, id, { text: "new" }, io)).rejects.toThrow(code);
+    expect(writes).toEqual([]);
+    expect(disk.get(side)).toBe(invalid);
+  });
+  it.each(["write", "race"])("preserves prior supplemental data after a main file %s failure", async (mode) => {
+    const { disk, io, id } = await shared();
+    const before = disk.get(side);
+    const write = io.write;
+    io.write = async (path, text, check) => {
+      if (path === file) {
+        if (mode === "write") throw new Error("write failed");
+        disk.set(file, disk.get(file)!.replace("original", "changed elsewhere"));
+      }
+      await check?.();
+      await write(path, text);
+    };
+    await expect(updateInspiration(root, id, { text: "new", insight: null }, io)).rejects.toThrow(
+      mode === "write" ? "write failed" : "inspiration.changed",
+    );
+    expect(disk.get(side)).toEqual(before);
+    expect((await loadInspirations(root, io))[0]).toMatchObject({
+      text: mode === "race" ? "changed elsewhere" : "original",
+      insight,
+    });
+  });
+});
+
 describe("tags written in the text", () => {
   it("takes a trailing run of #tags out of the text, and only the # from tags inside a sentence", () => {
     expect(extractTags("这个热图画法可以拿来画 Fig.5 #可视化 #方法/注意力")).toEqual({
@@ -116,6 +206,66 @@ describe("tags written in the text", () => {
 });
 
 describe("editing the inspiration library", () => {
+  it("merges delayed OCR without undoing edits or reviving removed pictures", async () => {
+    const { io, writes } = memoryFiles();
+    const image = { path: "a.png", width: 120, height: 50, alt: "" };
+    const item = await addInspiration(root, { kind: "idea", text: "before", images: [image] }, io);
+    await updateInspiration(root, item.id, { text: "after" }, io);
+    await storeImageText(root, item.id, image.path, "PANDA", io);
+    const [saved] = await loadInspirations(root, io);
+    expect(saved.text).toBe("after");
+    expect(saved.images[0].ocr).toBe("PANDA");
+    await updateInspiration(root, item.id, { images: [] }, io);
+    const count = writes.length;
+    await storeImageText(root, item.id, image.path, "late", io);
+    expect(writes).toHaveLength(count);
+    expect((await loadInspirations(root, io))[0].images).toHaveLength(0);
+  });
+  it("retains independent figure positions, OCR and suggestions across edits without rewriting the user's words", async () => {
+    const { disk, io } = memoryFiles();
+    const image = { path: "a.png", width: 800, height: 520, alt: "" };
+    const pdf = { kind: "pdf" as const, title: "PANDA", ref: "p.pdf", page: 4, box: [0, 3, 11, 15] };
+    const video = {
+      kind: "video" as const,
+      title: "ColorOS",
+      ref: "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2",
+      time: 115,
+    };
+    const item = await addInspiration(
+      root,
+      {
+        text: "为什么？",
+        kind: "idea",
+        source: pdf,
+        images: [
+          { ...image, source: pdf, ocr: "IFOS" },
+          { ...image, path: "b.png", source: video },
+        ],
+      },
+      io,
+    );
+    const insight = { title: "重访", summary: "图 1 和图 2", tags: ["对照"] };
+    await updateInspiration(root, item.id, { insight, source: null }, io);
+    const [saved] = await loadInspirations(root, io);
+    expect(JSON.parse(disk.get(file)!).version).toBe(3);
+    expect(saved.images.map((entry) => entry.source)).toEqual([pdf, video]);
+    expect(saved.text).toBe("为什么？");
+    for (const term of ["ifos", "panda", "coloros", "重访", "对照"])
+      expect(inspirationSearchText(saved)).toContain(term);
+    expect((await updateInspiration(root, item.id, { insight: null }, io)).insight).toBeUndefined();
+    const before = disk.get(file);
+    await expect(
+      updateInspiration(
+        root,
+        item.id,
+        {
+          images: [{ ...image, source: { ...video, ref: "file:///bad" } }],
+        },
+        io,
+      ),
+    ).rejects.toThrow("inspiration.badLink");
+    expect(disk.get(file)).toBe(before);
+  });
   it("puts a new card first and trims its text", async () => {
     const { io, disk } = memoryFiles();
     const first = await addInspiration(root, { kind: "idea", text: "  换个损失函数  " }, io);

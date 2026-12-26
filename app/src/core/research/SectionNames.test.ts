@@ -118,6 +118,19 @@ describe("缩小以后分组蒙一层底色", () => {
 });
 
 describe("分组名字的位置和大小", () => {
+  it.each([0.2, 0.3, 0.75, 1, 3])("缩放 %s 时外层和多层嵌套的标题始终同为粗体", (scale) => {
+    const view = board(scale);
+    const outer = group(view, "算法网络", [0, 0, 5000, 4000]);
+    const inner = group(view, "网络基本框架", [100, 200, 3500, 3000], outer);
+    const third = group(view, "特征提取", [200, 400, 600, 600], inner);
+    expect(sectionNameOf(view.project, inner).bar?.size).toBe(sectionNameOf(view.project, outer).bar!.size);
+    for (const section of [outer, inner, third]) {
+      const name = sectionNameOf(view.project, section);
+      expect(name.bar ?? name.label).not.toBeNull();
+      expect(name.weight).toBe("bold");
+    }
+  });
+
   it("平时在标题条里跟着放大缩小，缩小到 16 就不再变小", () => {
     const near = board(1);
     const { bar } = sectionNameOf(near.project, group(near, "方法", [0, 0, 800, 600]));

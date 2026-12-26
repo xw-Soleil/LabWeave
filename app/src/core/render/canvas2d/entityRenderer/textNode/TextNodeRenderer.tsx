@@ -1,7 +1,7 @@
 import { Random } from "@/core/algorithm/random";
 import { Project, service } from "@/core/Project";
 import { SyncAssociationRenderer } from "@/core/render/canvas2d/utilsRenderer/SyncAssociationRenderer";
-import { cardLook, cornerRadius, renderCard } from "@/core/research/CardLook";
+import { cornerRadius, renderCard, textNodeLookOf } from "@/core/research/CardLook";
 import { renderRichText, renderTextBars, textColorOf } from "@/core/research/RichTextRenderer";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import {
@@ -37,7 +37,7 @@ export class TextNodeRenderer {
     );
 
     if (borderStyle !== "none" || node.color.a > 0) {
-      renderCard(this.project, nodeViewRect, cardLook(style, node.color), { borderStyle });
+      renderCard(this.project, nodeViewRect, textNodeLookOf(this.project, node), { borderStyle });
     } else if (!showText) {
       // 没有边也没有颜色的框就是直接写在画布上的字，看不清字时留个淡淡的轮廓
       this.project.shapeRenderer.renderRect(
@@ -66,15 +66,6 @@ export class TextNodeRenderer {
 
     if (node.isSelected && !node.isEditing) {
       this.project.collisionBoxRenderer.render(node.collisionBox, style.CollideBoxSelected);
-      // 压在右边线上的小竖条：拖它改宽度，双击它回到跟着文字走的宽度。白边把它和选中框分开
-      const grip = new Vector(6, Math.min(28, nodeViewRect.height * 0.5));
-      this.project.shapeRenderer.renderRect(
-        new Rectangle(nodeViewRect.rightCenter.subtract(grip.multiply(0.5)), grip),
-        style.CollideBoxSelected.toNewAlpha(1),
-        cardLook(style, Color.Transparent).fill,
-        1.5,
-        3,
-      );
       // 渲染键盘树形模式方向提示（仅在键盘操作模式下且非编辑状态时显示）
       if (
         this.project.keyboardOnlyEngine.isOpenning() &&

@@ -1,7 +1,7 @@
 import type { Project } from "@/core/Project";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { Settings } from "@/core/service/Settings";
-import type { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
+import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import i18next from "i18next";
@@ -23,12 +23,14 @@ import {
 
 /*
  * 白板上的灵感卡片：上面是封面（自己的图或链接的封面），下面是种类、文字，出处和标签写在最底下一行。
- * 尺寸都是世界坐标，按 280×260 的卡片排。
+ * 尺寸都是世界坐标，按 280×260 的卡片排；拖大拖小时只有封面跟着变，字的大小不变。
  */
 const SIDE = 15;
 const TOP = 13;
 const GAP = 5;
-export const COVER_HEIGHT = 124;
+/** 封面占多高：卡片放大时跟着变大，只拉宽或只拉高时不变，多出来的地方留给字 */
+const coverHeight = ({ rectangle: { size } }: InspirationCardNode) =>
+  124 * Math.min(size.x / InspirationCardNode.width, size.y / InspirationCardNode.height);
 const TITLE_FONT_SIZE = 15;
 const TITLE_LINE = 22;
 const TITLE_FONT_WEIGHT = "600";
@@ -53,7 +55,7 @@ export function splitCardText(value: string): { title: string; body: string } {
 function layoutCard(project: Project, card: InspirationCardNode) {
   const { size } = card.rectangle;
   const innerWidth = size.x - SIDE * 2;
-  const markTop = card.attachmentId ? COVER_HEIGHT + TOP - 2 : TOP;
+  const markTop = card.attachmentId ? coverHeight(card) + TOP - 2 : TOP;
   const titleTop = markTop + MARK_HEIGHT + GAP;
   const footTop = card.source || card.tags.length ? size.y - TOP - MARK_HEIGHT : undefined;
   const bottom = footTop === undefined ? size.y - TOP : footTop - GAP;
@@ -92,7 +94,7 @@ export function renderInspirationCard(project: Project, card: InspirationCardNod
 /** 封面铺满卡片上面那一块，多出来的裁掉；还没解出来、开着隐私保护时是一块浅灰 */
 function renderCover(project: Project, card: InspirationCardNode, look: CardLook) {
   const rect = card.rectangle;
-  const area = new Rectangle(rect.location, new Vector(rect.size.x, COVER_HEIGHT));
+  const area = new Rectangle(rect.location, new Vector(rect.size.x, coverHeight(card)));
   const viewArea = project.renderer.transformWorld2View(area);
   const bitmap = card.bitmap;
   if (Settings.protectingPrivacy || !bitmap || bitmap.width === 0 || bitmap.height === 0) {

@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "resources": ["agents/**/*", "LabWeaveFlash.exe", "使用说明.md"]
+  }
+}

@@ -1,7 +1,11 @@
 import { Project } from "@/core/Project";
 import { MediaPlaybackManager } from "@/core/service/mediaPlaybackService/MediaPlaybackManager";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
-import { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import {
+  widthKeepingRatio,
+  type ResizeAble,
+  type ResizeHandle,
+} from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
@@ -65,9 +69,7 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
     protected readonly project: Project,
     {
       uuid = crypto.randomUUID() as string,
-      collisionBox = new CollisionBox([
-        new Rectangle(Vector.getZero(), Vector.getZero()),
-      ]),
+      collisionBox = new CollisionBox([new Rectangle(Vector.getZero(), Vector.getZero())]),
       details = [] as Value,
       attachmentId = "",
       mediaKind = "video" as MediaKind,
@@ -156,7 +158,9 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
       const tryPoster = () => {
         if (posterStarted) return;
         posterStarted = true;
-        this.generatePoster(el, 1280).catch(() => {}).then(() => finish("ready"));
+        this.generatePoster(el, 1280)
+          .catch(() => {})
+          .then(() => finish("ready"));
       };
 
       el.addEventListener("loadedmetadata", () => {
@@ -246,10 +250,7 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
     });
   }
 
-  private async generatePoster(
-    videoEl: HTMLVideoElement,
-    maxWidth: number,
-  ): Promise<void> {
+  private async generatePoster(videoEl: HTMLVideoElement, maxWidth: number): Promise<void> {
     const w = videoEl.videoWidth;
     const h = videoEl.videoHeight;
     if (w <= 0 || h <= 0) return;
@@ -302,13 +303,9 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
       this._cachedMediaUrl = undefined;
     }
     const errors = results
-      .filter(
-        (result): result is PromiseRejectedResult =>
-          result.status === "rejected",
-      )
+      .filter((result): result is PromiseRejectedResult => result.status === "rejected")
       .map(({ reason }) => reason);
-    if (errors.length > 0)
-      throw new AggregateError(errors, "MediaNode cleanup failed");
+    if (errors.length > 0) throw new AggregateError(errors, "MediaNode cleanup failed");
   }
 
   public get rectangle(): Rectangle {
@@ -316,9 +313,7 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
   }
 
   public get geometryCenter() {
-    return this.rectangle.location
-      .clone()
-      .add(this.rectangle.size.clone().multiply(0.5));
+    return this.rectangle.location.clone().add(this.rectangle.size.clone().multiply(0.5));
   }
 
   move(delta: Vector): void {
@@ -335,24 +330,16 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
     this.updateFatherSectionByMove();
   }
 
-  resizeHandle(delta: Vector) {
-    const rect = this.rectangle;
-    const currentWidth = rect.size.x;
-    const newWidth = Math.max(currentWidth + delta.x, 50);
-    const newHeight = newWidth / this.aspectRatio;
-
-    this.collisionBox = new CollisionBox([
-      new Rectangle(rect.location, new Vector(newWidth, newHeight)),
-    ]);
-    this.updateFatherSectionByMove();
+  get keepsRatio(): boolean {
+    return true;
   }
 
-  getResizeHandleRect(): Rectangle {
-    const rect = this.collisionBox.getRectangle();
-    return new Rectangle(
-      new Vector(rect.right - 25, rect.bottom - 25),
-      new Vector(25, 25),
-    );
+  resizeTo(size: Vector, handle: ResizeHandle): void {
+    const width = Math.max(widthKeepingRatio(size, handle, this.aspectRatio), 50);
+    this.collisionBox = new CollisionBox([
+      new Rectangle(this.rectangle.location, new Vector(width, width / this.aspectRatio)),
+    ]);
+    this.updateFatherSectionByMove();
   }
 
   isInProgressBar(worldPoint: Vector): boolean {
@@ -365,10 +352,7 @@ export class MediaNode extends ConnectableEntity implements ResizeAble {
     const barY = rect.bottom - Math.max(12, h * 0.16);
     const barHeight = Math.max(6, h * 0.08);
     return (
-      worldPoint.x >= barLeft &&
-      worldPoint.x <= barRight &&
-      worldPoint.y >= barY &&
-      worldPoint.y <= barY + barHeight
+      worldPoint.x >= barLeft && worldPoint.x <= barRight && worldPoint.y >= barY && worldPoint.y <= barY + barHeight
     );
   }
 

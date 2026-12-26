@@ -12,7 +12,6 @@ import { VerticalPolyEdgeRenderer } from "@/core/render/canvas2d/entityRenderer/
 import { EdgeRendererClass } from "@/core/render/canvas2d/entityRenderer/edge/EdgeRendererClass";
 import { renderArcEdge } from "@/core/render/canvas2d/entityRenderer/edge/renderArcEdge";
 import { renderCrEdge } from "@/core/render/canvas2d/entityRenderer/edge/renderCrEdge";
-import { edgeWidthOf } from "@/core/research/CardLook";
 import { hasEndpointHandle, renderEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
@@ -254,12 +253,7 @@ export class EdgeRenderer {
     const points = arrowPoints(endPoint, direction, size).map((point) =>
       this.project.renderer.transformWorld2View(point),
     );
-    const { ctx } = this.project.canvas;
-    ctx.save();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    this.project.curveRenderer.renderSolidLineMultiple(points, color, edgeWidthOf(this.project, size / 8));
-    ctx.restore();
+    this.project.shapeRenderer.renderPolygonAndFill(points, color, color, 0);
   }
 
   /**
@@ -414,21 +408,12 @@ export class EdgeRenderer {
     const points = arrowPoints(endPoint, direction, size)
       .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
       .join(" ");
-    return (
-      <polyline
-        points={points}
-        fill="none"
-        stroke={edgeColor.toString()}
-        strokeWidth={size / 8}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    );
+    return <polygon points={points} fill={edgeColor.toString()} />;
   }
 }
 
-/** 默认的箭头是两笔：一边、尖端、另一边 */
+/** 燕尾的凹口在箭长的一半，连线在这里接入。 */
 function arrowPoints(tip: Vector, direction: Vector, size: number): Vector[] {
-  const back = direction.multiply(-0.85 * size);
-  return [tip.add(back.rotateDegrees(30)), tip, tip.add(back.rotateDegrees(-30))];
+  const back = direction.multiply(-size);
+  return [tip, tip.add(back.rotateDegrees(15)), tip.add(back.multiply(0.5)), tip.add(back.rotateDegrees(-15))];
 }

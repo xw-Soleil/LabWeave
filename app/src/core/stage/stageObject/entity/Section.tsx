@@ -1,19 +1,19 @@
 import { Project } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
+import { boundsWithImageLabel } from "@/core/research/ImageLabel";
+import { measureSectionTitle } from "@/core/research/SectionNames";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
+import type { ResizeHandle } from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
-import { getTextSize } from "@/utils/font";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
 import { Line, Rectangle, Shape } from "@graphif/shapes";
 import { Value } from "platejs";
 
-/** 调范围的小方块管哪几条边：x 是 -1 左、1 右、0 不动；y 是 -1 上、1 下、0 不动 */
-export type SectionResizeHandle = { x: -1 | 0 | 1; y: -1 | 0 | 1 };
 const SIDES = [-1, 0, 1] as const;
 const ENDS = [-1, 1] as const;
 
@@ -58,9 +58,7 @@ export class Section extends ConnectableEntity {
   /** 获取折叠状态下的碰撞箱 */
   private collapsedCollisionBox(): CollisionBox {
     const centerLocation = this._collisionBoxNormal.getRectangle().center;
-    const collapsedRectangleSize = getTextSize(this.text, Renderer.FONT_SIZE).add(
-      Vector.same(Renderer.NODE_PADDING).multiply(2),
-    );
+    const collapsedRectangleSize = measureSectionTitle(this.text).add(Vector.same(Renderer.NODE_PADDING).multiply(2));
     const collapsedRectangle = new Rectangle(
       centerLocation.clone().subtract(collapsedRectangleSize.multiply(0.5)),
       collapsedRectangleSize,
@@ -167,7 +165,7 @@ export class Section extends ConnectableEntity {
   /** 正好包住里面内容（四周留白 30）的范围 */
   private getContentBounds() {
     let rectangle: Rectangle;
-    const titleSize = getTextSize(this.text, Renderer.FONT_SIZE);
+    const titleSize = measureSectionTitle(this.text);
 
     const titleBarHeight = this.text === "" ? 0 : 50;
 
@@ -177,7 +175,7 @@ export class Section extends ConnectableEntity {
         new Vector(Math.max(titleSize.x + Renderer.NODE_PADDING * 2, 100), 100),
       );
     } else {
-      const bounds = this.children.map((child) => child.collisionBox.getRectangle());
+      const bounds = this.children.map((child) => boundsWithImageLabel(this.project, child));
       const descendants = new Set<Entity>();
       const collect = (entity: Entity) => {
         if (descendants.has(entity)) return;
@@ -237,12 +235,12 @@ export class Section extends ConnectableEntity {
    * 选中后用来调范围的小方块：四个角，边够长时再加四条边的中点。
    * 只有拖它们才调范围；边框其余地方照旧是挪动整个分组框。
    */
-  getResizeHandles(): { handle: SectionResizeHandle; location: Vector }[] {
+  getResizeHandles(): { handle: ResizeHandle; location: Vector }[] {
     if (!this.canResize) return [];
     const rect = this.rectangle;
     // 边在屏幕上短于 48 像素时，中点的小方块会和角上的挤在一起
     const room = 48 / this.project.camera.currentScale;
-    const handles: { handle: SectionResizeHandle; location: Vector }[] = [];
+    const handles: { handle: ResizeHandle; location: Vector }[] = [];
     for (const x of rect.width >= room ? SIDES : ENDS) {
       for (const y of rect.height >= room ? SIDES : ENDS) {
         if (x === 0 && y === 0) continue;
@@ -268,7 +266,7 @@ export class Section extends ConnectableEntity {
   }
 
   /** 这个位置按在哪个小方块上（比画出来的略大一圈，好点中） */
-  findResizeHandle(point: Vector): SectionResizeHandle | null {
+  findResizeHandle(point: Vector): ResizeHandle | null {
     const reach = 7 / this.project.camera.currentScale;
     const hit = this.getResizeHandles().find(
       ({ location }) => Math.abs(location.x - point.x) <= reach && Math.abs(location.y - point.y) <= reach,
@@ -282,12 +280,12 @@ export class Section extends ConnectableEntity {
    * 往外拉时，中心被圈进来的节点松手后进组。
    * @param point 按下的位置
    */
-  beginResize(handle: SectionResizeHandle, point: Vector) {
+  beginResize(handle: ResizeHandle, point: Vector) {
     if (!this.canResize) return null;
     const start = this.rectangle;
     const titleBarHeight = this.text === "" ? 0 : 50;
     const smallest = new Vector(
-      Math.min(start.width, Math.max(getTextSize(this.text, Renderer.FONT_SIZE).x + Renderer.NODE_PADDING * 2, 100)),
+      Math.min(start.width, Math.max(measureSectionTitle(this.text).x + Renderer.NODE_PADDING * 2, 100)),
       Math.min(start.height, titleBarHeight + 50),
     );
     // 每条边最多缩到哪里

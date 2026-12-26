@@ -1,9 +1,12 @@
 import { Project, service } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
-import { borderWidthOf, cardLookOf, cornerRadius, renderCard } from "@/core/research/CardLook";
+import { renderResizeHandles } from "@/core/research/BoxResize";
+import { borderWidthOf, cardLookOf, entityRadius, renderCard, sectionRadius } from "@/core/research/CardLook";
+import { boundsWithImageLabel } from "@/core/research/ImageLabel";
 import { renderSectionBackground, renderSectionBody, renderSectionName } from "@/core/research/SectionNameRenderer";
-import { washingSectionOf } from "@/core/research/SectionNames";
+import { SECTION_TITLE_WEIGHT, washingSectionOf } from "@/core/research/SectionNames";
 import { Settings } from "@/core/service/Settings";
+import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { Color, Vector } from "@graphif/data-structures";
 import { CubicBezierCurve, Rectangle } from "@graphif/shapes";
@@ -21,7 +24,7 @@ export class SectionRenderer {
     const look = cardLookOf(this.project, section.color);
     // 两圈边：看得出这不是一张普通卡片，里面还收着东西
     const gap = 4 * this.project.camera.currentScale;
-    const radius = cornerRadius(this.project);
+    const radius = sectionRadius(this.project);
     renderCard(this.project, rect.expandFromCenter(gap), look, { radius: radius + gap });
     this.project.shapeRenderer.renderRect(rect, Color.Transparent, look.border, borderWidthOf(this.project), radius);
     if (!section.isEditingTitle) {
@@ -30,6 +33,8 @@ export class SectionRenderer {
         this.project.renderer.transformWorld2View(section.rectangle.location.add(Vector.same(Renderer.NODE_PADDING))),
         Renderer.FONT_SIZE * this.project.camera.currentScale,
         look.text,
+        undefined,
+        SECTION_TITLE_WEIGHT,
       );
     }
     // 选中时渲染展开尺寸的虚线框
@@ -74,16 +79,15 @@ export class SectionRenderer {
    */
   renderMembershipPreviews(): void {
     const style = this.project.stageStyleManager.currentStyle;
-    const radius = cornerRadius(this.project);
     for (const section of this.project.stageManager.getSections()) {
       if (!section.resizePreview) continue;
       for (const entity of section.resizePreview.joining) {
         this.project.shapeRenderer.renderRect(
-          this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle()),
+          this.project.renderer.transformWorld2View(boundsWithImageLabel(this.project, entity)),
           style.CollideBoxSelected.toNewAlpha(0.12),
           style.CollideBoxSelected.toNewAlpha(1),
           2,
-          radius,
+          entityRadius(this.project, entity),
         );
       }
     }
@@ -95,17 +99,17 @@ export class SectionRenderer {
         style.CollideBoxSelected.toNewAlpha(0.05),
         style.CollideBoxSelected,
         2.5,
-        radius + 4 * this.project.camera.currentScale,
+        sectionRadius(this.project) + 4 * this.project.camera.currentScale,
       );
       return;
     }
     for (const entity of drop.moving) {
       this.project.shapeRenderer.renderDashedRect(
-        this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle()),
+        this.project.renderer.transformWorld2View(boundsWithImageLabel(this.project, entity)),
         style.Background.toNewAlpha(0.6),
         style.StageObjectBorder.toNewAlpha(0.5),
         1.5,
-        radius,
+        entityRadius(this.project, entity),
         4,
       );
     }
@@ -158,23 +162,15 @@ export class SectionRenderer {
   private renderSelection(section: Section) {
     // 在外面增加一个框，编辑标题时以虚线渲染
     this.project.collisionBoxRenderer.render(
-      section.collisionBox,
+      new CollisionBox([section.rectangle]),
       this.project.stageStyleManager.currentStyle.CollideBoxSelected,
       section.isEditingTitle,
+      sectionRadius(this.project),
     );
-    // 调范围的小方块：白底、选中色的实线边，在屏幕上大小固定，白板缩到多小都点得中
-    const style = this.project.stageStyleManager.currentStyle;
-    const half = 4.5 / this.project.camera.currentScale;
-    for (const { location } of section.getResizeHandles()) {
-      const handle = new Rectangle(location.subtract(Vector.same(half)), Vector.same(half * 2));
-      this.project.shapeRenderer.renderRect(
-        this.project.renderer.transformWorld2View(handle),
-        style.Background,
-        style.CollideBoxSelected.toNewAlpha(1),
-        1.5,
-        2,
-      );
-    }
+    renderResizeHandles(
+      this.project,
+      section.getResizeHandles().map(({ location }) => location),
+    );
     // 锁定且选中时：在碰撞箱矩形右上角画半透明绿色三角形（右上角点、右边上四分之一点、上边右四分之一点）
     if (section.locked && !section.isEditingTitle) {
       const rect = section.collisionBox.getRectangle();

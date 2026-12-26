@@ -12,10 +12,13 @@ import { open } from "@tauri-apps/plugin-shell";
 import { MouseLocation } from "../../MouseLocation";
 import { Renderer } from "@/core/render/canvas2d/renderer";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
+import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
+import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
 import { InspirationCardNode } from "@/core/stage/stageObject/entity/InspirationCardNode";
 import { cardText } from "@/core/research/FileCardContent";
 import { refreshFileCardMissing, resolveFileCardPath } from "@/core/research/FileCardFactory";
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
+import { editImageLabel, imageLabelLayout } from "@/core/research/ImageLabel";
 import { findEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
 import { openDocumentFile } from "@/core/research/DocumentTab";
 import { findRaisedBar } from "@/core/research/SectionNames";
@@ -86,7 +89,7 @@ export class ControllerNodeEditClass extends ControllerClass {
       );
     } else if (clickedEntity instanceof UrlNode) {
       const diffNodeLeftTopLocation = pressLocation.subtract(clickedEntity.rectangle.leftTop);
-      if (diffNodeLeftTopLocation.y < UrlNode.titleHeight) {
+      if (diffNodeLeftTopLocation.y < clickedEntity.titleHeight) {
         this.editUrlNodeTitle(clickedEntity);
       } else {
         // 跳转链接
@@ -104,9 +107,12 @@ export class ControllerNodeEditClass extends ControllerClass {
         return;
       }
       MediaPlaybackManager.togglePlay(this.project, clickedEntity);
+    } else if (clickedEntity instanceof ImageNode || clickedEntity instanceof SvgNode) {
+      void editImageLabel(this.project, clickedEntity);
     } else if (clickedEntity instanceof FileCardNode) {
-      // 双击图片下面的说明是改说明，双击图片本身才是打开原文件
-      if (clickedEntity.captionRectangle?.isPointIn(pressLocation)) {
+      if (clickedEntity.canCaption && imageLabelLayout(this.project, clickedEntity)?.rect.isPointIn(pressLocation)) {
+        void editImageLabel(this.project, clickedEntity);
+      } else if (clickedEntity.captionRectangle?.isPointIn(pressLocation)) {
         void editImageCardCaption(this.project, clickedEntity);
       } else {
         await this.openFileCardSource(clickedEntity);

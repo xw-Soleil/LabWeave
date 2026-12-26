@@ -6,10 +6,10 @@ import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
 import { Section } from "@/core/stage/stageObject/entity/Section";
-import { getTextSize } from "@/utils/font";
 import { Vector } from "@graphif/data-structures";
 import type { Box } from "./OverlapResolver";
 import { keepSavedSizes, type SavedBoxes } from "./SavedBoxes";
+import { measureSectionTitle } from "./SectionNames";
 
 /*
  * 打开白板时，文字框的大小按现在的规则重新量：旧文件里一行到底的长框折成窄框，会比存盘时高。
@@ -157,7 +157,7 @@ export function planReflow(boxes: readonly ReflowItem[]): Vector[] {
 function boundsAround(section: Section, inside: readonly Box[]): Box | null {
   if (!inside.length) return null;
   const left = Math.min(...inside.map((box) => box.left)) - 30;
-  const nameWidth = getTextSize(section.text, Renderer.FONT_SIZE).x + Renderer.NODE_PADDING * 2;
+  const nameWidth = measureSectionTitle(section.text).x + Renderer.NODE_PADDING * 2;
   return {
     left,
     top: Math.min(...inside.map((box) => box.top)) - (section.text === "" ? 30 : 80),

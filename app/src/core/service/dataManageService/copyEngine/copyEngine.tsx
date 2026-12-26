@@ -139,8 +139,8 @@ export class CopyEngine {
    * 贴回白板不看这些，用的是虚拟剪贴板里的节点。
    */
   private async writeSystemClipboard(selectedEntities: Entity[], copiedStageObjects: StageObject[]) {
-    // 只有一张图片时放原图，比照着白板画一遍清楚
-    if (selectedEntities.length === 1 && selectedEntities[0] instanceof ImageNode) {
+    // 没有叠字的单图直接复制原图。有图上文字时要把文字一起画到系统剪贴板。
+    if (selectedEntities.length === 1 && selectedEntities[0] instanceof ImageNode && !selectedEntities[0].imageLabel) {
       const imageNode = selectedEntities[0] as ImageNode;
       const blob = this.project.attachments.get(imageNode.attachmentId);
       if (blob) {

@@ -34,6 +34,19 @@ export class StageStyle {
   /** 节点详细信息文本颜色 */
   NodeDetailsText: Color = Color.Black;
 
+  /** 未单独指定时，沿用从背景色和节点边框色推导的配色。 */
+  CardFill?: Color;
+  CardBorder?: Color;
+  CardText?: Color;
+  HeadingFill?: Color;
+  HeadingBorder?: Color;
+  HeadingText?: Color;
+  SectionFill?: Color;
+  SectionBorder?: Color;
+  SectionText?: Color;
+  EdgeMain?: Color;
+  EdgeBranch?: Color;
+
   /** 已经选中的颜色 */
   CollideBoxSelected: Color = Color.Black;
   /** 准备选中的绿色 */

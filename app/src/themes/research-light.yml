@@ -1,8 +1,8 @@
 ---
 id: research-light
 type: light
-name: 科研浅色
-description: 暖灰中性色，单一蓝色强调。科研工作台默认浅色主题
+name: 暖灰纸面
+description: 暖灰点阵、白色卡片与淡玫瑰色标题
 ---
 background: "#ffffff"
 foreground: "#37352f"
@@ -39,13 +39,24 @@ brand: "#2383e2"
 
 stage:
   Background: "#f7f7f5"
-  GridNormal: "rgba(140, 144, 148, 0.45)"
-  GridHeavy: "rgba(120, 124, 128, 0.6)"
+  GridNormal: "#dcdbd6"
+  GridHeavy: "#c5c4bd"
   DetailsDebugText: "rgba(120, 119, 116, 0.8)"
   SelectRectangleBorder: "rgba(35, 131, 226, 0.5)"
   SelectRectangleFill: "rgba(35, 131, 226, 0.1)"
-  StageObjectBorder: "#37352f"
-  NodeDetailsText: "#37352f"
+  StageObjectBorder: "#302f2b"
+  NodeDetailsText: "#302f2b"
+  CardFill: "#ffffff"
+  CardBorder: "#c5c4bd"
+  CardText: "#302f2b"
+  HeadingFill: "#f1d6d4"
+  HeadingBorder: "#b58d89"
+  HeadingText: "#442e2d"
+  SectionFill: "rgba(225, 227, 221, 0.5)" # 叠在画布上为 #ecede9，嵌套时保留层次
+  SectionBorder: "#d9dad6"
+  SectionText: "#575753"
+  EdgeMain: "#514f49"
+  EdgeBranch: "#797872"
   CollideBoxSelected: "rgba(35, 131, 226, 0.6)"
   CollideBoxPreSelected: "rgba(35, 131, 226, 0.3)"
   CollideBoxPreDelete: "rgba(235, 87, 87, 0.25)"

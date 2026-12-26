@@ -18,6 +18,7 @@ import {
 } from "@/core/research/EdgeLabelFontSize";
 import { refreshFileCard, resolveFileCardPath } from "@/core/research/FileCardFactory";
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
+import { editImageLabel, imageLabelCorners, setImageLabelCorner } from "@/core/research/ImageLabel";
 import { moveSelectedOutOfSection, selectedEntitiesInSection } from "@/core/research/SectionMembership";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { allKeyBinds } from "@/core/service/controlService/shortcutKeysEngine/shortcutKeysRegister";
@@ -27,6 +28,7 @@ import { Settings } from "@/core/service/Settings";
 import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
 import { ImageNode, rotateSelectedImageNodes } from "@/core/stage/stageObject/entity/ImageNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
+import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
 import { TextNode, type TextNodeAlign } from "@/core/stage/stageObject/entity/TextNode";
 import { activeResourceTabAtom } from "@/state";
 import BoardExportWindow from "@/sub/BoardExportWindow";
@@ -72,6 +74,7 @@ import {
   SquareDashed,
   SunMedium,
   Target,
+  Type,
   Ungroup,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -512,12 +515,15 @@ export default function MyContextMenuContent() {
   const manualSections = selected.filter(
     (entity): entity is Section => entity instanceof Section && entity.hasManualBounds,
   );
-  const fileCard = selected.length === 1 && selected[0] instanceof FileCardNode ? selected[0] : undefined;
+  const single = selected.length === 1 ? selected[0] : undefined;
+  const fileCard = single instanceof FileCardNode ? single : undefined;
   // PDF 里框下来的图也算图片卡片，可以写说明
-  const imageCard =
-    fileCard && (fileCard.fileKind === "image" || (fileCard.pdfPage > 0 && fileCard.attachmentId))
-      ? fileCard
-      : undefined;
+  const imageCard = fileCard?.canCaption ? fileCard : undefined;
+  const picture = Settings.protectingPrivacy
+    ? undefined
+    : single instanceof ImageNode || single instanceof SvgNode
+      ? single
+      : imageCard;
   const allBold = textNodes.every((node) => node.isBold());
   const allFixedWidth = textNodes.every((node) => node.sizeAdjust === "manual");
   const canRotateImages = imageNodes.some((node) => node.canRotate());
@@ -552,6 +558,28 @@ export default function MyContextMenuContent() {
               <RefreshCw />
               {tResearch("card.refresh")}
             </Item>
+          ),
+          picture && (
+            <Item key="imageLabel" onSelect={() => setTimeout(() => void editImageLabel(p, picture), 120)}>
+              <Type />
+              {tResearch(picture.imageLabel ? "card.imageLabel.edit" : "card.imageLabel.add")}
+            </Item>
+          ),
+          picture?.imageLabel && (
+            <Sub key="imageLabelCorner">
+              <SubTrigger>
+                <MoveHorizontal />
+                {tResearch("card.imageLabel.position")}
+              </SubTrigger>
+              <SubContent>
+                {imageLabelCorners.map((corner) => (
+                  <Item key={corner} onSelect={() => setImageLabelCorner(p, picture, corner)}>
+                    {tResearch(`card.imageLabel.${corner}`)}
+                    {picture.imageLabelCorner === corner && <Check className="ml-auto" />}
+                  </Item>
+                ))}
+              </SubContent>
+            </Sub>
           ),
           imageCard && (
             // 等菜单收起、焦点还回去以后再开输入框，不然输入框刚出来就失去焦点，等于没开

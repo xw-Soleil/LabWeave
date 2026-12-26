@@ -2454,9 +2454,8 @@ export const allKeyBinds: KeyBindItem[] = [
     icon: Moon,
     when: whenAlways,
     onPress: () => {
-      toast.info("切换到暗黑主题");
-      Settings.theme = "dark";
-      Themes.applyThemeById("dark");
+      Settings.themeMode = "dark";
+      toast.info(i18next.t("themeMode.toDark", { ns: "settings" }));
     },
   },
   {
@@ -2465,9 +2464,8 @@ export const allKeyBinds: KeyBindItem[] = [
     icon: Sun,
     when: whenAlways,
     onPress: () => {
-      toast.info("切换到明亮主题");
-      Settings.theme = "light";
-      Themes.applyThemeById("light");
+      Settings.themeMode = "light";
+      toast.info(i18next.t("themeMode.toLight", { ns: "settings" }));
     },
   },
   {

@@ -18,7 +18,7 @@ import { getNameEdges } from "./ViewInsets";
 /** 蒙上去的底色有多不透明 */
 export const WASH_ALPHA = 0.45;
 const NAME_MIN = 16;
-/** 缩得很远时最外层的名字比里层大一点，先看到大的划分 */
+/** 缩得很远时，给各层标题相同的目标字号，再按可用宽度调整。 */
 const NAME_FAR = 22;
 /** 名字在框里放不下时最小缩到这么大 */
 const NAME_LAST = 13;
@@ -27,6 +27,11 @@ const WASH_SCALE = { enter: 0.25, leave: 0.28 };
 const WASH_SIDE = { enter: 200, leave: 225 };
 
 export const SECTION_LABEL_LINE_HEIGHT = 1.3;
+export const SECTION_TITLE_WEIGHT = "bold";
+
+export function measureSectionTitle(text: string, size = Renderer.FONT_SIZE) {
+  return getTextSize(text, size, undefined, SECTION_TITLE_WEIGHT);
+}
 
 export interface SectionBar {
   /** 从框的上边一直到名字下面。框的上边滑出视野时，条也一直铺到框的上边 */
@@ -169,7 +174,7 @@ interface Floor {
 function layoutName(project: Project, section: Section, { at: floor, raised: outerRaised }: Floor): SectionName {
   const scale = project.camera.currentScale;
   const outer = section.parentSection === null;
-  const weight = outer ? "bold" : "normal";
+  const weight = SECTION_TITLE_WEIGHT;
   const name = section.text.replace(/\s+/g, " ").trim();
   const result: SectionName = { weight, bar: null, label: null, cut: false };
   if (!name && !section.isEditingTitle) return result;
@@ -179,11 +184,7 @@ function layoutName(project: Project, section: Section, { at: floor, raised: out
     section.rectangle.size.multiply(scale),
   );
   const { left: x, top: y, width, right, bottom } = frame;
-  const cap = Math.max(
-    NAME_MIN,
-    Renderer.FONT_SIZE * scale,
-    outer ? NAME_MIN + (NAME_FAR - NAME_MIN) * ramp(scale, 0.3, 0.22) : 0,
-  );
+  const cap = Math.max(Renderer.FONT_SIZE * scale, NAME_MIN + (NAME_FAR - NAME_MIN) * ramp(scale, 0.3, 0.22));
 
   if (isSectionWashed(project, section)) {
     const top = Math.max(y, Math.min(floor, bottom));

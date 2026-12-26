@@ -44,6 +44,7 @@ import { LineEdge } from "@/core/stage/stageObject/association/LineEdge";
 import { ArcEdge } from "@/core/stage/stageObject/association/ArcEdge";
 import { serialize, deserialize } from "@graphif/serializer";
 import { PenStroke } from "@/core/stage/stageObject/entity/PenStroke";
+import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
 import { Section } from "@/core/stage/stageObject/entity/Section";
 import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 
@@ -88,6 +89,45 @@ function section(uuid: string, children: Entity[]): Section {
 function lineEdge(associationList: ConnectableEntity[], uuid: string = crypto.randomUUID()): LineEdge {
   return new LineEdge({} as never, { associationList, uuid });
 }
+
+it("selects the full title row without adding hit areas beyond the other three sides of the picture", () => {
+  const project = {
+    stage: [] as ImageNode[],
+    attachments: new Map(),
+    textRenderer: { layoutClampedLines: (text: string) => [text] },
+    stageManager: null as unknown as StageManager,
+  };
+  const manager = new StageManager(project as never);
+  project.stageManager = manager;
+  const image = new ImageNode(project as never, {
+    imageLabel: "信号",
+    collisionBox: new CollisionBox([new Rectangle(new Vector(100, 100), new Vector(300, 200))]),
+  });
+  project.stage.push(image);
+  manager.topLevelEntities = [image];
+  const frame = image.connectionRectangleAt(Vector.same(0.5));
+  expect(frame.top).toBeLessThan(image.rectangle.top);
+  expect(frame.left).toBe(image.rectangle.left);
+  expect(frame.right).toBe(image.rectangle.right);
+  expect(frame.bottom).toBeCloseTo(image.rectangle.bottom);
+  expect(image.connectionRectangleAt(new Vector(0.5, 0.01))).toEqual(frame);
+  expect(image.connectionRectangleAt(new Vector(0.75, 0.2))).toEqual(image.rectangle);
+  const rowY = (frame.top + image.rectangle.top) / 2;
+  for (const x of [105, 250, 395]) {
+    const point = new Vector(x, rowY);
+    expect(manager.findEntityByLocation(point)).toBe(image);
+    expect(manager.isEntityOnLocation(point)).toBe(true);
+    expect(manager.findConnectableEntityByLocation(point)).toBeNull();
+  }
+  for (const outside of [new Vector(90, 150), new Vector(410, 150), new Vector(250, 310)]) {
+    expect(manager.findEntityByLocation(outside)).toBeNull();
+    expect(manager.isEntityOnLocation(outside)).toBe(false);
+  }
+  expect(manager.findConnectableEntityByLocation(image.rectangle.center)).toBe(image);
+  const group = new Section(project as never, { children: [image] });
+  expect(group.rectangle.isPointIn(frame.leftTop)).toBe(true);
+  expect(group.rectangle.top).toBeLessThan(frame.top);
+});
 
 describe("StageManager.updateReferences", () => {
   it("straightens only selected edges and preserves their identity and saved style", () => {

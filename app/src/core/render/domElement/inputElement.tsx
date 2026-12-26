@@ -167,13 +167,23 @@ export class InputElement {
      * 不传（undefined）则为自动宽度模式（auto 节点使用）。
      */
     fixedWidth?: number,
-    /** 普通文本编辑保留原生换行和撤销，不触发节点的生长或删除快捷键。 */
-    plainTextLabel?: string,
+    /** 普通说明保留原生换行。限制长度的短注用 Enter 提交、Esc 取消。 */
+    plainTextLabel?: string | { label: string; maxLength: number },
   ): Promise<string> {
     return new Promise((resolve) => {
       const textareaElement = document.createElement("textarea");
       textareaElement.value = defaultValue;
-      if (plainTextLabel) textareaElement.setAttribute("aria-label", plainTextLabel);
+      const shortText = typeof plainTextLabel === "object" ? plainTextLabel : undefined;
+      if (plainTextLabel) {
+        textareaElement.setAttribute(
+          "aria-label",
+          typeof plainTextLabel === "string" ? plainTextLabel : plainTextLabel.label,
+        );
+      }
+      if (shortText) {
+        textareaElement.placeholder = shortText.label;
+        textareaElement.maxLength = shortText.maxLength;
+      }
 
       textareaElement.id = "pg-textarea";
       textareaElement.rows = 1; // 默认是两行，只写一行字时下面会空出一行
@@ -347,7 +357,11 @@ export class InputElement {
       textareaElement.addEventListener("keydown", (event) => {
         event.stopPropagation();
         if (plainTextLabel) {
-          if (event.key === "Escape" && !event.isComposing && !isComposing) {
+          if (event.isComposing || isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            finish(shortText ? defaultValue : textareaElement.value);
+          } else if (shortText && event.key === "Enter") {
             event.preventDefault();
             finish();
           }

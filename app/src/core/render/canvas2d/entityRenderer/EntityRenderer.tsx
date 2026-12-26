@@ -1,5 +1,7 @@
 import { Project, service } from "@/core/Project";
-import { cardLookOf, cornerRadius, pictureRadius, renderFilledCard } from "@/core/research/CardLook";
+import { renderBoxHandles } from "@/core/research/BoxResize";
+import { cornerRadius, entityRadius, pictureRadius } from "@/core/research/CardLook";
+import { boundsWithImageLabel, renderBoardPicture } from "@/core/research/ImageLabel";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
@@ -137,6 +139,7 @@ export class EntityRenderer {
       }
       this.renderEntity(penStroke);
     }
+    renderBoxHandles(this.project);
     this.renderOverlapHints(viewRectangle);
   }
 
@@ -163,11 +166,11 @@ export class EntityRenderer {
         continue;
       }
       this.project.shapeRenderer.renderRect(
-        this.project.renderer.transformWorld2View(entity.collisionBox.getRectangle().expandFromCenter(4)),
+        this.project.renderer.transformWorld2View(boundsWithImageLabel(this.project, entity).expandFromCenter(4)),
         OVERLAP_HINT_COLOR.toNewAlpha(0.06),
         OVERLAP_HINT_COLOR,
         2.5 * scale,
-        cornerRadius(this.project) + 4 * scale,
+        entityRadius(this.project, entity) + 4 * scale,
       );
     }
   }
@@ -288,20 +291,16 @@ export class EntityRenderer {
         this.project.stageStyleManager.currentStyle.StageObjectBorder,
       );
     } else if (imageNode.state === "success") {
-      const rect = this.project.renderer.transformWorld2View(imageNode.rectangle);
-      const renderImage = () =>
+      renderBoardPicture(this.project, imageNode, () =>
         this.project.imageRenderer.renderImageElement(
           imageNode.bitmap!,
-          rect.location,
+          this.project.renderer.transformWorld2View(imageNode.rectangle.location),
           imageNode.scale,
           0,
           imageNode.rotation,
-        );
-      if (imageNode.isBackground) renderImage();
-      else {
-        const look = cardLookOf(this.project, Color.Transparent);
-        renderFilledCard(this.project, rect, look, { radius: pictureRadius(this.project) }, renderImage);
-      }
+        ),
+      );
+      return;
     } else if (imageNode.state === "notFound") {
       this.project.textRenderer.renderTextFromCenter(
         `图片未找到：${imageNode.attachmentId}`,
@@ -322,7 +321,7 @@ export class EntityRenderer {
       );
     }
 
-    // 然后渲染选中效果和缩放控制点，确保显示在图片上方
+    // 然后渲染选中效果，确保显示在图片上方
     if (imageNode.isSelected) {
       // 在外面增加一个框
       this.project.collisionBoxRenderer.render(
@@ -330,25 +329,6 @@ export class EntityRenderer {
         this.project.stageStyleManager.currentStyle.CollideBoxSelected,
         false,
         pictureRadius(this.project),
-      );
-      // 渲染右下角缩放控制点
-      const resizeHandleRect = imageNode.getResizeHandleRect();
-      const viewResizeHandleRect = new Rectangle(
-        this.project.renderer.transformWorld2View(resizeHandleRect.location),
-        resizeHandleRect.size.multiply(this.project.camera.currentScale),
-      );
-      this.project.shapeRenderer.renderRect(
-        viewResizeHandleRect,
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2 * this.project.camera.currentScale,
-        8 * this.project.camera.currentScale,
-      );
-      // 渲染箭头指示
-      this.project.shapeRenderer.renderResizeArrow(
-        viewResizeHandleRect,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2 * this.project.camera.currentScale,
       );
     }
   }

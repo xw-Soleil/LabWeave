@@ -1,4 +1,22 @@
-import type { InspirationSource } from "./Inspiration";
+import type { Inspiration, InspirationSource } from "./Inspiration";
+
+/** 只用于展示。没有手写标题时，优先显示确认过的标题或出处，再取一行图片文字。 */
+export function inspirationCaption(item: Inspiration): string {
+  const image = item.images[0];
+  const value =
+    item.text.trim() ||
+    item.insight?.title ||
+    image?.source?.title ||
+    item.source?.title ||
+    image?.ocr?.trim() ||
+    image?.alt?.trim().replace(/^OCR\s*[:：]\s*/i, "") ||
+    item.links[0]?.title ||
+    item.links[0]?.url ||
+    image?.source?.ref ||
+    item.source?.ref ||
+    "";
+  return value.split(/\r?\n/, 1)[0].slice(0, 160);
+}
 
 /*
  * 灵感卡片上的链接：只看网址本身认出是哪个网站、是不是视频、带没带时间点，不联网。

@@ -1,15 +1,20 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from "react";
+import { act, StrictMode, type ReactNode } from "react";
+import type { ResourceTab } from "@/core/Tab";
+import { activeResourceTabAtom, store } from "@/state";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   disk: new Map<string, string>(),
   root: "/research/课题",
+  rootChanged: undefined as ((next: string) => void) | undefined,
   libraryTags: [] as string[],
   papers: [] as { title: string; detail: string; path: string }[],
   openDocuments: [] as { path: string; kind: "pdf" | "markdown"; title: string; page?: number }[],
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
+  capture: vi.fn(async () => undefined),
   storeImage: vi.fn(),
   drop: vi.fn(),
   boardAt: vi.fn<(x: number, y: number) => boolean>(() => false),
@@ -40,6 +45,8 @@ vi.mock("./Inspiration", async (importOriginal) => {
       actual.updateInspiration(root, id, patch, io),
     removeInspiration: (root: string, id: string) => actual.removeInspiration(root, id, io),
     clearInspirationPlaced: (root: string, id: string) => actual.clearInspirationPlaced(root, id, io),
+    syncBoardPlacements: (root: string, board: import("./Inspiration").BoardPlacements) =>
+      actual.syncBoardPlacements(root, board, io),
     moveInspiration: (root: string, id: string, anchor: string, side: "before" | "after") =>
       actual.moveInspiration(root, id, anchor, side, io),
   };
@@ -69,7 +76,13 @@ vi.mock("react-i18next", () => {
 });
 // 和程序里一样是 zh_CN（不是合法的语言标签）：卡片上的日期、时间要能照常显示
 vi.mock("i18next", () => ({ default: { exists: () => true, t: (key: string) => key, language: "zh_CN" } }));
-vi.mock("sonner", () => ({ toast: { error: mocks.toastError, warning: vi.fn(), success: vi.fn(), info: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { error: mocks.toastError, warning: vi.fn(), success: vi.fn(), info: mocks.toastInfo },
+}));
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  invoke: mocks.capture,
+}));
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: Object.assign(() => null, { confirm: vi.fn(async () => true) }),
   DialogContent: () => null,
@@ -79,7 +92,15 @@ vi.mock("@/components/ui/dialog", () => ({
 vi.mock("@/components/overlay-host", () => ({ OverlayHost: { open: vi.fn() } }));
 vi.mock("@/core/Project", () => ({ Project: class FakeProject {} }));
 vi.mock("@/core/service/Settings", () => ({
-  Settings: { watch: () => () => undefined, literatureLibraryPath: "/library" },
+  Settings: {
+    watch: (key: string, callback: (next: string) => void) => {
+      if (key === "researchFolderPath") mocks.rootChanged = callback;
+      return () => {
+        if (mocks.rootChanged === callback) mocks.rootChanged = undefined;
+      };
+    },
+    literatureLibraryPath: "/library",
+  },
 }));
 vi.mock("@/utils/platform", () => ({ isMac: false }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
@@ -99,9 +120,11 @@ vi.mock("./Library", () => ({
   loadedLibraryPapers: () => mocks.papers,
 }));
 vi.mock("./NodeRecordMedia", () => ({
+  imageMetadata: vi.fn(() => ({ width: 640, height: 360, type: "image/webp" })),
+  readClipboardPng: vi.fn(async () => new Uint8Array([4, 5, 6])),
   importProjectImages: vi.fn(),
   loadProjectImagePreview: vi.fn(() => new Promise(() => undefined)),
-  pasteProjectImage: vi.fn(),
+  pasteProjectImage: vi.fn(async () => ({ path: "detail.png", width: 100, height: 90 })),
   storeProjectImage: mocks.storeImage,
 }));
 vi.mock("./ReadingContext", async () => {
@@ -122,9 +145,10 @@ import {
   INSPIRATION_CHANGED_EVENT,
   parseInspirations,
   serializeInspirations,
+  syncBoardPlacements,
   type Inspiration,
 } from "./Inspiration";
-import { SnipCaptureCard } from "./InspirationCapture";
+import { captureOutsidePdf, InspirationComposer, SnipCaptureCard } from "./InspirationCapture";
 import { dateLocale, openInspirationSource } from "./InspirationCard";
 import InspirationPage from "./InspirationPanel";
 
@@ -168,6 +192,16 @@ function paste(field: HTMLElement, text: string) {
   Object.defineProperty(event, "clipboardData", { value: { items: [], getData: () => text } });
   field.dispatchEvent(event);
 }
+function pasteClip(field: HTMLElement, clip = "") {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      items: [{ kind: "string", type: "image/png" }],
+      getData: (type: string) => (type === "text/plain" ? clip : ""),
+    },
+  });
+  field.dispatchEvent(event);
+}
 const byLabel = <T extends HTMLElement>(label: string, within: ParentNode = host) =>
   within.querySelector<T>(`[aria-label='${label}']`)!;
 const button = (name: string) =>
@@ -190,6 +224,8 @@ describe("InspirationPage", () => {
       disconnect() {}
     } as unknown as typeof ResizeObserver;
     vi.clearAllMocks();
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = vi.fn();
     const preferences = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => preferences.get(key) ?? null,
@@ -218,6 +254,18 @@ describe("InspirationPage", () => {
     expect(host.textContent).toBe("inspiration.noProject");
   });
 
+  it("switches the open inbox before the settings proxy publishes a changed root", async () => {
+    mocks.disk.set(file, serializeInspirations([card({ text: "原项目截图" })]));
+    mocks.disk.set("/next/.workbench/灵感库.json", serializeInspirations([card({ text: "另一个项目" })]));
+    await render();
+    expect(cardTitles()).toEqual(["原项目截图"]);
+    await act(async () => mocks.rootChanged?.("/next"));
+    await settle();
+    expect(cardTitles()).toEqual(["另一个项目"]);
+    await act(async () => mocks.rootChanged?.(""));
+    expect(host.textContent).toBe("inspiration.noProject");
+  });
+
   it("saves the typed line with its #tags, and takes a link in the text out as the source", async () => {
     await render();
     expect(host.textContent).toContain("inspiration.empty");
@@ -237,6 +285,22 @@ describe("InspirationPage", () => {
     expect(cardTitles()).toEqual(["RoPE 能外推多远？"]);
     expect(cards()[0].textContent).toContain("位置编码");
     expect(cards()[0].textContent).toContain("12:34");
+  });
+
+  it("uses a Bilibili share title as the source and keeps the part and timestamp without tracking", async () => {
+    await render();
+    const share =
+      "【ColorOS 一键闪记】 https\\://www\\.bilibili.com/video/BV1DJd7YEEdj/?p=2&t=115&vd_source=test&share_source=copy_web";
+    await act(async () => paste(composer(), share));
+    await act(async () => void press(composer(), "Enter"));
+    await settle();
+    expect(stored()[0].source).toEqual({
+      kind: "video",
+      title: "ColorOS 一键闪记",
+      ref: "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2&t=115",
+      time: 115,
+    });
+    expect(stored()[0].text).toBe("");
   });
 
   it("turns a pasted link into the source, and later ones into related links", async () => {
@@ -379,8 +443,9 @@ describe("InspirationPage", () => {
     );
     await render();
 
-    expect(cardTitles()).toEqual(["想法甲", "待办乙"]);
-    expect(button("inspiration.status.open")!.textContent).toContain("2");
+    expect(cardTitles()).toEqual(["想法甲", "待办乙", "已经发过去的"]);
+    expect(button("inspiration.status.open")!.textContent).toContain("3");
+    expect(button("inspiration.status.placed")!.textContent).toContain("1");
 
     await act(async () => button("inspiration.status.placed")!.click());
     expect(cardTitles()).toEqual(["已经发过去的"]);
@@ -399,7 +464,7 @@ describe("InspirationPage", () => {
     await act(async () => button("inspiration.kinds.todo")!.click());
     expect(cardTitles()).toEqual(["待办乙"]);
     await act(async () => button("inspiration.kinds.todo")!.click());
-    expect(cardTitles()).toEqual(["想法甲", "待办乙"]);
+    expect(cardTitles()).toEqual(["想法甲", "待办乙", "已经发过去的"]);
 
     // 标签树：「位置编码」下面挂着「RoPE」，点父级也筛得出子标签的卡
     expect(button("位置编码")!.textContent).toBe("位置编码1");
@@ -476,6 +541,34 @@ describe("InspirationPage", () => {
     expect(stored().map((item) => item.id)).toEqual(["a", "b"]);
   });
 
+  it("shows a per-image video in category filters even with a different primary source", async () => {
+    const source = {
+      kind: "video" as const,
+      ref: "https://www.bilibili.com/video/BV1DJd7YEEdj/?t=35",
+      time: 35,
+      title: "",
+    };
+    const image = { path: "a.png", width: 60, height: 40, alt: "", source };
+    mocks.disk.set(
+      file,
+      serializeInspirations([
+        card({ id: "a", text: "截图", images: [image] }),
+        card({
+          id: "b",
+          text: "对照",
+          source: { kind: "pdf", ref: "a.pdf", title: "A" },
+          images: [image, { ...image, path: "b.png" }],
+        }),
+        card({ id: "c", text: "无图" }),
+      ]),
+    );
+    await render();
+    expect(button("inspiration.sourceGroups.video")!.textContent).toContain("2");
+    await act(async () => button("inspiration.sourceGroups.video")!.click());
+    expect(cardTitles()).toEqual(["截图", "对照"]);
+    expect(cards()[0].textContent).toContain("0:35");
+  });
+
   it("isolates quick notes and reveals a new capture even when searching favorites", async () => {
     mocks.disk.set(
       file,
@@ -493,6 +586,25 @@ describe("InspirationPage", () => {
     await act(async () => void press(composer(), "Enter"));
     await settle();
     expect(cardTitles()[0]).toBe("新记录");
+  });
+
+  it("prepares image text and its own playable source for the chat draft", async () => {
+    const source = {
+      kind: "video" as const,
+      ref: "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2",
+      title: "演示",
+      time: 35,
+    };
+    const image = { path: "test.png", width: 140, height: 30, alt: "实验结果", source };
+    mocks.disk.set(file, serializeInspirations([card({ text: "", images: [image] })]));
+    await render();
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.askAi").click());
+    expect(mocks.askAi).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        "inspiration.imageOcr · 实验结果",
+        expect.stringContaining("https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2&t=35"),
+      ]),
+    );
   });
 
   it("hands the card's text, quote, tags and source to the AI", async () => {
@@ -710,9 +822,18 @@ describe("InspirationPage", () => {
       expect(stored().map((item) => item.id)).toEqual(["a", "b"]);
     });
 
-    it("offers and drops on a board only when one is under the pointer", async () => {
-      mocks.disk.set(file, serializeInspirations([card({ id: "a", text: "拖我" })]));
-      mocks.drop.mockResolvedValue(true);
+    it("keeps the original card in place after dropping it on a board and syncing the placement", async () => {
+      mocks.disk.set(file, serializeInspirations([card({ id: "a", text: "拖我" }), card({ id: "b", text: "下一条" })]));
+      mocks.drop.mockImplementationOnce(async (folder: string, item: Inspiration) => {
+        await syncBoardPlacements(folder, {
+          board: "主线",
+          path: "主线.prg",
+          cards: [{ inspirationId: item.id, nodeId: "n" }],
+          has: (id) => id === "n",
+          had: () => false,
+        });
+        return true;
+      });
       await render();
       layout();
 
@@ -731,7 +852,12 @@ describe("InspirationPage", () => {
       expect(mocks.drop.mock.calls[0][0]).toBe("/research/课题");
       expect(mocks.drop.mock.calls[0][1].id).toBe("a");
       expect(mocks.drop.mock.calls[0].slice(2)).toEqual([1200, 300]);
-      expect(stored().map((item) => item.id)).toEqual(["a"]);
+      expect(stored().map((item) => item.id)).toEqual(["a", "b"]);
+      expect(stored()[0].placed).toHaveLength(1);
+      expect(cardTitles()).toEqual(["拖我", "下一条"]);
+      expect(button("inspiration.placedOn 主线")).toBeDefined();
+      expect(button("inspiration.status.open")!.textContent).toContain("2");
+      expect(button("inspiration.status.placed")!.textContent).toContain("1");
     });
 
     it("drags from the cover too, and a press without moving still opens it", async () => {
@@ -772,6 +898,71 @@ describe("InspirationPage", () => {
       await act(async () => cover.click());
       expect(open).toHaveBeenCalledWith("https://youtu.be/abc");
     });
+  });
+
+  it.each(["video", "web"] as const)(
+    "opens a screenshot's %s title and link without selecting or filtering its card",
+    async (kind) => {
+      const { open } = await import("@tauri-apps/plugin-shell");
+      const url = "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2";
+      const expected = url + "&t=115";
+      const source = {
+        kind,
+        title: "ColorOS 闪记",
+        ref: kind === "video" ? url : expected,
+        time: kind === "video" ? 115 : undefined,
+      };
+      mocks.disk.set(
+        file,
+        serializeInspirations([
+          card({ text: "", source, images: [{ path: "snip.webp", width: 640, height: 360, alt: "" }] }),
+          card({ id: "b", text: "其他灵感" }),
+        ]),
+      );
+      await render();
+      const [screenshot] = cards();
+      const clickSource = async (scope: HTMLElement) => {
+        const title = scope.querySelector<HTMLElement>("b[title='ColorOS 闪记']")!;
+        const external = scope.querySelector("svg.lucide-external-link")!.closest("button")!;
+        await act(async () => title.click());
+        await act(async () => external.click());
+      };
+      await act(async () => screenshot.querySelector<HTMLButtonElement>("p button")!.click());
+      await clickSource(screenshot);
+      expect(open).toHaveBeenCalledTimes(3);
+      expect(byLabel("inspiration.detail")).toBeNull();
+      expect(cards()).toHaveLength(2);
+      await act(async () => screenshot.click());
+      const detail = byLabel("inspiration.detail");
+      await clickSource(detail);
+      expect(open).toHaveBeenCalledTimes(5);
+      expect(vi.mocked(open).mock.calls.every(([href]) => href === expected)).toBe(true);
+      expect(byLabel("inspiration.detail")).toBe(detail);
+      await act(async () =>
+        screenshot.querySelector<HTMLButtonElement>("button[title='inspiration.filterBySource']")!.click(),
+      );
+      expect(cards()).toHaveLength(1);
+      expect(open).toHaveBeenCalledTimes(5);
+    },
+  );
+
+  it.each([
+    { kind: "other" as const, title: "哔哩哔哩客户端", ref: "" },
+    { kind: "video" as const, title: "未识别视频", ref: "", time: 30 },
+    { kind: "video" as const, title: "错误网址", ref: "file:///wrong", time: 30 },
+  ])("keeps an unresolved source as text: $title", async (source) => {
+    const { open } = await import("@tauri-apps/plugin-shell");
+    mocks.disk.set(file, serializeInspirations([card({ source })]));
+    await render();
+    const [entry] = cards();
+    const title = entry.querySelector<HTMLElement>(`[title='${source.title}']`)!;
+    expect(title.closest("button")).toBeNull();
+    await act(async () => title.click());
+    const detail = byLabel("inspiration.detail");
+    expect(detail.textContent).toContain(source.title);
+    expect(entry.querySelector("svg.lucide-external-link")).toBeNull();
+    expect(detail.querySelector("svg.lucide-external-link")).toBeNull();
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("shows a web source's fetched title and cover, and opens the link from the cover", async () => {
@@ -872,6 +1063,140 @@ describe("InspirationPage", () => {
     expect(mocks.placeBesideBoard).toHaveBeenCalledTimes(1);
   });
 
+  it("binds browser clips to their origin and saves only after confirmation", async () => {
+    const url = "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2";
+    const clip = "LabWeave/1\r\n" + JSON.stringify({ url, title: "演示", time: 115 });
+    const source = { kind: "video", ref: url + "&t=115", title: "演示", time: 115 };
+    mocks.storeImage.mockResolvedValue({ path: "clip.png", width: 640, height: 360 });
+    await render();
+    await act(async () => pasteClip(composer(), clip));
+    expect(host.textContent).toContain("演示");
+    expect(mocks.storeImage).not.toHaveBeenCalled();
+    expect(mocks.disk.has(file)).toBe(false);
+    await act(async () => void press(composer(), "Enter"));
+    await settle();
+    expect(stored()[0].source).toEqual(source);
+    expect(stored()[0].images[0].source).toEqual(source);
+    expect(mocks.disk.get(file)).not.toContain("pending");
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
+  });
+
+  it("does not infer an unrelated image source from the PDF that was open before pasting", async () => {
+    mocks.storeImage.mockResolvedValue({ path: "paste.png", width: 640, height: 360 });
+    await act(async () =>
+      root.render(
+        <InspirationComposer
+          root={mocks.root}
+          knownTags={[]}
+          initialSource={{ kind: "pdf", ref: "unrelated.pdf", title: "Other paper", page: 42 }}
+        />,
+      ),
+    );
+    await act(async () => pasteClip(composer()));
+    await act(async () => void press(composer(), "Enter"));
+    await settle();
+    expect(stored()[0].source).toBeUndefined();
+    expect(stored()[0].images[0].source).toBeUndefined();
+  });
+
+  it("keeps a second browser clip's own source when added directly to an existing note", async () => {
+    const source = { kind: "pdf" as const, ref: "paper.pdf", title: "Paper", page: 4 };
+    mocks.disk.set(file, serializeInspirations([card({ source })]));
+    await render();
+    await act(async () => cards()[0].click());
+    const url = "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2";
+    const clip = "LabWeave/1\n" + JSON.stringify({ url, title: "演示", time: 115 });
+    await act(async () => pasteClip(byLabel("inspiration.detail"), clip));
+    await settle();
+    const [item] = stored();
+    expect(item.source).toEqual(source);
+    expect(item.images[0]).toMatchObject({
+      path: "detail.png",
+      source: { kind: "video", ref: url + "&t=115", time: 115 },
+    });
+  });
+
+  it("labels image-only captures without turning OCR or inherited sources into handwritten content", async () => {
+    const image = { path: "wide.png", width: 960, height: 120, alt: "OCR: 测试结果\n图中数据" };
+    const source = {
+      kind: "video" as const,
+      title: "一键闪记",
+      ref: "https://www.bilibili.com/video/BV1DJd7YEEdj/",
+      time: 115,
+    };
+    mocks.disk.set(
+      file,
+      serializeInspirations([
+        card({ id: "a", text: "", images: [image] }),
+        card({ id: "b", text: "", source, images: [image] }),
+        card({ id: "c", text: "", images: [{ ...image, alt: "" }] }),
+      ]),
+    );
+    await render();
+    expect(cardTitles()).toEqual(["测试结果", "一键闪记", "inspiration.imageNote"]);
+    await act(async () => cards()[1].click());
+    expect(byLabel("inspiration.imageNumber 1").textContent).toContain("inspiration.imageInherited");
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(stored()[1].text).toBe("");
+    expect(stored()[1].images[0].source).toBeUndefined();
+  });
+
+  it("changes a single image source without changing the note, other images or recognized text", async () => {
+    const source = { kind: "pdf" as const, ref: "paper.pdf", title: "Paper", page: 4, box: [12, 10, 40, 30] };
+    const first = { path: "first.png", width: 60, height: 40, alt: "", source };
+    mocks.disk.set(
+      file,
+      serializeInspirations([card({ source, images: [first, { ...first, path: "second.png", ocr: "识别文本" }] })]),
+    );
+    await render();
+    await act(async () => cards()[0].click());
+    const second = byLabel("inspiration.imageNumber 2");
+    expect(second.textContent).toContain("识别文本");
+    await act(async () => byLabel<HTMLButtonElement>("inspiration.imageChangeSource", second).click());
+    const url = "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2&t=115";
+    await act(async () => type(byLabel<HTMLInputElement>("inspiration.imageSourceHint", second), url));
+    await act(async () => button("inspiration.saveSource")!.click());
+    await settle();
+    const [item] = stored();
+    expect(item.source).toEqual(source);
+    expect(item.images[0]).toEqual(first);
+    expect(item.images[1]).toMatchObject({ source: { kind: "video", ref: url, time: 115 }, ocr: "识别文本" });
+  });
+
+  describe("capture shortcut routing", () => {
+    beforeEach(() => {
+      vi.stubGlobal("navigator", { userAgent: "Windows NT 10.0" });
+      vi.stubGlobal("__TAURI_INTERNALS__", {});
+    });
+    afterEach(() => {
+      store.set(activeResourceTabAtom, undefined);
+      vi.unstubAllGlobals();
+    });
+    it("routes a non-PDF desktop capture to the helper once and leaves the PDF reader in control", () => {
+      captureOutsidePdf();
+      expect(mocks.capture).toHaveBeenCalledWith("launch_flash_capture", { capture: true });
+      store.set(activeResourceTabAtom, { kind: "pdf" } as unknown as ResourceTab);
+      captureOutsidePdf();
+      expect(mocks.capture).toHaveBeenCalledOnce();
+      expect(mocks.toastInfo).not.toHaveBeenCalled();
+    });
+    it("preserves the PDF shortcut hint on unsupported platforms", () => {
+      vi.stubGlobal("navigator", { userAgent: "Macintosh" });
+      captureOutsidePdf();
+      expect(mocks.capture).not.toHaveBeenCalled();
+      expect(mocks.toastInfo).toHaveBeenCalledWith("inspiration.snip.needsPdf");
+    });
+    it.each([
+      ["flashMissing", "missing"],
+      ["io failure", "launchFailed"],
+    ])("explains %s", async (error, key) => {
+      mocks.capture.mockRejectedValueOnce(error);
+      captureOutsidePdf();
+      await settle();
+      expect(mocks.toastError).toHaveBeenCalledWith("inspiration.flash." + key);
+    });
+  });
+
   describe("the idea card under a PDF snip", () => {
     const pixels = { arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer } as Blob;
     const snip = (loadImage: () => Promise<Blob>, onClose: () => void) =>
@@ -880,7 +1205,7 @@ describe("InspirationPage", () => {
           <SnipCaptureCard
             frame={{ left: 700, bottom: 300 }}
             bounds={{ width: 800, height: 600 }}
-            document={{ path: "论文/RoFormer.pdf", title: "RoFormer", page: 5 }}
+            document={{ path: "论文/RoFormer.pdf", title: "RoFormer", page: 5, box: [10, 20, 40, 60] }}
             loadImage={loadImage}
             onClose={onClose}
           />,
@@ -896,8 +1221,26 @@ describe("InspirationPage", () => {
       const box = host.querySelector<HTMLElement>("[role='dialog']")!;
       // 框在右边：卡片贴着框的下边，往左收到不出阅读区
       expect([box.style.left, box.style.top, box.style.width]).toEqual(["392px", "308px", "400px"]);
-      // 文献名只在出处那一行写一遍（放不下会省略），上面只写页码
-      expect(box.firstElementChild!.textContent).toBe("inspiration.snip.titleinspiration.page 5");
+      const header = box.firstElementChild!;
+      expect(header.textContent).toBe(
+        "inspiration.snip.titleinspiration.page 5inspiration.snip.savedinspiration.snip.undo",
+      );
+      expect(header.contains(byLabel("inspiration.snip.close"))).toBe(true);
+      expect(composerButton("inspiration.snip.undo")).toBeUndefined();
+      const toolbar = composerButton("inspiration.attachImage")!.parentElement!.parentElement!;
+      expect([...toolbar.querySelectorAll("button")].map((entry) => entry.textContent)).toEqual([
+        "inspiration.attachImage",
+        "inspiration.attachLink",
+        "inspiration.kinds.idea",
+        "inspiration.kinds.question",
+        "inspiration.kinds.todo",
+        "inspiration.add",
+      ]);
+      expect(stored()).toHaveLength(1);
+      const [automatic] = stored();
+      expect(automatic.text).toBe("");
+      expect(automatic.source).toMatchObject({ ref: "论文/RoFormer.pdf", page: 5 });
+      expect(automatic.images).toHaveLength(1);
       expect(box.textContent).toContain("RoFormer");
       // 小卡片里出处已经定了，不再给「文献位置」「加原文」，也不显示回车提示
       expect(composerButton("inspiration.attachImage")).toBeDefined();
@@ -906,12 +1249,7 @@ describe("InspirationPage", () => {
       expect(composerButton("inspiration.addQuote")).toBeUndefined();
       expect(box.textContent).not.toContain("inspiration.enterToSave");
       expect(composer().placeholder).toBe("inspiration.snip.placeholder");
-      expect(mocks.storeImage).toHaveBeenCalledWith(
-        "/research/课题",
-        INSPIRATION_ATTACHMENT_DIRECTORY,
-        new Uint8Array([1, 2, 3]),
-        "RoFormer",
-      );
+      expect(mocks.storeImage).toHaveBeenCalledOnce();
       expect(document.activeElement).toBe(composer());
 
       // 出处是截图的那一页，再贴链接也不换掉它
@@ -921,22 +1259,149 @@ describe("InspirationPage", () => {
       await settle();
 
       const [item] = stored();
+      expect(stored()).toHaveLength(1);
+      expect(item.id).toBe(automatic.id);
+      expect(mocks.storeImage).toHaveBeenCalledOnce();
       expect(item.text).toBe("衰减曲线和我们的结果对得上");
-      expect(item.images).toEqual([{ path: ".workbench/灵感库附件/snip.webp", width: 640, height: 360, alt: "" }]);
-      expect(item.source).toEqual({ kind: "pdf", ref: "论文/RoFormer.pdf", title: "RoFormer", page: 5 });
+      expect(mocks.storeImage).toHaveBeenCalledWith(
+        "/research/课题",
+        INSPIRATION_ATTACHMENT_DIRECTORY,
+        new Uint8Array([1, 2, 3]),
+        "RoFormer",
+      );
+      expect(item.images).toEqual([
+        { path: ".workbench/灵感库附件/snip.webp", width: 640, height: 360, alt: "", source: item.source },
+      ]);
+      expect(item.source).toEqual({
+        kind: "pdf",
+        ref: "论文/RoFormer.pdf",
+        title: "RoFormer",
+        page: 5,
+        box: [10, 20, 40, 60],
+      });
+      await openInspirationSource(item.images[0].source!);
+      expect(mocks.openDocument).toHaveBeenCalledWith("论文/RoFormer.pdf", { pdf: { page: 5, box: [10, 20, 40, 60] } });
       expect(item.links).toEqual([{ url: "https://www.zhihu.com/question/123", title: "" }]);
       expect(onClose).toHaveBeenCalledOnce();
     });
 
-    it("drops the snip on Escape without saving anything", async () => {
+    it("keeps the card within the reader margins when the PDF pane is narrow and short", async () => {
+      mocks.storeImage.mockResolvedValue({ path: "snip.webp", width: 640, height: 360 });
+      await act(async () =>
+        root.render(
+          <SnipCaptureCard
+            frame={{ left: 250, bottom: 120 }}
+            bounds={{ width: 300, height: 180 }}
+            document={{ path: "论文/RoFormer.pdf", title: "RoFormer", page: 5 }}
+            loadImage={async () => pixels}
+            onClose={vi.fn()}
+          />,
+        ),
+      );
+      await settle();
+      const box = host.querySelector<HTMLElement>("[role='dialog']")!;
+      expect([box.style.left, box.style.width, box.style.maxHeight]).toEqual(["8px", "284px", "164px"]);
+      expect(button("inspiration.snip.undo")).toBeDefined();
+      expect(composerButton("inspiration.add")).toBeDefined();
+    });
+
+    it("keeps the saved snip and commits the note on Escape", async () => {
       mocks.storeImage.mockResolvedValue({ path: ".workbench/灵感库附件/snip.webp", width: 640, height: 360 });
       const onClose = vi.fn();
       await snip(async () => pixels, onClose);
       await settle();
-      await act(async () => type(composer(), "写了一半"));
+      await act(async () => type(composer(), "写了一半 #测试"));
       await act(async () => void press(composer(), "Escape"));
+      await settle();
+      expect(stored()).toHaveLength(1);
+      expect(stored()[0]).toMatchObject({ text: "写了一半", tags: ["测试"] });
+      expect(mocks.storeImage).toHaveBeenCalledOnce();
       expect(onClose).toHaveBeenCalledOnce();
-      expect(mocks.disk.has(file)).toBe(false);
+    });
+
+    it("finishes a saved card once even when save and close are both pressed", async () => {
+      mocks.storeImage.mockResolvedValue({ path: "snip.webp", width: 640, height: 360 });
+      const close = vi.fn();
+      await snip(async () => pixels, close);
+      await settle();
+      await act(async () => {
+        composerButton("inspiration.add")!.click();
+        byLabel<HTMLButtonElement>("inspiration.snip.close").click();
+        button("inspiration.snip.undo")!.click();
+      });
+      await settle();
+      expect(close).toHaveBeenCalledOnce();
+      expect(stored()).toHaveLength(1);
+    });
+
+    it("commits edits with the close button instead of creating another item", async () => {
+      mocks.storeImage.mockResolvedValue({ path: "snip.webp", width: 640, height: 360 });
+      const close = vi.fn();
+      await snip(async () => pixels, close);
+      await settle();
+      const [initial] = stored();
+      await act(async () => type(composer(), "只点关闭"));
+      await act(async () => byLabel<HTMLButtonElement>("inspiration.snip.close").click());
+      await settle();
+      expect(close).toHaveBeenCalledOnce();
+      expect(stored()).toHaveLength(1);
+      expect(stored()[0]).toMatchObject({ id: initial.id, text: "只点关闭" });
+    });
+
+    it("finishes the initial save even if the reader dismisses the card while rendering", async () => {
+      mocks.storeImage.mockResolvedValue({ path: "snip.webp", width: 640, height: 360 });
+      let finish!: (image: Blob) => void;
+      const pending = new Promise<Blob>((resolve) => (finish = resolve));
+      await snip(() => pending, vi.fn());
+      await act(async () => root.render(null));
+      finish(pixels);
+      await settle();
+      expect(stored()).toHaveLength(1);
+      expect(stored()[0].source?.page).toBe(5);
+    });
+
+    it("allows a one-click undo without deleting any other notes", async () => {
+      mocks.disk.set(file, serializeInspirations([card({ text: "原灵感" })]));
+      mocks.storeImage.mockResolvedValue({ path: "snip.webp", width: 640, height: 360 });
+      const close = vi.fn();
+      await snip(async () => pixels, close);
+      await settle();
+      expect(stored()).toHaveLength(2);
+      await act(async () => type(composer(), "撤销前的字"));
+      await act(async () => {
+        button("inspiration.snip.undo")!.click();
+        button("inspiration.snip.undo")!.click();
+        byLabel<HTMLButtonElement>("inspiration.snip.close").click();
+      });
+      await settle();
+      expect(close).toHaveBeenCalledOnce();
+      expect(stored().map((item) => item.text)).toEqual(["原灵感"]);
+    });
+
+    it("stores only one snip in StrictMode and flushes a note when the card disappears", async () => {
+      mocks.storeImage.mockResolvedValue({ path: "snip.webp", width: 640, height: 360 });
+      const load = vi.fn(async () => pixels);
+      await act(async () =>
+        root.render(
+          <StrictMode>
+            <SnipCaptureCard
+              frame={{ left: 200, bottom: 180 }}
+              bounds={{ width: 800, height: 600 }}
+              document={{ path: "论文/RoFormer.pdf", title: "RoFormer", page: 5 }}
+              loadImage={load}
+              onClose={vi.fn()}
+            />
+          </StrictMode>,
+        ),
+      );
+      await settle();
+      expect(load).toHaveBeenCalledOnce();
+      expect(mocks.storeImage).toHaveBeenCalledOnce();
+      expect(stored()).toHaveLength(1);
+      await act(async () => type(composer(), "再截一张"));
+      await act(async () => root.render(null));
+      await settle();
+      expect(stored().map((item) => item.text)).toEqual(["再截一张"]);
     });
 
     it("says why and closes when the region can't be turned into an image", async () => {
@@ -951,6 +1416,93 @@ describe("InspirationPage", () => {
     });
   });
 
+  it.each([
+    ["D:/论文存档/Edge 阅读 #2.PDF", "D:/论文存档/Edge 阅读 #2.PDF"],
+    ["文献/论文.pdf", "C:/Research/文献/论文.pdf"],
+  ])("opens the PDF screenshot's title, page and detail at the saved page: %s", async (ref, expected) => {
+    const { open } = await import("@tauri-apps/plugin-shell");
+    const { ResearchFolder } = await import("./ResearchFolder");
+    const real = await vi.importActual<typeof import("./ResearchFolder")>("./ResearchFolder");
+    const resolve = vi
+      .spyOn(ResearchFolder, "toAbsolute")
+      .mockImplementation((path) => real.ResearchFolder.toAbsolute(path, "C:/Research"));
+    try {
+      const source = { kind: "pdf" as const, ref, title: "Edge 阅读", page: 17 };
+      mocks.disk.set(
+        file,
+        serializeInspirations([
+          card({ text: "", source, images: [{ path: "snip.webp", width: 640, height: 360, alt: "" }] }),
+          card({ id: "b", text: "其他灵感" }),
+        ]),
+      );
+      await render();
+      const [screenshot] = cards();
+      const title = (scope: HTMLElement) => scope.querySelector<HTMLElement>("b[title='Edge 阅读']")!;
+      const jump = (scope: HTMLElement) => scope.querySelector("svg.lucide-external-link")!.closest("button")!;
+      await act(async () => screenshot.querySelector<HTMLButtonElement>("p button")!.click());
+      await act(async () => title(screenshot).click());
+      expect(jump(screenshot).textContent).toContain("inspiration.page 17");
+      await act(async () => jump(screenshot).click());
+      expect(byLabel("inspiration.detail")).toBeNull();
+      await act(async () => screenshot.click());
+      const detail = byLabel("inspiration.detail");
+      await act(async () => title(detail).click());
+      await act(async () => jump(detail).click());
+      expect(mocks.openDocument).toHaveBeenCalledTimes(5);
+      for (let n = 1; n <= 5; n++) {
+        expect(mocks.openDocument).toHaveBeenNthCalledWith(n, expected, { pdf: { page: 17 } });
+      }
+      await act(async () =>
+        screenshot.querySelector<HTMLButtonElement>("button[title='inspiration.filterBySource']")!.click(),
+      );
+      expect(cards()).toHaveLength(1);
+      expect(mocks.openDocument).toHaveBeenCalledTimes(5);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      resolve.mockRestore();
+    }
+  });
+
+  it("passes only a single corresponding desktop screenshot's OCR to a pageless PDF without editing the card", async () => {
+    const source = { kind: "pdf" as const, ref: "D:/外部文件/实验论文.pdf", title: "实验论文" };
+    const path = ".workbench/灵感库附件/" + "a".repeat(32) + ".png";
+    const image = { path, width: 640, height: 360, alt: "这 是 用 于 验 证 的 论 文 图，\n展示芯片架构与数据通路" };
+    const raw = serializeInspirations([card({ text: "", source, images: [image] })]);
+    mocks.disk.set(file, raw);
+    await render();
+    await act(async () => cards()[0].querySelector<HTMLElement>("b[title='实验论文']")!.click());
+    await vi.waitFor(() =>
+      expect(mocks.openDocument).toHaveBeenCalledWith(source.ref, {
+        pdfScreenshot: ["这是用于验证的论文图", "展示芯片架构与数据通"],
+      }),
+    );
+    expect(mocks.disk.get(file)).toBe(raw);
+    await openInspirationSource(source, { ...image, alt: "第 12 页" });
+    expect(mocks.openDocument).toHaveBeenLastCalledWith(source.ref, undefined);
+    await openInspirationSource(source, { ...image, path: "普通图片.png" });
+    expect(mocks.openDocument).toHaveBeenLastCalledWith(source.ref, undefined);
+    await openInspirationSource({ ...source, page: 6 }, image);
+    expect(mocks.openDocument).toHaveBeenLastCalledWith(source.ref, { pdf: { page: 6 } });
+  });
+
+  it("uses a linked image's OCR only for the PDF it actually came from", async () => {
+    const source = { kind: "pdf" as const, ref: "论文/实验.pdf", title: "实验" };
+    const image = {
+      path: "a.webp",
+      alt: "",
+      ocr: "这是用于验证的论文图，展示芯片架构与数据通路",
+      width: 640,
+      height: 360,
+      source,
+    };
+    await openInspirationSource(source, image);
+    expect(mocks.openDocument).toHaveBeenLastCalledWith(source.ref, {
+      pdfScreenshot: ["这是用于验证的论文图", "展示芯片架构与数据通"],
+    });
+    await openInspirationSource({ ...source, ref: "论文/对照.pdf" }, image);
+    expect(mocks.openDocument).toHaveBeenLastCalledWith("论文/对照.pdf", undefined);
+  });
+
   it("opens a PDF or note source only when the file really is one, never hands other files to the system", async () => {
     await openInspirationSource({ kind: "pdf", ref: "论文/attention.pdf", title: "", page: 3 });
     expect(mocks.openDocument).toHaveBeenCalledWith("论文/attention.pdf", { pdf: { page: 3 } });
@@ -959,6 +1511,9 @@ describe("InspirationPage", () => {
       { kind: "pdf" as const, ref: "/System/Applications/Calculator.app", title: "Attention is all you need" },
       { kind: "markdown" as const, ref: "C:\\Windows\\System32\\calc.exe", title: "笔记" },
       { kind: "pdf" as const, ref: "笔记/想法.md", title: "" },
+      { kind: "pdf" as const, ref: "D:/论文/封面.pdf.exe", title: "论文" },
+      { kind: "pdf" as const, ref: "https://example.com/fake.pdf", title: "网页" },
+      { kind: "pdf" as const, ref: "file:///D:/论文/封面.pdf", title: "未解析地址" },
     ]) {
       await expect(openInspirationSource(source)).rejects.toThrow("inspiration.badSource");
     }

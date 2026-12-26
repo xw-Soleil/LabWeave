@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cardLook } from "@/core/research/CardLook";
+import { renderBoardPicture } from "@/core/research/ImageLabel";
+import { getTextSize } from "@/utils/font";
 import { Color, mixColors, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 const settings = vi.hoisted(() => ({ protectingPrivacy: false, ignoreTextNodeTextRenderLessThanFontSize: 0 }));
@@ -42,12 +44,13 @@ function fixture(
     },
     textRenderer: {
       layoutClampedLines: (text: string) => [text],
+      renderTextFromCenter: vi.fn(),
       renderClampedMultiLineText: vi.fn(),
       renderText: vi.fn(),
       renderFittedText: vi.fn(),
     },
     sectionMethods: { isEntityCoveredByBigTitleSection: () => false },
-    shapeRenderer: { renderRect: vi.fn(), renderResizeArrow: vi.fn() },
+    shapeRenderer: { renderRect: vi.fn() },
     collisionBoxRenderer: { render: vi.fn() },
     imageRenderer: { renderImageElement: vi.fn() },
     canvas: {
@@ -77,7 +80,7 @@ function fixture(
     captionRectangle: undefined as Rectangle | undefined,
     rectangle: new Rectangle(Vector.getZero(), new Vector(240, 340)),
     color: Color.Transparent,
-    collisionBox: { isContainsPoint: () => false },
+    collisionBox: { isContainsPoint: () => false, getRectangle: (): Rectangle => card.rectangle },
   };
   return { project, card, look: cardLook(project.stageStyleManager.currentStyle, Color.Transparent) };
 }
@@ -96,6 +99,34 @@ const writesNothing = ({ textRenderer }: Fixture["project"]) =>
   [textRenderer.renderText, textRenderer.renderFittedText, textRenderer.renderClampedMultiLineText].every(
     (render) => render.mock.calls.length === 0,
   );
+
+describe("pasted and SVG pictures", () => {
+  it.each(["bitmap", "svg"])("puts a %s title inside one selected card, above the original image", (kind) => {
+    const { project, card, look } = fixture("pdf");
+    const picture = {
+      ...(kind === "bitmap" && { isBackground: false }),
+      imageLabel: "睡眠结构",
+      imageLabelCorner: "topLeft",
+      collisionBox: card.collisionBox,
+      isSelected: true,
+    };
+    const paint = vi.fn();
+    renderBoardPicture(project as never, picture as never, paint);
+    expect(paint).toHaveBeenCalledOnce();
+    const [frame] = ground(project, look);
+    const [[text, center, size]] = project.textRenderer.renderTextFromCenter.mock.calls;
+    expect(text).toBe("睡眠结构");
+    expect(size).toBe(32);
+    expect(center.y - size / 2).toBeGreaterThan(frame.top);
+    expect(center.y + size / 2).toBeLessThan(card.rectangle.top);
+    expect(center.x - getTextSize(text, size).x / 2).toBeGreaterThan(frame.left);
+    expect(frame.left).toBe(card.rectangle.left);
+    expect(frame.right).toBe(card.rectangle.right);
+    expect(frame.bottom).toBeCloseTo(card.rectangle.bottom);
+    expect(project.collisionBoxRenderer.render.mock.calls[0][0].getRectangle()).toEqual(frame);
+    expect(project.shapeRenderer.renderRect.mock.calls.map(([rect]) => rect)).not.toContainEqual(card.rectangle);
+  });
+});
 
 describe("PDF cover cards", () => {
   beforeEach(() => {
@@ -310,32 +341,33 @@ describe("PDF quote cards", () => {
     expect(region.project.textRenderer.renderClampedMultiLineText).not.toHaveBeenCalled();
   });
 
-  it("draws a corner resize handle only on selected PDF boxed-region cards", () => {
-    const regionRect = new Rectangle(new Vector(100, 50), new Vector(300, 200));
-    const region = quote({
-      attachmentId: "img",
-      excerpt: "",
-      bitmap: { width: 300, height: 200 },
+  it("draws a normal-sized title inside the same frame as the PDF crop and outlines them together", () => {
+    const { project, card, look } = quote({
+      attachmentId: "figure",
       isSelected: true,
-      canResize: true,
-      rectangle: regionRect,
-      getResizeHandleRect: () =>
-        new Rectangle(new Vector(regionRect.right - 25, regionRect.bottom - 25), new Vector(25, 25)),
+      bitmap: { width: 100, height: 150 },
+      canCaption: true,
+      imageLabel: "实验组",
+      imageLabelCorner: "bottomRight",
     });
-    renderFileCard(region.project as never, region.card as never);
-    expect(region.project.shapeRenderer.renderResizeArrow).toHaveBeenCalledOnce();
-
-    const ordinaryImage = quote({
-      fileKind: "image",
-      pdfPage: 0,
-      attachmentId: "img",
-      excerpt: "",
-      bitmap: { width: 300, height: 200 },
-      isSelected: true,
-      canResize: false,
-    });
-    renderFileCard(ordinaryImage.project as never, ordinaryImage.card as never);
-    expect(ordinaryImage.project.shapeRenderer.renderResizeArrow).not.toHaveBeenCalled();
+    project.textRenderer.layoutClampedLines = (text: string) => [text];
+    renderFileCard(project as never, card as never);
+    const label = project.textRenderer.renderTextFromCenter;
+    expect(label).toHaveBeenCalledOnce();
+    const [text, center, size] = label.mock.calls[0];
+    expect(text).toBe("实验组");
+    expect(center.x).toBeGreaterThan(card.rectangle.center.x);
+    expect(size).toBe(32);
+    expect(center.y - size / 2).toBeGreaterThan(card.rectangle.bottom);
+    const [frame] = ground(project, look);
+    expect(frame.left).toBe(card.rectangle.left);
+    expect(frame.right).toBe(card.rectangle.right);
+    expect(frame.top).toBe(card.rectangle.top);
+    expect(center.x + getTextSize(text, size).x / 2).toBeLessThan(frame.right);
+    expect(frame.bottom).toBeGreaterThan(center.y + size / 2);
+    expect(project.collisionBoxRenderer.render.mock.calls[0][0].getRectangle()).toEqual(frame);
+    expect(label.mock.invocationCallOrder[0]).toBeGreaterThan(project.canvas.ctx.clip.mock.invocationCallOrder[0]);
+    expect(label.mock.invocationCallOrder[0]).toBeLessThan(project.canvas.ctx.restore.mock.invocationCallOrder[0]);
   });
 
   it("draws a picture and its caption as one card, leaves the picture free of labels, and outlines both together", () => {
@@ -350,7 +382,6 @@ describe("PDF quote cards", () => {
       bitmap: { width: 300, height: 200 },
       caption: "Figure 2: accuracy",
       isSelected: true,
-      canResize: false,
       canCaption: true,
       rectangle: picture,
       captionRectangle: captionArea,

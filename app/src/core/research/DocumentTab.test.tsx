@@ -161,6 +161,18 @@ describe("document tab actions", () => {
     expect(new DocumentTab("/r/renamed.pdf", "pdf").pdfLocation).toEqual({ page: 2, scale: 1.25 });
   });
 
+  it("opens an external screenshot's PDF locally at its page, including when already open", async () => {
+    const file = "D:/论文存档/Edge 阅读 #2.PDF";
+    const first = (await openDocumentFile(file, { pdf: { page: 17 } }))!;
+    expect(first.path.toLowerCase()).toBe(file.toLowerCase());
+    expect(first.kind).toBe("pdf");
+    expect(first.pdfLocation.page).toBe(17);
+    expect(await openDocumentFile(file, { pdf: { page: 8 } })).toBe(first);
+    expect(first.pdfTarget).toEqual({ page: 8 });
+    expect(mocks.registerRoot).not.toHaveBeenCalled();
+    expect(mocks.open).not.toHaveBeenCalled();
+  });
+
   it("opens an authorized noncurrent document without depending on the current project's disk", async () => {
     mocks.registerRoot.mockRejectedValue(new Error("current disk missing"));
     expect(await openDocumentFile("/other/a.md")).toBeInstanceOf(DocumentTab);

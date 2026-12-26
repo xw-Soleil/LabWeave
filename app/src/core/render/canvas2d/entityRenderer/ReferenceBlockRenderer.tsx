@@ -99,7 +99,7 @@ export class ReferenceBlockRenderer {
       }
     }
 
-    // 然后渲染选中效果和缩放控制点，确保显示在图片上方
+    // 然后渲染选中效果，确保显示在图片上方
     // 选中状态
     if (referenceBlockNode.isSelected) {
       this.project.collisionBoxRenderer.render(
@@ -118,26 +118,6 @@ export class ReferenceBlockRenderer {
         bottomCenter,
         10 * this.project.camera.currentScale,
         this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      );
-
-      // 渲染右下角缩放控制点
-      const resizeHandleRect = referenceBlockNode.getResizeHandleRect();
-      const viewResizeHandleRect = new Rectangle(
-        this.project.renderer.transformWorld2View(resizeHandleRect.location),
-        resizeHandleRect.size.multiply(this.project.camera.currentScale),
-      );
-      this.project.shapeRenderer.renderRect(
-        viewResizeHandleRect,
-        this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2 * this.project.camera.currentScale,
-        8 * this.project.camera.currentScale,
-      );
-      // 渲染箭头指示
-      this.project.shapeRenderer.renderResizeArrow(
-        viewResizeHandleRect,
-        this.project.stageStyleManager.currentStyle.StageObjectBorder,
-        2 * this.project.camera.currentScale,
       );
     }
   }

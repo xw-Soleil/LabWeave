@@ -146,6 +146,8 @@ describe("ImageNode 90-degree rotation", () => {
         {
           uuid: "img-a",
           attachmentId: "att-orig",
+          imageLabel: "实验组",
+          imageLabelCorner: "bottomRight",
           scale: 5,
           collisionBox: new CollisionBox([new Rectangle(new Vector(100, 50), new Vector(100, 50))]),
         },
@@ -202,7 +204,7 @@ describe("ImageNode 90-degree rotation", () => {
     // 转过以后再缩放，宽高比是转好以后的
     nodeA.scaleUpdate(1);
     expect(nodeA.rectangle.size).toEqual(new Vector(60, 120));
-    nodeA.resizeHandle(new Vector(-10, 0));
+    nodeA.resizeTo(new Vector(50, 120), { x: 1, y: 0 });
     expect(nodeA.rectangle.size).toEqual(new Vector(50, 100));
 
     // 存盘再开：图片解码出来以后还是转好的大小和位置
@@ -213,6 +215,8 @@ describe("ImageNode 90-degree rotation", () => {
     ];
     await vi.waitFor(() => expect(reopened[0].state).toBe("success"));
     expect(reopened[0].rotation).toBe(90);
+    expect(reopened[0]).toMatchObject({ imageLabel: "实验组", imageLabelCorner: "bottomRight" });
+    expect(reopened[1].imageLabel).toBe("");
     expect(reopened[0].rectangle.size).toEqual(new Vector(50, 100));
     expect(reopened[0].geometryCenter).toEqual(centerBefore);
     expect(reopened[2].targetRectangleRate).toEqual(new Vector(0.7, 0.6));
@@ -229,6 +233,7 @@ describe("ImageNode 90-degree rotation", () => {
     for (let turn = 0; turn < 4; turn++) project.historyManager.undo();
     const [restoredA, , restoredEdge] = project.stage as [ImageNode, ImageNode, LineEdge];
     expect(restoredA.rotation).toBe(0);
+    expect(restoredA.imageLabel).toBe("实验组");
     expect(restoredA.rectangle.location).toEqual(new Vector(100, 50));
     expect(restoredA.rectangle.size).toEqual(new Vector(100, 50));
     expect(restoredEdge.targetRectangleRate).toEqual(new Vector(0.6, 0.3));
@@ -240,11 +245,16 @@ describe("ImageNode 90-degree rotation", () => {
       vi.fn(async () => ({ width: 20, height: 10, close: vi.fn() })),
     );
     const project = { addAttachment: vi.fn(), attachments: new Map([["image", new Blob(["image"])]]) };
-    const [{ rotation, ...before }] = serialize([new ImageNode(project as never, { attachmentId: "image" })]);
+    const [{ rotation, imageLabel, imageLabelCorner, ...before }] = serialize([
+      new ImageNode(project as never, { attachmentId: "image" }),
+    ]);
     expect(rotation).toBe(0);
+    expect(imageLabel).toBe("");
+    expect(imageLabelCorner).toBe("topLeft");
     const [node] = deserialize([before], project) as [ImageNode];
     await vi.waitFor(() => expect(node.state).toBe("success"));
     expect(node.rotation).toBe(0);
+    expect(node).toMatchObject({ imageLabel: "", imageLabelCorner: "topLeft" });
     expect(node.rectangle.size).toEqual(new Vector(20, 10));
   });
 });

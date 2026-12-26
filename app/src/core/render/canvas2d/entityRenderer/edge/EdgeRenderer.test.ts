@@ -20,29 +20,32 @@ vi.mock("@/core/stage/stageObject/entity/Section", () => ({ Section: class {} })
 
 import { EdgeRenderer } from "./EdgeRenderer";
 
-it("draws the default arrow as two strokes meeting at the tip, on the board and in exported SVG", () => {
+it.each([8, 16, 48])("draws a filled swallowtail of size %i on the board and in SVG", (size) => {
   const draw = vi.fn();
   const renderer = new EdgeRenderer({
-    camera: { currentScale: 1 },
     renderer: { transformWorld2View: (value: Vector) => value },
-    canvas: { ctx: { save: vi.fn(), restore: vi.fn() } },
-    curveRenderer: { renderSolidLineMultiple: draw },
+    shapeRenderer: { renderPolygonAndFill: draw },
   } as never);
   const tip = new Vector(100, 50);
-  renderer.renderArrowHead(tip, new Vector(1, 0), 16, Color.Black);
-  const [[one, middle, other]] = draw.mock.calls[0] as [Vector[]];
-  expect(middle).toEqual(tip);
-  expect(one.x).toBeLessThan(tip.x);
-  expect(other.x).toBeCloseTo(one.x);
-  expect(one.y - tip.y).toBeCloseTo(tip.y - other.y);
-  expect(Math.abs(one.y - tip.y)).toBeGreaterThan(4);
+  const direction = new Vector(1, 0);
+  renderer.renderArrowByType(tip, Vector.getZero(), direction, size, Color.Black, "default", size / 8);
+  const [points, fill, , strokeWidth] = draw.mock.calls[0] as [Vector[], Color, Color, number];
+  expect(fill).toBe(Color.Black);
+  expect(strokeWidth).toBe(0);
+  expect(points).toHaveLength(4);
+  const [head, upper, notch, lower] = points;
+  expect(head).toEqual(tip);
+  expect(upper.x).toBeCloseTo(tip.x - size * Math.cos(Math.PI / 12));
+  expect(upper.y).toBeCloseTo(tip.y - size * Math.sin(Math.PI / 12));
+  expect(notch).toEqual(new Vector(tip.x - size / 2, tip.y));
+  expect(lower.x).toBeCloseTo(upper.x);
+  expect(lower.y - tip.y).toBeCloseTo(tip.y - upper.y);
 
-  const svg = renderer.generateArrowHeadSvg(tip, new Vector(1, 0), 16, Color.Black) as ReactElement<{
+  const svg = renderer.generateArrowHeadSvg(tip, direction, size, Color.Black) as ReactElement<{
     points: string;
     fill: string;
   }>;
-  expect(svg.props.fill).toBe("none");
-  const [first, second] = svg.props.points.split(" ");
-  expect(second).toBe("100.0,50.0");
-  expect(first).toBe(`${one.x.toFixed(1)},${one.y.toFixed(1)}`);
+  expect(svg.type).toBe("polygon");
+  expect(svg.props.fill).toBe(fill.toString());
+  expect(svg.props.points).toBe(points.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "));
 });

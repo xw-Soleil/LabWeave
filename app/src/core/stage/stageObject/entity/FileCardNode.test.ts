@@ -23,6 +23,7 @@ vi.mock("@/core/service/Settings", () => ({
     historySize: 20,
     showDebug: false,
     viewerMode: false,
+    mouseLeftMode: "selectAndMove",
     watch: (_key: string, callback: (value: string) => void) => {
       callback("timeEfficient");
       return vi.fn();
@@ -34,6 +35,8 @@ vi.mock("@/core/stage/stageObject/tools/entityDetailsManager", () => ({ DetailsM
 import { buildAiSidecar } from "@/core/research/AiSidecarBuilder";
 import { InputElement } from "@/core/render/domElement/inputElement";
 import { editImageCardCaption } from "@/core/research/ImageCardCaption";
+import { editImageLabel, imageLabelLayout, pictureBounds, setImageLabelCorner } from "@/core/research/ImageLabel";
+import { Settings } from "@/core/service/Settings";
 import { diffItems, sidecarItems } from "@/core/research/ProjectRecord";
 import { ControllerEntityResizeClass } from "@/core/service/controlService/controller/concrete/ControllerEntityResize";
 import { HistoryManager } from "@/core/stage/stageManager/StageHistoryManager";
@@ -129,6 +132,8 @@ describe("FileCardNode serialization", () => {
       excerpt: "",
       pageCount: 0,
       caption: "",
+      imageLabel: "",
+      imageLabelCorner: "topLeft",
       pdfPage: 0,
       pdfAnnotation: "",
       details: [],
@@ -154,7 +159,7 @@ describe("FileCardNode serialization", () => {
   });
 });
 
-it("writes the caption under the picture, grows with the text, and keeps hand-placed edge ends on the picture", async () => {
+function captionBoard() {
   const board = {
     ...project,
     camera: { currentScale: 2, stopImmediately: vi.fn() },
@@ -168,6 +173,181 @@ it("writes the caption under the picture, grows with the text, and keeps hand-pl
     inputElement: null as unknown as InputElement,
   };
   board.inputElement = new InputElement(board as never);
+  return board;
+}
+
+it("keeps the title editor inside the card without changing the bitmap, caption or source", async () => {
+  const board = captionBoard();
+  const card = new FileCardNode(board as never, {
+    fileKind: "pdf",
+    pdfPage: 2,
+    attachmentId: "figure",
+    caption: "文献出处",
+    sourcePath: "paper.pdf",
+  });
+  card.setCaption(card.caption);
+  const rect = card.collisionBox.getRectangle().clone();
+  const edit = async (text: string, key: string) => {
+    const editing = editImageLabel(board as never, card);
+    const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="imageLabel.hint"]')!;
+    expect(input.maxLength).toBe(80);
+    const top = parseFloat(input.style.top);
+    const height = parseFloat(input.style.height);
+    expect(top + height <= rect.top * 2 + 20 || top >= rect.bottom * 2 + 20).toBe(true);
+    const preview = imageLabelLayout(board as never, card)!;
+    expect(preview.cardRect.left).toBe(rect.left);
+    expect(preview.cardRect.right).toBe(rect.right);
+    if (top >= rect.bottom * 2 + 20) expect(preview.cardRect.top).toBe(rect.top);
+    else expect(preview.cardRect.bottom).toBeCloseTo(rect.bottom);
+    expect(preview.cardRect.top * 2 + 20).toBeLessThan(top);
+    expect(preview.cardRect.bottom * 2 + 20).toBeGreaterThan(top + height);
+    expect(preview.lines).toHaveLength(0);
+    expect(board.controller.isCameraLocked).toBe(true);
+    input.value = text;
+    input.dispatchEvent(new Event("input"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true }));
+    expect(input.isConnected).toBe(true);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key }));
+    await editing;
+    expect(input.isConnected).toBe(false);
+    expect(board.controller.isCameraLocked).toBe(false);
+  };
+  await edit("  模型 A\n准确率 ", "Enter");
+  expect(card.imageLabel).toBe("模型 A 准确率");
+  await edit("取消修改", "Escape");
+  expect(card.imageLabel).toBe("模型 A 准确率");
+  expect(board.historyManager.recordStep).toHaveBeenCalledOnce();
+  setImageLabelCorner(board as never, card, "bottomRight");
+  setImageLabelCorner(board as never, card, "bottomRight");
+  expect(board.historyManager.recordStep).toHaveBeenCalledTimes(2);
+  expect(card.collisionBox.getRectangle()).toEqual(rect);
+  const [reopened] = deserialize(structuredClone(serialize([card])), board) as FileCardNode[];
+  expect(reopened).toMatchObject({
+    imageLabel: "模型 A 准确率",
+    imageLabelCorner: "bottomRight",
+    caption: "文献出处",
+    pdfPage: 2,
+    sourcePath: "paper.pdf",
+  });
+  await edit("", "Enter");
+  expect(imageLabelLayout(board as never, card)).toBeUndefined();
+  expect(card.caption).toBe("文献出处");
+  expect(board.historyManager.recordStep).toHaveBeenCalledTimes(3);
+});
+
+it("undoes and redoes a label change independently of the image", async () => {
+  const board = {
+    ...captionBoard(),
+    stage: [] as FileCardNode[],
+    projectState: 0,
+    emit: vi.fn(),
+    stageManager: { updateReferences: vi.fn() },
+    historyManager: null as unknown as HistoryManager,
+  };
+  const image = new FileCardNode(board as never, { fileKind: "image", attachmentId: "chart", imageLabel: "甲" });
+  board.stage.push(image);
+  board.historyManager = new HistoryManager(board as never);
+  const editing = editImageLabel(board as never, image);
+  const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="imageLabel.hint"]')!;
+  input.value = "乙";
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  await editing;
+  expect(board.stage[0].imageLabel).toBe("乙");
+  board.historyManager.undo();
+  expect(board.stage[0]).toMatchObject({ imageLabel: "甲", attachmentId: "chart" });
+  board.historyManager.redo();
+  expect(board.stage[0]).toMatchObject({ imageLabel: "乙", attachmentId: "chart" });
+});
+
+it.each(["topLeft", "topRight", "bottomLeft", "bottomRight"] as const)(
+  "keeps the editor within the width of a narrow picture when aligned to %s",
+  async (imageLabelCorner) => {
+    const board = captionBoard();
+    const bounds = new Rectangle(new Vector(100, 120), new Vector(60, 80));
+    const card = new FileCardNode(board as never, {
+      fileKind: "image",
+      imageLabelCorner,
+      collisionBox: new CollisionBox([bounds]),
+    });
+    const edit = editImageLabel(board as never, card);
+    const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="imageLabel.hint"]')!;
+    const { cardRect } = imageLabelLayout(board as never, card)!;
+    const left = parseFloat(input.style.left);
+    expect(left).toBeGreaterThanOrEqual(bounds.left * 2 + 10);
+    expect(left + parseFloat(input.style.width)).toBeLessThanOrEqual(bounds.right * 2 + 10);
+    expect(cardRect.width).toBe(bounds.width);
+    if (imageLabelCorner.startsWith("top")) expect(cardRect.bottom).toBeCloseTo(bounds.bottom);
+    else expect(cardRect.top).toBe(bounds.top);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await edit;
+    expect(imageLabelLayout(board as never, card)).toBeUndefined();
+    expect(board.historyManager.recordStep).not.toHaveBeenCalled();
+  },
+);
+
+it("grows only toward the title and keeps the bitmap and caption at their original positions", () => {
+  const board = captionBoard();
+  const card = new FileCardNode(board as never, { fileKind: "image", imageLabel: "信号" });
+  card.setCaption("图下说明");
+  card.bitmap = { width: 100, height: 200 } as ImageBitmap;
+  const area = pictureBounds(card);
+  const original = card.collisionBox.getRectangle().clone();
+  expect(area.width).toBeLessThan(card.rectangle.width);
+  expect(area.center).toEqual(card.rectangle.center);
+  for (const corner of ["topLeft", "topRight", "bottomLeft", "bottomRight"] as const) {
+    card.imageLabelCorner = corner;
+    const { rect, cardRect, size, lines } = imageLabelLayout(board as never, card)!;
+    expect(size).toBe(32);
+    expect(cardRect.left).toBe(original.left);
+    expect(cardRect.right).toBe(original.right);
+    expect(rect.width).toBe(original.width);
+    expect(card.collisionBox.getRectangle()).toEqual(original);
+    expect(pictureBounds(card)).toEqual(area);
+    expect(card.connectionRectangleAt(Vector.same(0.5))).toEqual(cardRect);
+    expect(card.connectionRectangleAt(new Vector(0.3, 0.7))).toEqual(card.rectangle);
+    const center = lines[0].center;
+    if (corner.startsWith("top")) {
+      expect(cardRect.bottom).toBeCloseTo(original.bottom);
+      expect(rect.bottom).toBeCloseTo(original.top);
+      expect(center.y + size / 2).toBeLessThan(original.top);
+    } else {
+      expect(cardRect.top).toBe(original.top);
+      expect(rect.top).toBe(original.bottom);
+      expect(center.y - size / 2).toBeGreaterThan(original.bottom);
+    }
+    expect(center.x < area.center.x).toBe(corner.endsWith("Left"));
+  }
+  card.resizeTo(new Vector(2000, 1200), { x: 1, y: 1 });
+  expect(imageLabelLayout(board as never, card)!.size).toBe(32);
+  Settings.protectingPrivacy = true;
+  try {
+    expect(imageLabelLayout(board as never, card)).toBeUndefined();
+  } finally {
+    Settings.protectingPrivacy = false;
+  }
+});
+
+it("wraps a long title within the picture instead of making the frame wider", () => {
+  const board = captionBoard();
+  const layout = vi.fn(() => ["信号", "对比…"]);
+  board.textRenderer.layoutClampedLines = layout;
+  const image = new FileCardNode(board as never, {
+    fileKind: "image",
+    imageLabel: "信号对比及处理过程",
+    imageLabelCorner: "topRight",
+    collisionBox: new CollisionBox([new Rectangle(new Vector(30, 50), new Vector(150, 200))]),
+  });
+  const { cardRect, lines, size } = imageLabelLayout(board as never, image)!;
+  expect(layout).toHaveBeenCalledWith(image.imageLabel, 32, 122, 2);
+  expect(cardRect.width).toBe(image.rectangle.width);
+  expect(cardRect.bottom).toBeCloseTo(image.rectangle.bottom);
+  expect(lines).toHaveLength(2);
+  expect(lines[0].center.y - size / 2).toBeGreaterThan(cardRect.top);
+  expect(lines[1].center.y + size / 2).toBeLessThan(image.rectangle.top);
+});
+
+it("writes the caption under the picture, grows with the text, and keeps hand-placed edge ends on the picture", async () => {
+  const board = captionBoard();
   const original = new Rectangle(new Vector(30, 40), new Vector(300, 160));
   const card = new FileCardNode(board as never, { fileKind: "image", collisionBox: new CollisionBox([original]) });
   // 没写说明：卡片就是图本身，下面什么都没有
@@ -252,8 +432,8 @@ describe("image card size", () => {
   });
 });
 
-describe("PDF boxed-region card resize", () => {
-  it("only resizes PDF excerpt cards with an image attachment, preserving aspect ratio and min size", () => {
+describe("card resize", () => {
+  it("keeps the shape of picture cards and lets the other cards take any size above a minimum", () => {
     const region = new FileCardNode(project as never, {
       fileKind: "pdf",
       pdfPage: 3,
@@ -261,15 +441,18 @@ describe("PDF boxed-region card resize", () => {
       attachmentId: "box-img",
       collisionBox: new CollisionBox([new Rectangle(new Vector(40, 50), new Vector(300, 200))]),
     });
-    expect(region.canResize).toBe(true);
+    expect(region.keepsRatio).toBe(true);
 
-    region.resizeHandle(new Vector(150, 80));
+    region.resizeTo(new Vector(450, 280), { x: 1, y: 1 });
     expect(region.rectangle.location).toEqual(new Vector(40, 50));
     expect(region.rectangle.size.x).toBeCloseTo(450);
     expect(region.rectangle.size.y).toBeCloseTo(300);
+    // 只拖下边时看高
+    region.resizeTo(new Vector(450, 100), { x: 0, y: 1 });
+    expect(region.rectangle.size.x).toBeCloseTo(150);
 
     // 往左上缩过头时，短边停在 imageMinSide（60），长宽比不变
-    region.resizeHandle(new Vector(-1000, -1000));
+    region.resizeTo(new Vector(1, 1), { x: 1, y: 1 });
     expect(region.rectangle.size.x).toBeCloseTo(90);
     expect(region.rectangle.size.y).toBeCloseTo(FileCardNode.imageMinSide);
 
@@ -287,19 +470,26 @@ describe("PDF boxed-region card resize", () => {
       attachmentId: "cover",
       collisionBox: new CollisionBox([new Rectangle(Vector.getZero(), new Vector(240, 340))]),
     });
-    const ordinaryImage = new FileCardNode(project as never, {
+    const image = new FileCardNode(project as never, {
       fileKind: "image",
       pdfPage: 0,
       attachmentId: "img-thumb",
-      collisionBox: new CollisionBox([new Rectangle(Vector.getZero(), new Vector(300, 169))]),
+      collisionBox: new CollisionBox([new Rectangle(Vector.getZero(), new Vector(300, 150))]),
     });
 
-    for (const fixed of [quote, ordinaryPdf, ordinaryImage]) {
-      const before = fixed.rectangle.size.clone();
-      expect(fixed.canResize).toBe(false);
-      fixed.resizeHandle(new Vector(100, 100));
-      expect(fixed.rectangle.size).toEqual(before);
+    for (const [card, smallest] of [
+      [quote, new Vector(140, 80)],
+      [ordinaryPdf, new Vector(140, 160)],
+    ] as const) {
+      expect(card.keepsRatio).toBe(false);
+      card.resizeTo(new Vector(500, 180), { x: 1, y: 1 });
+      expect(card.rectangle.size).toEqual(new Vector(500, 180));
+      card.resizeTo(new Vector(1, 1), { x: 1, y: 1 });
+      expect(card.rectangle.size).toEqual(smallest);
     }
+    expect(image.keepsRatio).toBe(true);
+    image.resizeTo(new Vector(400, 150), { x: 1, y: 0 });
+    expect(image.rectangle.size).toEqual(new Vector(400, 200));
   });
 
   it("persists resized dimensions, supports undo via resize controller, and does not change content fingerprint", () => {
@@ -308,11 +498,15 @@ describe("PDF boxed-region card resize", () => {
       stage: [] as FileCardNode[],
       projectState: 0,
       emit: vi.fn(),
+      camera: { currentScale: 1 },
+      controller: { setCursorName: vi.fn() },
+      sectionMethods: { isEntityCoveredByBigTitleSection: () => false },
       renderer: { transformView2World: (v: Vector) => v },
       // 卡片带着「Fluid Net · p. 6」这行说明，调大小时要按新宽度重排它
       textRenderer: { layoutClampedLines: (value: string) => value.split("\n") },
       stageManager: {
         getSelectedEntities: () => board.stage.filter((item) => item.isSelected),
+        getSelectedAssociations: () => [],
         updateReferences: vi.fn(),
       },
       historyManager: null as unknown as HistoryManager,
@@ -335,9 +529,9 @@ describe("PDF boxed-region card resize", () => {
     const beforeSidecar = buildAiSidecar({ serializedStage: serialize(board.stage), workspaceFile: "/r/board.prg" });
 
     const controller = new ControllerEntityResizeClass(board as never);
-    const handleCenter = region.getResizeHandleRect().center;
-    controller.mousedown({ button: 0, clientX: handleCenter.x, clientY: handleCenter.y } as MouseEvent);
-    controller.mousemove({ clientX: handleCenter.x + 100, clientY: handleCenter.y + 40 } as MouseEvent);
+    const corner = region.collisionBox.getRectangle().rightBottom;
+    controller.mousedown({ button: 0, clientX: corner.x, clientY: corner.y } as MouseEvent);
+    controller.mousemove({ clientX: corner.x + 100, clientY: corner.y + 40 } as MouseEvent);
     controller.mouseup({ button: 0 } as MouseEvent);
 
     expect(region.rectangle.size.x).toBeCloseTo(400);

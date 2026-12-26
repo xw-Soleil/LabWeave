@@ -23,46 +23,48 @@ export class UrlNodeRenderer {
       ),
       look,
     );
-    const titleFontSize = Renderer.FONT_SIZE * this.project.camera.currentScale;
-    const url = urlNode.url.length > 35 ? urlNode.url.slice(0, 35) + "..." : urlNode.url;
+    const scale = this.project.camera.currentScale;
+    const titleFontSize = Renderer.FONT_SIZE * scale;
+    const { titleHeight } = urlNode;
+    // 标题、网址各一行，框里放不下的省略
+    const room = urlNode.rectangle.size.x - Renderer.NODE_PADDING * 2;
     // 视野缩放过小就不渲染内部文字和分界线，标题和网址各画一条横条
     if (titleFontSize <= Settings.ignoreTextNodeTextRenderLessThanFontSize) {
       const renderBar = (text: string, top: number, fontSize: number, heading: boolean) => {
         const location = urlNode.rectangle.location.add(new Vector(Renderer.NODE_PADDING, top + Renderer.NODE_PADDING));
-        const size = new Vector(getTextSize(text, fontSize).x, fontSize);
+        const size = new Vector(Math.min(room, getTextSize(text, fontSize).x), fontSize);
         renderTextBar(this.project, new Rectangle(location, size), fontSize, look.text, heading);
       };
       renderBar(urlNode.title, 0, Renderer.FONT_SIZE, true);
-      renderBar(url, UrlNode.titleHeight, Renderer.FONT_SIZE * 0.5, false);
+      renderBar(urlNode.url, titleHeight, Renderer.FONT_SIZE * 0.5, false);
     } else {
       // 绘制标题
       if (!urlNode.isEditingTitle) {
-        this.project.textRenderer.renderText(
+        this.project.textRenderer.renderFittedText(
           urlNode.title,
           this.project.renderer.transformWorld2View(urlNode.rectangle.location.add(Vector.same(Renderer.NODE_PADDING))),
           titleFontSize,
+          // 正好放得下时，不因为取整少了一点点就省略
+          (room + 0.5) * scale,
           look.text,
         );
       }
       // 绘制分界线
       this.project.curveRenderer.renderDashedLine(
-        this.project.renderer.transformWorld2View(urlNode.rectangle.location.add(new Vector(0, UrlNode.titleHeight))),
-        this.project.renderer.transformWorld2View(
-          urlNode.rectangle.location.add(new Vector(urlNode.rectangle.size.x, UrlNode.titleHeight)),
-        ),
+        this.project.renderer.transformWorld2View(urlNode.titleRectangle.leftBottom),
+        this.project.renderer.transformWorld2View(urlNode.titleRectangle.rightBottom),
         look.text.toNewAlpha(0.35),
-        1 * this.project.camera.currentScale,
-        4 * this.project.camera.currentScale,
+        1 * scale,
+        4 * scale,
       );
       // 绘制url
-      this.project.textRenderer.renderText(
-        url,
+      this.project.textRenderer.renderFittedText(
+        urlNode.url,
         this.project.renderer.transformWorld2View(
-          urlNode.rectangle.location.add(
-            new Vector(Renderer.NODE_PADDING, UrlNode.titleHeight + Renderer.NODE_PADDING),
-          ),
+          urlNode.rectangle.location.add(new Vector(Renderer.NODE_PADDING, titleHeight + Renderer.NODE_PADDING)),
         ),
-        Renderer.FONT_SIZE * 0.5 * this.project.camera.currentScale,
+        Renderer.FONT_SIZE * 0.5 * scale,
+        room * scale,
         look.text.toNewAlpha(0.7),
       );
     }

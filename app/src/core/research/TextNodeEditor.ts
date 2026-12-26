@@ -8,7 +8,7 @@ import { Decoration, EditorView, keymap } from "@codemirror/view";
 import { Vector } from "@graphif/data-structures";
 import i18next from "i18next";
 import { continueList, HEADING_LINE_HEIGHT, HEADINGS, readLineMarks, type HeadingLevel } from "./RichTextLayout";
-import { textColorOf } from "./RichTextRenderer";
+import { textBlockPadding, textColorOf } from "./RichTextRenderer";
 import { getNameEdges, getViewInsets } from "./ViewInsets";
 
 /*
@@ -75,7 +75,7 @@ const theme = EditorView.theme({
   },
   // 折行处的空格挂在行尾，不占宽度，和画布一样
   ".cm-lineWrapping": { whiteSpace: "pre-wrap" },
-  ".cm-line": { padding: "0", position: "relative", top: "calc(-1em * var(--pg-text-drop))" },
+  ".cm-line": { padding: "0" },
   ".pg-md-h1, .pg-md-h2, .pg-md-h3": {
     fontFamily: "var(--pg-bold-font)",
     fontWeight: "bold",
@@ -88,16 +88,6 @@ const theme = EditorView.theme({
   ".pg-md-strong": { fontFamily: "var(--pg-bold-font)", fontWeight: "bold" },
   ".pg-md-mark": { fontFamily: "var(--pg-plain-font)", fontWeight: "var(--pg-plain-weight)", opacity: "0.55" },
 });
-
-/** 网页把字体的上下留白居中，画布把字身居中，同一行字在网页上低一点。这是低了几个 em，编辑层要抬回来 */
-function textDropOf(fontFamily: string) {
-  const measuring = document.createElement("canvas").getContext("2d");
-  if (!measuring) return 0;
-  measuring.font = `100px ${fontFamily}`;
-  measuring.textBaseline = "middle";
-  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = measuring.measureText("");
-  return (fontBoundingBoxAscent - fontBoundingBoxDescent) / 200;
-}
 
 /** 换行。列表里接着写下一条；空着的一条再按一下，去掉符号回到正文 */
 function breakLine(view: EditorView) {
@@ -265,7 +255,6 @@ export function openTextNodeEditor(
   };
 
   const fontFamily = resolveFontFamily(node.fontFamily, node.fontWeight);
-  const textDrop = String(textDropOf(fontFamily));
   let placed = "";
   /** 跟着框走：位置、大小、字号、颜色都从框上取 */
   const place = () => {
@@ -274,7 +263,7 @@ export function openTextNodeEditor(
     const px = (length: number) => `${length.toFixed(2)}px`;
     const width = px(node.rectangle.size.x * unit);
     const isManual = node.sizeAdjust === "manual";
-    const padding = node.getPadding();
+    const padding = textBlockPadding(node, node.getTextLayout());
     const style = {
       left: px(x),
       top: px(y),
@@ -291,7 +280,6 @@ export function openTextNodeEditor(
     const variables = {
       "--pg-box-padding": `${px(padding.y * unit)} ${px(padding.x * unit)}`,
       "--pg-box-height": px(node.rectangle.size.y * unit),
-      "--pg-text-drop": textDrop,
       "--pg-plain-font": fontFamily,
       "--pg-plain-weight": style.fontWeight,
       "--pg-bold-font": resolveFontFamily(node.fontFamily, node.getFontWeight(true)),

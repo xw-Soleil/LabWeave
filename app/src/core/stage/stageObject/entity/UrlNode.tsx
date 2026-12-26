@@ -2,6 +2,7 @@ import { Project } from "@/core/Project";
 import { Renderer } from "@/core/render/canvas2d/renderer";
 import { NodeMoveShadowEffect } from "@/core/service/feedbackService/effectEngine/concrete/NodeMoveShadowEffect";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
+import type { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { getTextSize } from "@/utils/font";
 import { Color, ProgressNumber, Vector } from "@graphif/data-structures";
@@ -15,7 +16,7 @@ import { Rectangle } from "@graphif/shapes";
  */
 @passExtraAtArg1
 @passObject
-export class UrlNode extends ConnectableEntity {
+export class UrlNode extends ConnectableEntity implements ResizeAble {
   @id
   @serializable
   uuid: string;
@@ -31,8 +32,10 @@ export class UrlNode extends ConnectableEntity {
 
   static width: number = 300;
   static height: number = 150;
-  /** 上半部分的高度 */
-  static titleHeight: number = 100;
+  /** 下面写网址那一块的高度，上面都是标题 */
+  private static readonly urlHeight = 50;
+  /** 最小能拖到多小 */
+  private static readonly minSize = new Vector(140, 110);
   /** 是否正在编辑标题 */
   _isEditingTitle: boolean = false;
   /** 鼠标是否悬浮在标题上 */
@@ -50,18 +53,22 @@ export class UrlNode extends ConnectableEntity {
   get geometryCenter(): Vector {
     return this.collisionBox.getRectangle().center;
   }
+  /** 上面标题那一块的高度 */
+  get titleHeight(): number {
+    return this.rectangle.size.y - UrlNode.urlHeight;
+  }
   /**
    * 获取上方标题部分的矩形区域
    */
   get titleRectangle(): Rectangle {
     const rect = this.rectangle;
-    return new Rectangle(rect.location, new Vector(rect.size.x, UrlNode.titleHeight));
+    return new Rectangle(rect.location, new Vector(rect.size.x, this.titleHeight));
   }
   get urlRectangle(): Rectangle {
     const rect = this.rectangle;
     return new Rectangle(
-      rect.location.add(new Vector(0, UrlNode.titleHeight)),
-      new Vector(rect.size.x, UrlNode.height - UrlNode.titleHeight),
+      rect.location.add(new Vector(0, this.titleHeight)),
+      new Vector(rect.size.x, UrlNode.urlHeight),
     );
   }
   /**
@@ -117,14 +124,28 @@ export class UrlNode extends ConnectableEntity {
   }
 
   rename(title: string): void {
+    // 自己调过大小的，改标题时不动它的大小
+    const isResized = !this.rectangle.size.equals(this.sizeForTitle());
     this.title = title;
-    this.adjustSizeByText();
+    if (!isResized) this.resize(this.sizeForTitle());
   }
 
-  private adjustSizeByText() {
-    const newSize = getTextSize(this.title, Renderer.FONT_SIZE).add(Vector.same(Renderer.NODE_PADDING).multiply(2));
-    newSize.x = Math.max(newSize.x, UrlNode.width);
-    newSize.y = Math.max(newSize.y, UrlNode.height);
-    this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), newSize);
+  private sizeForTitle(): Vector {
+    const { x, y } = getTextSize(this.title, Renderer.FONT_SIZE).add(Vector.same(Renderer.NODE_PADDING * 2));
+    return new Vector(Math.max(x, UrlNode.width), Math.max(y, UrlNode.height));
+  }
+
+  private resize(size: Vector) {
+    this.collisionBox.shapes[0] = new Rectangle(this.rectangle.location.clone(), size);
+    this.updateFatherSectionByMove();
+  }
+
+  get keepsRatio(): boolean {
+    return false;
+  }
+
+  resizeTo(size: Vector): void {
+    const { minSize } = UrlNode;
+    this.resize(new Vector(Math.max(minSize.x, size.x), Math.max(minSize.y, size.y)));
   }
 }

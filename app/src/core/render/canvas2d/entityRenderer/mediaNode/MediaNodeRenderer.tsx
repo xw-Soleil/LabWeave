@@ -261,23 +261,5 @@ export class MediaNodeRenderer {
       entity.collisionBox,
       this.project.stageStyleManager.currentStyle.CollideBoxSelected,
     );
-
-    const resizeHandleRect = entity.getResizeHandleRect();
-    const viewResizeHandleRect = new Rectangle(
-      this.project.renderer.transformWorld2View(resizeHandleRect.location),
-      resizeHandleRect.size.multiply(this.project.camera.currentScale),
-    );
-    this.project.shapeRenderer.renderRect(
-      viewResizeHandleRect,
-      this.project.stageStyleManager.currentStyle.CollideBoxSelected,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * this.project.camera.currentScale,
-      8 * this.project.camera.currentScale,
-    );
-    this.project.shapeRenderer.renderResizeArrow(
-      viewResizeHandleRect,
-      this.project.stageStyleManager.currentStyle.StageObjectBorder,
-      2 * this.project.camera.currentScale,
-    );
   }
 }

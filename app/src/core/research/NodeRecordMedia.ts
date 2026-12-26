@@ -297,6 +297,11 @@ async function chooseCheckedImages(
   return prepared;
 }
 
+/** 只选择、校验，不写磁盘。未确认的草稿可随时关闭。 */
+export function chooseProjectImages(root: string, limit: number) {
+  return chooseCheckedImages(root, undefined, desktopMedia, chooseWithDialog, limit);
+}
+
 /** 从电脑里选几张图存进项目里的 directory；项目里本来就有的直接用原来的位置 */
 export async function importProjectImages(
   root: string,
@@ -369,7 +374,7 @@ export async function pasteRecordImage(
 }
 
 /** 剪贴板里的图转成 PNG；没有图给 undefined */
-async function readClipboardPng(signal?: AbortSignal): Promise<Uint8Array | undefined> {
+export async function readClipboardPng(signal?: AbortSignal): Promise<Uint8Array | undefined> {
   aborted(signal);
   const { readImage } = await import("@tauri-apps/plugin-clipboard-manager");
   let image: Awaited<ReturnType<typeof readImage>>;

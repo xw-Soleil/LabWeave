@@ -1,8 +1,8 @@
 ---
 id: research-dark
 type: dark
-name: 科研深色
-description: 与科研浅色配对的深色主题，中性深灰，单一蓝色强调
+name: 夜幕-铂银
+description: 深灰画布、石墨色卡片与铂银色连线
 ---
 background: "#191919"
 foreground: "#e6e6e4"
@@ -38,14 +38,25 @@ sidebar-ring: "rgba(59, 142, 224, 0.7)"
 brand: "#3b8ee0"
 
 stage:
-  Background: "#1e1e1e"
-  GridNormal: "rgba(255, 255, 255, 0.15)"
-  GridHeavy: "rgba(255, 255, 255, 0.28)"
+  Background: "#191a1d"
+  GridNormal: "#343538"
+  GridHeavy: "#44454d"
   DetailsDebugText: "rgba(155, 155, 155, 0.8)"
   SelectRectangleBorder: "rgba(59, 142, 224, 0.6)"
   SelectRectangleFill: "rgba(59, 142, 224, 0.12)"
-  StageObjectBorder: "#d3d3d0"
-  NodeDetailsText: "#e6e6e4"
+  StageObjectBorder: "#ebeae8"
+  NodeDetailsText: "#ebeae8"
+  CardFill: "#2c2d32"
+  CardBorder: "#44454d"
+  CardText: "#ebeae8"
+  HeadingFill: "#32343c"
+  HeadingBorder: "#565a67"
+  HeadingText: "#f4f3ef"
+  SectionFill: "rgba(43, 44, 49, 0.5)" # 叠在画布上为 #222327，嵌套时保留层次
+  SectionBorder: "#3f4045"
+  SectionText: "#e1e3ec"
+  EdgeMain: "#cacbd2"
+  EdgeBranch: "#9598a2"
   CollideBoxSelected: "rgba(59, 142, 224, 0.6)"
   CollideBoxPreSelected: "rgba(59, 142, 224, 0.3)"
   CollideBoxPreDelete: "rgba(235, 87, 87, 0.3)"

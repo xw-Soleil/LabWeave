@@ -1,4 +1,5 @@
 import { Project } from "@/core/Project";
+import { automaticImageEndpoint, boundsWithImageLabel, type ImageLabelCorner } from "@/core/research/ImageLabel";
 import {
   imageRotationOf,
   isSideways,
@@ -8,7 +9,11 @@ import {
   type Rotate90Direction,
 } from "@/core/research/ImageRotation";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
-import { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import {
+  widthKeepingRatio,
+  type ResizeAble,
+  type ResizeHandle,
+} from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { Edge } from "@/core/stage/stageObject/association/Edge";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Settings } from "@/core/service/Settings";
@@ -27,6 +32,8 @@ type ImageNodeOptions = {
   scale?: number;
   isBackground?: boolean;
   rotation?: ImageRotation;
+  imageLabel?: string;
+  imageLabelCorner?: ImageLabelCorner;
 };
 
 /**
@@ -64,6 +71,10 @@ export class ImageNode extends ConnectableEntity implements ResizeAble {
   /** 顺时针转了多少度：只改怎么画，图片文件不动 */
   @serializable
   rotation: ImageRotation = 0;
+  @serializable
+  imageLabel: string;
+  @serializable
+  imageLabelCorner: ImageLabelCorner;
   /**
    * 节点是否被选中
    */
@@ -95,6 +106,8 @@ export class ImageNode extends ConnectableEntity implements ResizeAble {
       scale = 1,
       isBackground = false,
       rotation = 0,
+      imageLabel = "",
+      imageLabelCorner = "topLeft",
     }: ImageNodeOptions,
     public unknown = false,
     public onReady?: () => void,
@@ -107,6 +120,8 @@ export class ImageNode extends ConnectableEntity implements ResizeAble {
     this.scale = scale;
     this.isBackground = isBackground;
     this.rotation = imageRotationOf(rotation);
+    this.imageLabel = imageLabel;
+    this.imageLabelCorner = imageLabelCorner;
 
     const blob = project.attachments.get(attachmentId);
     if (!blob) {
@@ -177,6 +192,10 @@ export class ImageNode extends ConnectableEntity implements ResizeAble {
    */
   public get rectangle(): Rectangle {
     return this.collisionBox.shapes[0] as Rectangle;
+  }
+
+  override connectionRectangleAt(rate: Vector): Rectangle {
+    return automaticImageEndpoint(rate) ? boundsWithImageLabel(this.project, this) : this.rectangle;
   }
 
   public get geometryCenter() {
@@ -371,36 +390,14 @@ export class ImageNode extends ConnectableEntity implements ResizeAble {
     img.src = url;
   }
 
-  /**
-   * 处理拖拽缩放逻辑
-   * @param delta 拖拽距离向量
-   */
-  resizeHandle(delta: Vector) {
-    const size = this.naturalSize;
-    if (!size) return;
-
-    // 计算当前图片的实际显示尺寸
-    const currentDisplayWidth = size.x * this.scale;
-
-    // 根据delta计算新的显示尺寸（只使用delta.x，保持等比例缩放）
-    const newDisplayWidth = Math.max(currentDisplayWidth + delta.x, size.x * 0.1);
-
-    // 计算新的缩放比例
-    const newScale = newDisplayWidth / size.x;
-
-    // 更新缩放比例，使用现有的scaleUpdate方法保持一致性
-    const scaleDiff = newScale - this.scale;
-    this.scaleUpdate(scaleDiff);
+  get keepsRatio(): boolean {
+    return true;
   }
 
-  /**
-   * 获取缩放控制点矩形
-   * 返回右下角的一个小矩形，用于拖拽缩放
-   */
-  getResizeHandleRect(): Rectangle {
-    const rect = this.collisionBox.getRectangle();
-    // 创建一个25x25的矩形，位于图片右下角
-    return new Rectangle(new Vector(rect.right - 25, rect.bottom - 25), new Vector(25, 25));
+  resizeTo(size: Vector, handle: ResizeHandle): void {
+    const natural = this.naturalSize;
+    if (!natural) return;
+    this.scaleUpdate(widthKeepingRatio(size, handle, natural.x / natural.y) / natural.x - this.scale);
   }
 
   canRotate(): boolean {

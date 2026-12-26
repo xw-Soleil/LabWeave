@@ -1,5 +1,6 @@
 import { Project } from "@/core/Project";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
+import type { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
@@ -13,7 +14,7 @@ import type { Value } from "platejs";
  */
 @passExtraAtArg1
 @passObject
-export class InspirationCardNode extends ConnectableEntity {
+export class InspirationCardNode extends ConnectableEntity implements ResizeAble {
   @id
   @serializable
   uuid: string;
@@ -49,6 +50,8 @@ export class InspirationCardNode extends ConnectableEntity {
 
   static readonly width = 280;
   static readonly height = 260;
+  /** 最小能拖到多小 */
+  private static readonly minSize = new Vector(160, 110);
 
   isHiddenBySectionCollapse: boolean = false;
 
@@ -73,6 +76,19 @@ export class InspirationCardNode extends ConnectableEntity {
     const rectangle = this.rectangle.clone();
     rectangle.location = location.clone();
     this.collisionBox.shapes[0] = rectangle;
+    this.updateFatherSectionByMove();
+  }
+
+  get keepsRatio(): boolean {
+    return false;
+  }
+
+  resizeTo(size: Vector): void {
+    const { minSize } = InspirationCardNode;
+    this.collisionBox.shapes[0] = new Rectangle(
+      this.rectangle.location.clone(),
+      new Vector(Math.max(minSize.x, size.x), Math.max(minSize.y, size.y)),
+    );
     this.updateFatherSectionByMove();
   }
 

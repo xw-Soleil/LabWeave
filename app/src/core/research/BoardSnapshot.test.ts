@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 
+vi.mock("@/core/service/Settings", () => ({ Settings: { protectingPrivacy: false } }));
+vi.mock("@/utils/font", () => ({ getTextSize: (text: string, size: number) => new Vector(text.length * size, size) }));
+
 vi.mock("@/core/stage/stageObject/entity/FileCardNode", () => ({ FileCardNode: class {} }));
 vi.mock("@/core/stage/stageObject/entity/ImageNode", () => ({ ImageNode: class {} }));
 vi.mock("@/core/stage/stageObject/entity/InspirationCardNode", () => ({ InspirationCardNode: class {} }));
@@ -66,6 +69,21 @@ describe("board snapshot", () => {
     done(new Blob(["png"], { type: "image/png" }));
   });
   afterEach(() => sizes.splice(0));
+
+  it.each(["topLeft", "bottomRight"])(
+    "only extends the height on the title side in %s snapshots",
+    async (imageLabelCorner) => {
+      const { project, objects, drawn } = fakeBoard([new Rectangle(new Vector(100, 100), new Vector(200, 100))]);
+      Object.assign(objects[0], { imageLabel: "脑电", imageLabelCorner });
+      Object.assign(project, { textRenderer: { layoutClampedLines: () => ["脑电"] } });
+      await renderBoardImage(project as unknown as Project);
+      // 图片和导出的宽度不变，仅在一侧为标题行、外边距和图文间距增高。
+      const title = 32 * 1.4 + 6 + 4;
+      expect(sizes).toEqual([[496, Math.round((148 + title) * 2)]]);
+      expect(drawn[0].center.x).toBe(200);
+      expect(drawn[0].center.y).toBeCloseTo(150 + (imageLabelCorner === "topLeft" ? -title : title) / 2);
+    },
+  );
 
   it("draws just the given objects at double size with a margin, hides selection, then puts everything back", async () => {
     const { project, objects, screen, drawn } = fakeBoard([

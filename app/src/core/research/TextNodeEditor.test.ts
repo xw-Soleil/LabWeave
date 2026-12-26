@@ -120,9 +120,24 @@ describe("在框上直接改字", () => {
     const { host, node, project } = open("方法", { scale: 0.5 });
     const place = () => [host.style.left, host.style.top, host.style.minWidth, host.style.fontSize].map(parseFloat);
     expect(place()).toEqual([50, 25, node.rectangle.width / 2, 16]);
-    expect(host.style.getPropertyValue("--pg-box-padding")).toBe("10.00px 14.00px");
+    expect(host.style.getPropertyValue("--pg-box-padding")).toBe("7.00px 7.00px");
     project.camera.currentScale = 1;
     await vi.waitFor(() => expect(place()).toEqual([100, 50, node.rectangle.width, 32]));
+  });
+
+  it("选区随整段文字上下居中，拉高后增行或缩放仍平分留白", async () => {
+    const { host, lines, node, project, type } = open("第一行\n第二行", { selectAll: true });
+    const padding = () => host.style.getPropertyValue("--pg-box-padding");
+    expect(["", "auto", "0px"]).toContain(getComputedStyle(lines()[0]).top);
+    expect(padding()).toBe("14.00px 14.00px");
+    node.resizeTo(new Vector(node.rectangle.width, 200), { x: 0, y: 1 });
+    await vi.waitFor(() => expect(padding()).toBe("52.00px 14.00px"));
+    type("第一行\n第二行\n第三行");
+    await vi.waitFor(() => expect(padding()).toBe("28.00px 14.00px"));
+    project.camera.currentScale = 0.5;
+    await vi.waitFor(() => expect(padding()).toBe("14.00px 7.00px"));
+    type("\n第四行");
+    await vi.waitFor(() => expect(padding()).toBe("7.00px 7.00px"));
   });
 
   it("回车换行；列表里接着写下一条，空着的一条再按一下就回到正文", () => {

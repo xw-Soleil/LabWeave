@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "LabWeave 网页闪记",
+  "description": "手动框选页面，复制截图、页面标题和出处。支持 B 站分集与视频时间点。",
+  "version": "1.1.0",
+  "permissions": ["activeTab", "scripting", "clipboardWrite"],
+  "action": { "default_title": "框选并复制到 LabWeave" },
+  "background": { "service_worker": "capture.js" }
+}

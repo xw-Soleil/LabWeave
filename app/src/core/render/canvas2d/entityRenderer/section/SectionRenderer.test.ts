@@ -91,9 +91,24 @@ describe("分组的画法", () => {
     const [[outer, fill], [inner]] = project.shapeRenderer.renderRect.mock.calls;
     expect((fill as Color).a).toBe(1);
     expect((outer as Rectangle).size).toEqual((inner as Rectangle).size.add(Vector.same(8)));
+    expect(project.textRenderer.renderText.mock.lastCall?.at(-1)).toBe("bold");
   });
 
-  it.each([0.1, 0.25, 1, 2])("缩放 %s 时边线至少 1 像素，而且只是淡淡一条", (scale) => {
+  it("嵌套组和外层组画到画布上的标题字重一致", () => {
+    const { project, section, renderer } = setup(0.75);
+    const outer = section({ text: "算法网络" });
+    const inner = section({
+      text: "网络基本框架",
+      parentSection: outer,
+      sectionDepth: 1,
+      rectangle: new Rectangle(new Vector(50, 100), new Vector(600, 240)),
+    });
+    renderer.render(outer);
+    renderer.render(inner);
+    expect(project.textRenderer.renderText.mock.calls.map((call) => call.at(-1))).toEqual(["bold", "bold"]);
+  });
+
+  it.each([0.1, 0.25, 1, 2, 8])("缩放 %s 时边线至少 1 像素，实线和虚线的圆角比例一致", (scale) => {
     for (const borderStyle of ["solid", "dashed"]) {
       for (const color of [Color.Red, Color.Transparent]) {
         const { project, section, renderer } = setup(scale);
@@ -102,6 +117,7 @@ describe("分组的画法", () => {
         const { renderRect, renderDashedRect } = project.shapeRenderer;
         const call = (borderStyle === "solid" ? renderRect : renderDashedRect).mock.calls[0];
         expect(call[3]).toBe(Math.max(1, 1.5 * scale));
+        expect(call[4]).toBe(20 * scale);
         if (borderStyle === "solid") expect((call[2] as Color).a).toBeLessThanOrEqual(0.5);
         // 虚线太淡就看不出是虚线了
         else expect((call[2] as Color).a).toBeGreaterThan(0.3);
@@ -129,6 +145,7 @@ describe("分组的画法", () => {
     expect(renderer.renderName(far, false)).toBe(true);
     expect(order).toEqual(["rect", "text", "selection"]);
     const wash = project.shapeRenderer.renderRect.mock.lastCall![1] as Color;
+    expect(project.textRenderer.renderMultiLineTextFromCenterWithStroke.mock.lastCall?.at(-2)).toBe("bold");
     expect(wash.a).toBe(WASH_ALPHA);
     expect(wash.a).toBeLessThan(1);
   });

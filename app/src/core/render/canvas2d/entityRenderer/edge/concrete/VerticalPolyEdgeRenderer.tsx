@@ -58,8 +58,8 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 
-    const sourceRect = startNode.collisionBox.getRectangle();
-    const targetRect = toNode.collisionBox.getRectangle();
+    const sourceRect = startNode.connectionRectangleAt(sourceRate);
+    const targetRect = toNode.connectionRectangleAt(targetRate);
     const sourceInner = sourceRect.getInnerLocationByRateVector(sourceRate);
     const targetInner = targetRect.getInnerLocationByRateVector(targetRate);
     const line = new Line(sourceInner, targetInner);
@@ -91,12 +91,8 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
    * 左 end 右
    *    下
    * 如果起点在左侧，返回 "->" 即 new Vector(1, 0)
-   * @param edge
-   * @returns
    */
-  getVerticalDirection(edge: LineEdge): Vector {
-    const startLocation = edge.source.collisionBox.getRectangle().center;
-    const endLocation = edge.target.collisionBox.getRectangle().center;
+  private getVerticalDirection(startLocation: Vector, endLocation: Vector): Vector {
     const startToEnd = endLocation.subtract(startLocation);
     if (startLocation.x < endLocation.x) {
       // |左侧
@@ -171,39 +167,26 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
     const edgeColor = edgeColorOf(this.project, edge);
     // 直线绘制
     if (edge.text.trim() === "") {
-      const verticalDirection = this.getVerticalDirection(edge);
+      const source = edge.source.connectionRectangleAt(edge.sourceRectangleRate);
+      const target = edge.target.connectionRectangleAt(edge.targetRectangleRate);
+      const verticalDirection = this.getVerticalDirection(source.center, target.center);
       if (verticalDirection.x === 0) {
         // 左右偏离程度
 
-        const rate =
-          1 -
-          this.gaussianFunction(
-            edge.target.collisionBox.getRectangle().center.x - edge.source.collisionBox.getRectangle().center.x,
-          );
+        const rate = 1 - this.gaussianFunction(target.center.x - source.center.x);
         // 左右偏离距离 恒正
-        const distance = (rate * edge.target.collisionBox.getRectangle().size.x) / 2;
+        const distance = (rate * target.width) / 2;
         // 根据偏移距离计算附加高度  恒正
-        const h = (edge.target.collisionBox.getRectangle().size.x / 2) * (1 - rate);
+        const h = (target.width / 2) * (1 - rate);
         // 终点
         const p1 = new Vector(
-          edge.target.collisionBox.getRectangle().center.x +
-            distance *
-              (edge.source.collisionBox.getRectangle().center.x > edge.target.collisionBox.getRectangle().center.x
-                ? 1
-                : -1),
-          verticalDirection.y > 0
-            ? edge.target.collisionBox.getRectangle().top
-            : edge.target.collisionBox.getRectangle().bottom,
+          target.center.x + distance * (source.center.x > target.center.x ? 1 : -1),
+          verticalDirection.y > 0 ? target.top : target.bottom,
         );
         const length = (this.fixedLength + h) * (verticalDirection.y > 0 ? -1 : 1);
         const p2 = p1.add(new Vector(0, length));
 
-        const p4 = new Vector(
-          edge.source.collisionBox.getRectangle().center.x,
-          verticalDirection.y > 0
-            ? edge.source.collisionBox.getRectangle().bottom
-            : edge.source.collisionBox.getRectangle().top,
-        );
+        const p4 = new Vector(source.center.x, verticalDirection.y > 0 ? source.bottom : source.top);
 
         const p3 = new Vector(p4.x, p2.y);
         this.project.curveRenderer.renderSolidLineMultiple(
@@ -230,36 +213,21 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
         }
       } else if (verticalDirection.y === 0) {
         // 左右
-        const rate =
-          1 -
-          this.gaussianFunction(
-            edge.target.collisionBox.getRectangle().center.y - edge.source.collisionBox.getRectangle().center.y,
-          );
+        const rate = 1 - this.gaussianFunction(target.center.y - source.center.y);
         // 偏离距离 恒正
-        const distance = (rate * edge.target.collisionBox.getRectangle().size.y) / 2;
+        const distance = (rate * target.height) / 2;
         // 根据偏移距离计算附加高度
-        const h = (edge.target.collisionBox.getRectangle().size.y / 2) * (1 - rate);
+        const h = (target.height / 2) * (1 - rate);
         // 终点
         const p1 = new Vector(
-          verticalDirection.x > 0
-            ? edge.target.collisionBox.getRectangle().left
-            : edge.target.collisionBox.getRectangle().right,
-          edge.target.collisionBox.getRectangle().center.y +
-            distance *
-              (edge.source.collisionBox.getRectangle().center.y > edge.target.collisionBox.getRectangle().center.y
-                ? 1
-                : -1),
+          verticalDirection.x > 0 ? target.left : target.right,
+          target.center.y + distance * (source.center.y > target.center.y ? 1 : -1),
         );
         // length 是固定长度+h
         const length = (this.fixedLength + h) * (verticalDirection.x > 0 ? -1 : 1);
         const p2 = p1.add(new Vector(length, 0));
 
-        const p4 = new Vector(
-          verticalDirection.x > 0
-            ? edge.source.collisionBox.getRectangle().right
-            : edge.source.collisionBox.getRectangle().left,
-          edge.source.collisionBox.getRectangle().center.y,
-        );
+        const p4 = new Vector(verticalDirection.x > 0 ? source.right : source.left, source.center.y);
 
         const p3 = new Vector(p2.x, p4.y);
 
@@ -329,10 +297,12 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
   public renderShiftingState(edge: LineEdge): void {
     const shiftingMidPoint = edge.shiftingMidPoint;
     // 从source.Center到shiftingMidPoint的线
-    const startLine = new Line(edge.source.collisionBox.getRectangle().center, shiftingMidPoint);
-    const endLine = new Line(shiftingMidPoint, edge.target.collisionBox.getRectangle().center);
-    const startPoint = edge.source.collisionBox.getRectangle().getLineIntersectionPoint(startLine);
-    const endPoint = edge.target.collisionBox.getRectangle().getLineIntersectionPoint(endLine);
+    const source = edge.source.connectionRectangleAt(edge.sourceRectangleRate);
+    const target = edge.target.connectionRectangleAt(edge.targetRectangleRate);
+    const startLine = new Line(source.center, shiftingMidPoint);
+    const endLine = new Line(shiftingMidPoint, target.center);
+    const startPoint = source.getLineIntersectionPoint(startLine);
+    const endPoint = target.getLineIntersectionPoint(endLine);
     const edgeColor = edgeColorOf(this.project, edge);
 
     this.project.curveRenderer.renderSolidLine(
@@ -349,11 +319,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
     );
     renderEdgeLabel(this.project, edge, shiftingMidPoint);
     if (this.shouldRenderTargetArrow(edge)) {
-      this.renderArrowHead(
-        edge,
-        edge.target.collisionBox.getRectangle().getCenter().subtract(shiftingMidPoint).normalize(),
-        endPoint,
-      );
+      this.renderArrowHead(edge, target.center.subtract(shiftingMidPoint).normalize(), endPoint);
     }
   }
   private shouldRenderTargetArrow(edge: LineEdge): boolean {
@@ -436,7 +402,7 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
 
   public renderVirtualEdge(startNode: ConnectableEntity, mouseLocation: Vector, sourceRectangleRate?: Vector): void {
     const rate = sourceRectangleRate ?? Vector.same(0.5);
-    const startRect = startNode.collisionBox.getRectangle();
+    const startRect = startNode.connectionRectangleAt(rate);
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 
@@ -475,8 +441,8 @@ export class VerticalPolyEdgeRenderer extends EdgeRendererClass {
   ): void {
     const sourceRate = sourceRectangleRate ?? Vector.same(0.5);
     const targetRate = targetRectangleRate ?? Vector.same(0.5);
-    const startRect = startNode.collisionBox.getRectangle();
-    const endRect = endNode.collisionBox.getRectangle();
+    const startRect = startNode.connectionRectangleAt(sourceRate);
+    const endRect = endNode.connectionRectangleAt(targetRate);
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 

@@ -4,8 +4,8 @@ import { under } from "./ProjectRecord";
 import { WORKBENCH_DIR } from "./ResearchShell";
 
 /*
- * 灵感库：还没想清楚、暂时不上白板的想法、疑问、待办。属于整个项目，存成项目文件夹里的一个文件，
- * 不进哪一块白板。每次改动都先重读盘上的文件再改，别处（另一个窗口、同步盘）改过的不会被冲掉。
+ * 灵感库：还没想清楚、暂时不上白板的想法、疑问、待办。属于整个项目，保存在项目的 .workbench 下。
+ * 桌面端主文件保持兼容 0.3.6，扩展信息分开保存。每次改动前先重新读盘，发布前再次检查变更。
  *
  * 一条灵感 = 一句话 + 标签 + 图 + 出处 + 相关链接。出处可以是项目里的 PDF、笔记、白板，
  * 也可以是网页、视频（带时间点），或者「组会上王老师提的」这种随手写的一句。
@@ -40,6 +40,7 @@ const sourceSchema = z.object({
   /** 文件名、网页标题；「其他」是用户写的那句 */
   title: z.string(),
   page: z.number().int().positive().optional(),
+  box: z.array(z.number().finite()).length(4).optional(),
   /** 视频时间点，单位秒 */
   time: z.number().int().nonnegative().optional(),
   /** 原文：PDF 里选中的、论坛里复制的 */
@@ -55,6 +56,14 @@ const imageSchema = z.object({
   height: z.number(),
   /** 说明，搜索和 AI 用 */
   alt: z.string().default(""),
+  source: sourceSchema.optional(),
+  ocr: z.string().max(16000).optional(),
+});
+
+const insightSchema = z.object({
+  title: z.string().max(80),
+  summary: z.string().max(600),
+  tags: z.array(z.string().min(1).max(MAX_TAG_LENGTH)).max(6),
 });
 
 const inspirationSchema = z.object({
@@ -71,6 +80,7 @@ const inspirationSchema = z.object({
   tags: z.array(z.string().min(1).max(MAX_TAG_LENGTH)).default([]),
   images: z.array(imageSchema).max(MAX_INSPIRATION_IMAGES).default([]),
   source: sourceSchema.optional(),
+  insight: insightSchema.optional(),
   links: z.array(linkSchema).max(MAX_INSPIRATION_LINKS).default([]),
   /** 勾上的每次和 AI 对话都附上（下一步接 AI 时用） */
   forAi: z.boolean().default(false),
@@ -83,11 +93,11 @@ const inspirationSchema = z.object({
 /*
  * 版本号：zod 的 z.object 会丢掉不认识的字段，加了字段不升版本的话，
  * 旧版程序（比如同步盘另一头的电脑）改一次，新字段就没了。升了版本，旧版读到会报错，不会覆盖。
- * 版本 1 只是少了后来加的字段，按默认值补上就是版本 2。
+ * 仅在写入逐图出处、定位框、OCR 或 AI 整理结果后才需要版本 3。
  */
-const FILE_VERSION = 2;
+const FILE_VERSION = 3;
 const fileSchema = z.object({
-  version: z.union([z.literal(1), z.literal(FILE_VERSION)]),
+  version: z.union([z.literal(1), z.literal(2), z.literal(FILE_VERSION)]),
   items: z.array(inspirationSchema),
 });
 
@@ -98,24 +108,28 @@ export type InspirationImage = z.infer<typeof imageSchema>;
 export type Inspiration = z.infer<typeof inspirationSchema>;
 
 export const INSPIRATION_FILE = `${WORKBENCH_DIR}/灵感库.json`;
+const SUPPLEMENT = `${WORKBENCH_DIR}/灵感库补充.json`;
 export const INSPIRATION_CHANGED_EVENT = "research:inspiration-changed";
 
 export const inspirationPath = (root: string) => under(root, INSPIRATION_FILE);
 
 /** 读写灵感库文件用的接口，路径都是完整路径。默认是桌面端的文件接口，测试里换成假的 */
 export interface InspirationFiles {
+  /** 安装版仍会写主文件，扩展信息按卡片 ID 单独保存。 */
+  compatibility?: boolean;
   /** 文件不存在给 undefined */
   read(path: string): Promise<string | undefined>;
   /** 文件夹不存在会先建；要么整份写成，要么原文件不动 */
-  write(path: string, text: string): Promise<void>;
+  write(path: string, text: string, beforePublish?: () => Promise<void>): Promise<void>;
 }
 
 const desktopFiles: InspirationFiles = {
+  compatibility: true,
   async read(path) {
     const fs = await import("@tauri-apps/plugin-fs");
     return (await fs.exists(path)) ? fs.readTextFile(path) : undefined;
   },
-  async write(path, text) {
+  async write(path, text, beforePublish) {
     const fs = await import("@tauri-apps/plugin-fs");
     const folder = path.slice(0, path.lastIndexOf("/"));
     if (!(await fs.exists(folder))) await fs.mkdir(folder, { recursive: true });
@@ -124,6 +138,7 @@ const desktopFiles: InspirationFiles = {
     let published = false;
     try {
       await fs.writeTextFile(temporary, text);
+      await beforePublish?.();
       await fs.rename(temporary, path);
       published = true;
     } finally {
@@ -152,12 +167,148 @@ export function parseInspirations(text: string | undefined): Inspiration[] {
 }
 
 export function serializeInspirations(items: Inspiration[]): string {
-  return `${JSON.stringify({ version: FILE_VERSION, items }, null, 2)}\n`;
+  const extended = items.some(
+    (item) => item.insight || item.source?.box || item.images.some((image) => image.source || image.ocr !== undefined),
+  );
+  return `${JSON.stringify({ version: extended ? FILE_VERSION : 2, items }, null, 2)}\n`;
+}
+
+const supplementItem = z
+  .object({
+    id: z.string().min(1),
+    createdAt: z.string(),
+    insight: insightSchema.strict().optional(),
+    region: z
+      .object({
+        ref: z.string(),
+        page: z.number().int().positive(),
+        box: z.array(z.number().finite()).length(4),
+      })
+      .strict()
+      .optional(),
+    images: z
+      .array(
+        z
+          .object({
+            path: z.string().min(1),
+            source: sourceSchema.strict().optional(),
+            ocr: imageSchema.shape.ocr,
+          })
+          .strict(),
+      )
+      .max(MAX_INSPIRATION_IMAGES)
+      .optional(),
+  })
+  .strict();
+const supplementSchema = z.object({ version: z.literal(1), items: z.array(supplementItem) }).strict();
+type SupplementItem = z.infer<typeof supplementItem>;
+
+function supplementEntries(raw: string) {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error("inspiration.supplement");
+  }
+  const checked = supplementSchema.safeParse(data);
+  if (!checked.success) {
+    const version = (data as { version?: unknown } | null)?.version;
+    throw new Error(typeof version === "number" && version > 1 ? "inspiration.newer" : "inspiration.supplement");
+  }
+  const byId = new Map<string, SupplementItem>();
+  for (const extra of checked.data.items) {
+    const paths = extra.images?.map((image) => image.path) ?? [];
+    if (byId.has(extra.id) || new Set(paths).size !== paths.length) throw new Error("inspiration.supplement");
+    byId.set(extra.id, extra);
+  }
+  return byId;
+}
+
+function splitLibrary(items: Inspiration[]) {
+  const additions: SupplementItem[] = [];
+  const legacy = items.map(({ insight, source, images, ...card }) => {
+    const extra: SupplementItem = { id: card.id, createdAt: card.createdAt };
+    if (insight) extra.insight = insight;
+    if (source?.kind === "pdf" && source.page && source.box) {
+      extra.region = { ref: source.ref, page: source.page, box: source.box };
+    }
+    const plain = images.map(({ source: origin, ocr, ...image }) => {
+      if (origin || ocr !== undefined) (extra.images ??= []).push({ path: image.path, source: origin, ocr });
+      return image;
+    });
+    if (extra.insight || extra.region || extra.images) additions.push(extra);
+    return { ...card, images: plain, source: source && { ...source, box: undefined } };
+  });
+  return {
+    main: serializeInspirations(legacy),
+    supplement: additions.length ? JSON.stringify({ version: 1, items: additions }, null, 2) + "\n" : undefined,
+  };
+}
+
+async function readLibrary(root: string, files: InspirationFiles) {
+  const main = await files.read(inspirationPath(root));
+  const items = parseInspirations(main);
+  const supplement = files.compatibility ? await files.read(under(root, SUPPLEMENT)) : undefined;
+  if (supplement !== undefined) {
+    const entries = supplementEntries(supplement);
+    // 同步盘可能只传来补充文件，等主文件到齐，避免把已有的附加信息当作孤立条目清空。
+    if (!main?.trim() && entries.size > 0) throw new Error("inspiration.changed");
+    for (const item of items) {
+      const extra = entries.get(item.id);
+      if (!extra || extra.createdAt !== item.createdAt) continue;
+      if (extra.insight) item.insight ??= extra.insight;
+      const { region } = extra;
+      if (region && item.source?.kind === "pdf" && region.ref === item.source.ref && region.page === item.source.page)
+        item.source.box ??= region.box;
+      for (const image of item.images) {
+        const found = extra.images?.find((entry) => entry.path === image.path);
+        if (found?.source) image.source ??= found.source;
+        if (found?.ocr !== undefined) image.ocr ??= found.ocr;
+      }
+    }
+  }
+  return { items, main, supplement };
+}
+
+async function saveCompatible(
+  root: string,
+  files: InspirationFiles,
+  previous: Awaited<ReturnType<typeof readLibrary>>,
+  items: Inspiration[],
+) {
+  const path = inspirationPath(root);
+  const side = under(root, SUPPLEMENT);
+  const next = splitLibrary(items);
+  const check = async (expected: string | undefined) => {
+    if ((await files.read(side)) !== expected || (await files.read(path)) !== previous.main)
+      throw new Error("inspiration.changed");
+  };
+  await check(previous.supplement);
+  const empty = '{"version":1,"items":[]}\n';
+  const after = next.supplement ?? (previous.supplement === undefined ? undefined : empty);
+  const changed = after !== undefined && after !== previous.supplement;
+  if (changed) {
+    supplementEntries(after);
+    await files.write(side, after, () => check(previous.supplement));
+  }
+  try {
+    await check(after);
+    if (next.main !== previous.main) await files.write(path, next.main, () => check(after));
+  } catch (error) {
+    // 主文件发布失败时退回旧映射。其他进程若已改过补充文件，不能覆盖它。
+    if (changed && (await files.read(side)) === after) {
+      await files.write(side, previous.supplement ?? empty, async () => {
+        if ((await files.read(side)) !== after) throw new Error("inspiration.changed");
+      });
+    }
+    throw error;
+  }
 }
 
 export async function loadInspirations(root: string, files: InspirationFiles = desktopFiles): Promise<Inspiration[]> {
   if (!root) return [];
-  return parseInspirations(await files.read(inspirationPath(root)));
+  if (files.compatibility) await queues.get(inspirationPath(root));
+  return (await readLibrary(root, files)).items;
 }
 
 // 同一个项目的改动排队做，免得两次「读了再写」交叉，后一次把前一次冲掉
@@ -187,14 +338,16 @@ function mutate<T>(
   const task = previous
     .catch(() => undefined)
     .then(async () => {
-      const current = parseInspirations(await files.read(path));
+      const snapshot = await readLibrary(root, files);
+      const current = snapshot.items;
       const { items, result } = change(current);
       // 原样给回来就是什么都没改：不写，也不通知（白板同步每次都要对一遍，多数时候没变化）
       if (items === current) return result;
       const content = serializeInspirations(items);
       // 按读的规矩先查一遍再写：有一条读不回来（标签太长、时间点太大），整份文件以后都会读不了
       if (!fileSchema.safeParse(JSON.parse(content)).success) throw new Error("inspiration.invalid");
-      await files.write(path, content);
+      if (files.compatibility) await saveCompatible(root, files, snapshot, items);
+      else await files.write(path, content);
       notifyChanged(root);
       return result;
     });
@@ -317,6 +470,7 @@ function cleanSource(source: InspirationSource | undefined): InspirationSource |
     ref,
     title,
     ...(source.page !== undefined && { page: source.page }),
+    ...(source.kind === "pdf" && source.page && source.box ? { box: source.box } : {}),
     ...(source.time !== undefined && { time: Math.max(0, Math.floor(source.time)) }),
     ...(quote && { quote }),
   };
@@ -325,7 +479,7 @@ function cleanSource(source: InspirationSource | undefined): InspirationSource |
 function checkImages(images: InspirationImage[]): InspirationImage[] {
   const unique = images.filter((image, index) => images.findIndex((other) => other.path === image.path) === index);
   if (unique.length > MAX_INSPIRATION_IMAGES) throw new Error("inspiration.tooManyImages");
-  return unique;
+  return unique.map((image) => (image.source ? { ...image, source: cleanSource(image.source) } : image));
 }
 
 /** 一句话、图、出处、链接一样都没有，就是空的 */
@@ -371,10 +525,39 @@ export function addInspiration(
     return Promise.reject(error);
   }
   if (isEmpty(item)) return Promise.reject(new Error("inspiration.empty"));
-  return mutate(root, files, (items) => ({ items: [item, ...items], result: item }));
+  return mutate(root, files, (items) => ({ items: [item, ...items], result: item })).then((saved) => {
+    queueRecognition(root, saved, files, saved.images);
+    return saved;
+  });
+}
+
+function queueRecognition(root: string, item: Inspiration, files: InspirationFiles, images: InspirationImage[]) {
+  if (!images.length || files !== desktopFiles || typeof window === "undefined" || !("__TAURI_INTERNALS__" in window))
+    return;
+  void import("./FlashRecognition")
+    .then(({ recognizeImages }) => recognizeImages(root, item.id, images))
+    .catch((error: unknown) => window.dispatchEvent(new ErrorEvent("error", { error, message: String(error) })));
+}
+
+// 识别结果可能晚于改图或删卡。只更新仍在原卡上的原图，勿用识别前的草稿覆盖用户的更新。
+export function storeImageText(
+  root: string,
+  id: string,
+  path: string,
+  text: string,
+  files: InspirationFiles = desktopFiles,
+) {
+  return mutate(root, files, (items) => {
+    const found = items.find((item) => item.id === id);
+    const image = found?.images.find((entry) => entry.path === path);
+    if (!found || !image || image.ocr !== undefined) return { items, result: undefined };
+    const next = { ...found, images: found.images.map((entry) => (entry === image ? { ...entry, ocr: text } : entry)) };
+    return { items: items.map((item) => (item === found ? next : item)), result: undefined };
+  });
 }
 
 export interface InspirationPatch {
+  insight?: Inspiration["insight"] | null;
   kind?: InspirationKind;
   text?: string;
   done?: boolean;
@@ -392,6 +575,7 @@ export function updateInspiration(
   patch: InspirationPatch,
   files: InspirationFiles = desktopFiles,
 ): Promise<Inspiration> {
+  let added: InspirationImage[] = [];
   return mutate(root, files, (items) =>
     changeOne(items, id, (item) => {
       const kind = patch.kind ?? item.kind;
@@ -412,12 +596,18 @@ export function updateInspiration(
         if (source) next.source = source;
         else delete next.source;
       }
+      if (patch.insight === null) delete next.insight;
+      else if (patch.insight !== undefined) next.insight = patch.insight;
       if (patch.archived === true) next.archivedAt = item.archivedAt ?? next.updatedAt;
       else if (patch.archived === false) delete next.archivedAt;
       if (isEmpty(next)) throw new Error("inspiration.empty");
+      if (patch.images) added = next.images.filter((image) => !item.images.some((old) => old.path === image.path));
       return next;
     }),
-  );
+  ).then((saved) => {
+    queueRecognition(root, saved, files, added);
+    return saved;
+  });
 }
 
 /** 已经不在了也算删成了。图片不删：别的卡片可能也在用 */
@@ -576,7 +766,16 @@ export function inspirationSearchText(item: Inspiration): string {
     item.source?.ref,
     item.source?.quote,
     ...item.links.flatMap((link) => [link.url, link.title]),
-    ...item.images.map((image) => image.alt),
+    item.insight?.title,
+    item.insight?.summary,
+    item.insight?.tags.join(" "),
+    ...item.images.flatMap((image) => [
+      image.alt,
+      image.ocr,
+      image.source?.title,
+      image.source?.ref,
+      image.source?.quote,
+    ]),
   ]
     .filter(Boolean)
     .join("\n")

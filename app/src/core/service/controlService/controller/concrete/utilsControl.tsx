@@ -1,7 +1,8 @@
 import { Project, ProjectState, service } from "@/core/Project";
 import { TabWorkspace } from "@/core/TabWorkspace";
+import { findBoxHandle } from "@/core/research/BoxResize";
 import { edgeLabelInputStyle } from "@/core/research/EdgeLabel";
-import { sectionNameInput } from "@/core/research/SectionNames";
+import { SECTION_TITLE_WEIGHT, sectionNameInput } from "@/core/research/SectionNames";
 import { openTextNodeEditor } from "@/core/research/TextNodeEditor";
 import { Settings } from "@/core/service/Settings";
 import { EntityCreateFlashEffect } from "@/core/service/feedbackService/effectEngine/concrete/EntityCreateFlashEffect";
@@ -17,7 +18,6 @@ import type { Direction } from "@/types/directions";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { toast } from "sonner";
-import { isResizableEntity } from "./ControllerEntityResize";
 import { autoChangeTextNodeToReferenceBlock, AutoCompleteManager, LatexPreviewManager } from "./utilsControlTools";
 
 /**
@@ -237,21 +237,14 @@ export class ControllerUtils {
   }
 
   /**
-   * 鼠标是否点击在了调整大小的小框上
+   * 鼠标是否点击在了调整大小的角、边或小方块上
    * @param clickedLocation
    */
   isClickedResizeRect(clickedLocation: Vector): boolean {
-    const selectedEntities = this.project.stageManager.getSelectedStageObjects();
-
-    for (const selectedEntity of selectedEntities) {
-      if (isResizableEntity(selectedEntity) && selectedEntity.getResizeHandleRect().isPointIn(clickedLocation)) {
-        return true;
-      }
-      if (selectedEntity instanceof Section && selectedEntity.findResizeHandle(clickedLocation)) {
-        return true;
-      }
-    }
-    return false;
+    if (findBoxHandle(this.project, clickedLocation)) return true;
+    return this.project.stageManager
+      .getSelectedStageObjects()
+      .some((entity) => entity instanceof Section && entity.findResizeHandle(clickedLocation) !== null);
   }
 
   /**
@@ -295,6 +288,8 @@ export class ControllerUtils {
         padding: "0",
         width: `${place.width * clientScale.x}px`,
         fontSize: `${place.size * clientScale.x}px`,
+        fontFamily: Settings.defaultFontFamily,
+        fontWeight: SECTION_TITLE_WEIGHT,
         lineHeight: "1.5",
         textAlign: place.align,
         borderRadius: "4px",

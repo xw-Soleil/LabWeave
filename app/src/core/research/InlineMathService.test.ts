@@ -779,7 +779,7 @@ describe("plain text cards", () => {
   it("keeps the dragged width while the text changes, and goes back to following the text", () => {
     const { add } = setup();
     const node = add("字".repeat(30));
-    node.resizeHandle(new Vector(-180, 0));
+    node.resizeTo(new Vector(200, node.rectangle.size.y), { x: 1, y: 0 });
     expect(node.sizeAdjust).toBe("manual");
     expect(node.rectangle.size).toEqual(new Vector(200, 2 * 36 + 20));
     node.rename("短");
@@ -787,6 +787,25 @@ describe("plain text cards", () => {
     expect(node.fitWidthToText()).toBe(true);
     expect(node.rectangle.size).toEqual(new Vector(32, 36 + 20));
     expect(node.fitWidthToText()).toBe(false);
+  });
+
+  it("keeps a box dragged taller than its text that tall, but never shorter than the text", () => {
+    const { add } = setup();
+    const node = add("短");
+    node.resizeTo(new Vector(32, 200), { x: 0, y: 1 });
+    expect(node.sizeAdjust).toBe("auto");
+    expect(node.rectangle.size).toEqual(new Vector(32, 200));
+    node.rename("短短");
+    expect(node.rectangle.size).toEqual(new Vector(44, 200));
+    node.resizeTo(new Vector(200, 1), { x: 1, y: 1 });
+    expect(node.rectangle.size).toEqual(new Vector(200, 36 + 20));
+    expect(node.minHeight).toBe(0);
+
+    node.resizeTo(new Vector(200, 90), { x: 0, y: -1 });
+    expect(node.rectangle.size).toEqual(new Vector(200, 90));
+    expect(node.resetSize()).toBe(true);
+    expect(node.rectangle.size).toEqual(new Vector(44, 36 + 20));
+    expect(node.resetSize()).toBe(false);
   });
 
   it("waits for formulas to be measured, but not longer than asked", async () => {

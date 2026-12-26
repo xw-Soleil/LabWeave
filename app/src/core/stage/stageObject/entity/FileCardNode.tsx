@@ -1,8 +1,13 @@
 import { Project } from "@/core/Project";
 import { captionFontSize, captionLineHeight, captionPadding } from "@/core/research/ImageCardCaption";
+import { automaticImageEndpoint, boundsWithImageLabel, type ImageLabelCorner } from "@/core/research/ImageLabel";
 import type { FileKind } from "@/core/research/ResearchShell";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
-import type { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import {
+  widthKeepingRatio,
+  type ResizeAble,
+  type ResizeHandle,
+} from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { Color, Vector } from "@graphif/data-structures";
 import { id, passExtraAtArg1, passObject, serializable } from "@graphif/serializer";
@@ -42,6 +47,10 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
    */
   @serializable
   caption: string;
+  @serializable
+  imageLabel: string;
+  @serializable
+  imageLabelCorner: ImageLabelCorner;
   /**
    * PDF 摘录卡片：从 PDF 里圈一段话或框一块图发上来的，记着第几页（从 1 数）和对应的那条批注，
    * 双击跳回原处。普通文件卡片是 0 和 ""。圈的字放在 excerpt，框的图放在 attachmentId。
@@ -63,6 +72,10 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
   /** 图片卡片按图片比例定大小：长边这么长，短边至少 imageMinSide */
   static readonly imageLongSide = 300;
   static readonly imageMinSide = 60;
+  /** 别的卡片最小能拖到多小：文献卡片要露得出一点首页，笔记和摘录要写得下标题 */
+  private static readonly minWidth = 140;
+  private static readonly minHeight = 80;
+  private static readonly pdfMinHeight = 160;
 
   /** 新建图片卡片的大小：整张图铺满卡片 */
   static imageCardSize(width: number, height: number): Vector {
@@ -118,16 +131,14 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
    * 拖到图里某一处、图的左右两边上的，比例是对图片说的：加了说明、说明变长都还指着原处。
    */
   override connectionRectangleAt(rate: Vector): Rectangle {
-    // 0.01、0.99 是「停在这条边的中点」，见 Edge.getExactEdgePositionByRate
-    const automatic =
-      (rate.x === 0.5 && rate.y === 0.5) || [rate.x, rate.y].some((value) => value === 0.01 || value === 0.99);
+    if (automaticImageEndpoint(rate)) return boundsWithImageLabel(this.project, this);
     // 拖到图的下边（y 是 1）时，停在说明下面
-    return automatic || rate.y === 1 ? this.collisionBox.getRectangle() : this.rectangle;
+    return rate.y === 1 ? this.collisionBox.getRectangle() : this.rectangle;
   }
 
-  /** 能带说明的卡片：图片，和从 PDF 里框下来的图 */
+  /** 整张就是一张图的卡片：图片，和从 PDF 里框下来的图。只有它们能带说明 */
   get canCaption(): boolean {
-    return this.fileKind === "image" || this.canResize;
+    return this.fileKind === "image" || (this.pdfPage > 0 && Boolean(this.attachmentId));
   }
 
   /**
@@ -194,27 +205,36 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
     this.updateFatherSectionByMove();
   }
 
-  /** 只有从 PDF 框选截图发上来的摘录卡片可以拖右下角调大小；圈字的摘录卡片和普通文件卡片不能调 */
-  get canResize(): boolean {
-    return this.pdfPage > 0 && Boolean(this.attachmentId);
+  /** 图片保持比例；别的卡片宽和高随便拖，里面的字跟着重新折行 */
+  get keepsRatio(): boolean {
+    return this.canCaption;
   }
 
-  resizeHandle(delta: Vector): void {
-    if (!this.canResize) return;
+  resizeTo(size: Vector, handle: ResizeHandle): void {
     const rect = this.rectangle;
-    if (!(rect.size.x > 0 && rect.size.y > 0)) return;
-    const aspectRatio = rect.size.x / rect.size.y;
-    const minWidth = aspectRatio >= 1 ? FileCardNode.imageMinSide * aspectRatio : FileCardNode.imageMinSide;
-    const newWidth = Math.max(rect.size.x + delta.x, minWidth);
-    const newHeight = newWidth / aspectRatio;
-    this.collisionBox.shapes[0] = new Rectangle(rect.location.clone(), new Vector(newWidth, newHeight));
-    this.layoutCaption();
+    if (this.keepsRatio) {
+      if (!(rect.width > 0 && rect.height > 0)) return;
+      const ratio = rect.width / rect.height;
+      // size 是连说明一起的，图只占上面那一块
+      const room = new Vector(size.x, size.y - (this.captionRectangle?.height ?? 0));
+      const width = Math.max(
+        widthKeepingRatio(room, handle, ratio),
+        FileCardNode.imageMinSide,
+        FileCardNode.imageMinSide * ratio,
+      );
+      this.collisionBox.shapes[0] = new Rectangle(rect.location.clone(), new Vector(width, width / ratio));
+      this.layoutCaption();
+    } else {
+      const isPaper = this.fileKind === "pdf" && this.pdfPage === 0;
+      this.collisionBox.shapes[0] = new Rectangle(
+        rect.location.clone(),
+        new Vector(
+          Math.max(FileCardNode.minWidth, size.x),
+          Math.max(isPaper ? FileCardNode.pdfMinHeight : FileCardNode.minHeight, size.y),
+        ),
+      );
+    }
     this.updateFatherSectionByMove();
-  }
-
-  getResizeHandleRect(): Rectangle {
-    const rect = this.rectangle;
-    return new Rectangle(new Vector(rect.right - 25, rect.bottom - 25), new Vector(25, 25));
   }
 
   /**
@@ -277,6 +297,8 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
       excerpt = "",
       pageCount = 0,
       caption = "",
+      imageLabel = "",
+      imageLabelCorner = "topLeft" as ImageLabelCorner,
       pdfPage = 0,
       pdfAnnotation = "",
       collisionBox = new CollisionBox([
@@ -295,6 +317,8 @@ export class FileCardNode extends ConnectableEntity implements ResizeAble {
     this.excerpt = excerpt.slice(0, FileCardNode.maxExcerptLength);
     this.pageCount = pageCount;
     this.caption = caption;
+    this.imageLabel = imageLabel;
+    this.imageLabelCorner = imageLabelCorner;
     this.pdfPage = pdfPage;
     this.pdfAnnotation = pdfAnnotation;
     this.color = color;

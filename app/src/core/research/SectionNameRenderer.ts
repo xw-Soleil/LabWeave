@@ -7,18 +7,20 @@ import { Rectangle } from "@graphif/shapes";
 import {
   borderWidthOf,
   cardLookOf,
-  cornerRadius,
   onCanvas,
   renderCard,
   sectionBorder,
   sectionFill,
   sectionInk,
+  sectionRadius,
   sectionWash,
 } from "./CardLook";
 import {
   findRaisedBar,
   isSectionWashed,
+  measureSectionTitle,
   SECTION_LABEL_LINE_HEIGHT,
+  SECTION_TITLE_WEIGHT,
   sectionNameOf,
   WASH_ALPHA,
   washingSectionOf,
@@ -61,7 +63,7 @@ export function renderSectionFrame(project: Project, section: Section, fill: Col
   const frame = frameOf(project, section);
   const border = sectionBorder(project.stageStyleManager.currentStyle, color, borderStyle);
   const width = borderWidthOf(project);
-  const radius = cornerRadius(project);
+  const radius = sectionRadius(project);
   if (borderStyle === "dashed") {
     const dash = Math.max(6, 12 * project.camera.currentScale);
     project.shapeRenderer.renderDashedRect(frame, fill, border, width, radius, dash);
@@ -78,7 +80,7 @@ export function renderSectionBackground(project: Project, section: Section) {
     sectionFill(project.stageStyleManager.currentStyle, section.color),
     Color.Transparent,
     0,
-    cornerRadius(project),
+    sectionRadius(project),
   );
 }
 
@@ -110,7 +112,7 @@ export function renderSectionBody(project: Project, section: Section): boolean {
 
 function renderWash(project: Project, section: Section) {
   const color = washOf(project, section);
-  project.shapeRenderer.renderRect(frameOf(project, section), color, Color.Transparent, 0, cornerRadius(project));
+  project.shapeRenderer.renderRect(frameOf(project, section), color, Color.Transparent, 0, sectionRadius(project));
 }
 
 /** 写在半透明底色上的名字，描一圈底色，和透出来的卡片分得开 */
@@ -181,7 +183,7 @@ export function renderCutNameHint(project: Project) {
       return isSectionWashed(project, candidate) || !!sectionNameOf(project, candidate).bar?.rect.isPointIn(mouse);
     });
   if (!section || section.isEditingTitle || !sectionNameOf(project, section).cut) return;
-  const size = getTextSize(section.text, HINT_SIZE).add(new Vector(20, 12));
+  const size = measureSectionTitle(section.text, HINT_SIZE).add(new Vector(20, 12));
   const { w, h } = project.renderer;
   const place = new Vector(
     Math.max(8, Math.min(mouse.x + 14, w - size.x - 8)),
@@ -189,5 +191,12 @@ export function renderCutNameHint(project: Project) {
   );
   const look = cardLookOf(project, Color.Transparent);
   renderCard(project, new Rectangle(place, size), look, { radius: 6, borderWidth: 1 });
-  project.textRenderer.renderText(section.text, place.add(new Vector(10, 6)), HINT_SIZE, look.text);
+  project.textRenderer.renderText(
+    section.text,
+    place.add(new Vector(10, 6)),
+    HINT_SIZE,
+    look.text,
+    undefined,
+    SECTION_TITLE_WEIGHT,
+  );
 }

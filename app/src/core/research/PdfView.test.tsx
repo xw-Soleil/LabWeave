@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   projectRoot: "/r",
   snipCard: vi.fn(),
   encode: vi.fn(),
+  pageText: vi.fn<(index: number) => string>(() => ""),
 }));
 // 截图后的小卡片（灵感库那一套）在 InspirationPanel.test 里测；这里只看阅读器交给它什么
 vi.mock("./InspirationCapture", () => ({
@@ -145,6 +146,7 @@ class TestWorker extends EventTarget {
         })),
       };
     if (name === "getTextSlices") value = ["test\nnext"];
+    if (name === "extractText") value = mocks.pageText(args[1][0]);
     if (name === "getPageAnnotations")
       value =
         args[1].index === 0
@@ -205,6 +207,12 @@ let resize: (() => void)[];
 let shownTabs: DocumentTab[];
 beforeEach(() => {
   vi.clearAllMocks();
+  // 多个用例打开相同的虚拟路径，不能把上一次搜索后的阅读位置传给下一次。
+  const positions = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => positions.get(key) ?? null,
+    setItem: (key: string, value: string) => positions.set(key, value),
+  });
   TestWorker.instances = [];
   TestWorker.heldMethods.clear();
   TestWorker.ready = true;
@@ -507,6 +515,53 @@ describe("EmbedPDF reading tabs with real plugins", () => {
     await settle();
     expect(pageValue()).toBe("2");
     expect(used.pdfLocation.page).toBe(2);
+  });
+
+  it("jumps to a unique physical page from a screenshot, but keeps the current page for repeated text", async () => {
+    const tab = new DocumentTab("/paper.pdf", "pdf");
+    vi.spyOn(documentFile, "identifyDocument").mockResolvedValue({ path: tab.path, key: tab.path });
+    const text = "这 是 用 于 验 证 的 论 文 图，\n展示芯片架构与数据通路设计。";
+    const anchors = ["这是用于验证的论文图", "展示芯片架构与数据通路设计"];
+    mocks.pageText.mockImplementation((index) => (index === 4 ? text : ""));
+    tab.pdfLocation = { page: 1, scale: 1 };
+    tab.pdfScreenshot = anchors;
+    await show(tab);
+    const page = () => container.querySelector<HTMLInputElement>('[aria-label="document.page"]')!.value;
+    await vi.waitFor(() => expect(page()).toBe("5"));
+    expect(tab.pdfScreenshot).toBeUndefined();
+    expect(mocks.pageText).toHaveBeenCalledTimes(8);
+    mocks.pageText.mockImplementation((index) => (index < 2 ? text : ""));
+    await act(async () => {
+      await openDocumentFile(tab.path, { pdfScreenshot: [...anchors] });
+    });
+    await vi.waitFor(() => expect(tab.pdfScreenshot).toBeUndefined());
+    expect(page()).toBe("5");
+    expect(mocks.read).toHaveBeenCalledOnce();
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending screenshot lookup on manual navigation", async () => {
+    TestWorker.heldMethods.add("extractText");
+    const tab = new DocumentTab("/paper.pdf", "pdf");
+    tab.pdfLocation = { page: 1, scale: 1 };
+    tab.pdfScreenshot = ["这是用于验证的论文图", "展示芯片架构与数据通路设计"];
+    await show(tab);
+    const worker = TestWorker.instances[0];
+    const request = worker.postMessage.mock.calls
+      .map(([value]) => value)
+      .find((value) => value.data?.name === "extractText");
+    expect(request).toBeDefined();
+    await click("nextPage");
+    expect(tab.pdfScreenshot).toBeUndefined();
+    await act(async () => {
+      worker.send({
+        id: request!.id,
+        type: "ExecuteResponse",
+        data: { type: "result", value: "这是用于验证的论文图展示芯片架构与数据通路设计" },
+      });
+    });
+    expect(container.querySelector<HTMLInputElement>('[aria-label="document.page"]')!.value).toBe("2");
+    expect(mocks.error).not.toHaveBeenCalled();
   });
 
   it("scrolls a reused reader to each excerpt after its viewport becomes visible", async () => {
@@ -1527,7 +1582,8 @@ describe("PDF annotation tools and persistence", () => {
     expect(tab.hasUnsavedChanges).toBe(false);
     expect(container.querySelector("[data-pdf-snip]")).not.toBeNull();
     const card = mocks.snipCard.mock.calls.at(-1)![0];
-    expect(card.document).toEqual({ path: "/r/a.pdf", title: "a", page: 1 });
+    expect(card.document).toEqual({ path: "/r/a.pdf", title: "a", page: 1, box: expect.any(Array) });
+    expect(card.document.box).toHaveLength(4);
     // 卡片贴在截图框的左下角
     expect(card.frame).toEqual({ left: 100, bottom: 180 });
 
@@ -1539,6 +1595,29 @@ describe("PDF annotation tools and persistence", () => {
     await key(container.querySelector(".pg-document-pdf")!, "Escape");
     expect(container.querySelector("[data-pdf-snip]")).toBeNull();
     expect(mocks.error).not.toHaveBeenCalled();
+  });
+
+  it("reveals a screenshot region without adding an annotation and ignores off-page coordinates", async () => {
+    const tab = new DocumentTab("/r/screenshot.pdf", "pdf");
+    vi.spyOn(documentFile, "identifyDocument").mockResolvedValue({ path: tab.path, key: tab.path });
+    tab.pdfLocation = { page: 1, scale: 1 };
+    await show(tab);
+    const reveal = (box: number[]) =>
+      act(async () => {
+        await openDocumentFile(tab.path, { pdf: { page: 1, box } });
+      });
+    await reveal([10, 650, 160, 750]);
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector("[data-pdf-inspiration-region]")).not.toBeNull();
+    });
+    expect(tab.annotations!.annotations).toHaveLength(0);
+    expect(tab.hasUnsavedChanges).toBe(false);
+    await reveal([10, 1000, 160, 1080]);
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector("[data-pdf-inspiration-region]")).toBeNull();
+    });
   });
 
   it("asks for a project instead of starting a snip when none is chosen", async () => {

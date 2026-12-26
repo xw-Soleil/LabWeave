@@ -143,8 +143,7 @@ export class InlineMathService {
   }
 
   private applySize(node: TextNode, layout: RichTextLayout) {
-    const width = node.sizeAdjust === "manual" ? node.wrapWidth : layout.width;
-    const size = node.getPadding().multiply(2).add(new Vector(width, layout.height));
+    const size = node.boxSizeFor(layout);
     if (node.rectangle.size.equals(size)) return;
     node.collisionBox.shapes[0] = new Rectangle(node.rectangle.location.clone(), size);
     for (let section = node.parentSection; section; section = section.parentSection) section.adjustLocationAndSize();

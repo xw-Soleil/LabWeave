@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>LabWeave · 框选网页</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0;overflow:hidden;font:13px "Microsoft YaHei UI",system-ui,sans-serif;color:#37352f;background:#f6f6f4;user-select:none}
+  header {height:58px;display:flex;gap:16px;align-items:center;padding:0 20px;background:white;border-bottom:1px solid #e9e9e7}
+  b {font-size:14px;font-weight:500}
+  #title {flex:1;color:#787774;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  button {cursor:pointer;color:white;background:#37352f;border:0;border-radius:6px;padding:6px 12px}
+  button:hover {background:#4a4842}
+  main {display:flex;height:calc(100vh - 58px);align-items:center;justify-content:center}
+  #frame {position:relative;overflow:hidden;cursor:crosshair;touch-action:none}
+  img {display:block;max-width:100vw;max-height:calc(100vh - 58px);pointer-events:none}
+  #box {position:absolute;pointer-events:none;outline:1.5px dashed #2383e2;background:#2383e214;box-shadow:0 0 0 300vw #1e1d1a53}
+  #hint {position:fixed;bottom:24px;max-width:90vw;color:white;background:#37352f;box-shadow:0 4px 16px #0002;padding:10px 16px;border-radius:8px;pointer-events:none}
+</style>
+<header><b>LabWeave 闪记</b><span id="title"></span><button id="close">取消 · Esc</button></header>
+<main><div id="frame"><img alt="" draggable="false"><div id="box" hidden></div></div>
+<div id="hint" role="status">正在打开截图…</div></main>
+<script src="select.js"></script>
+</html>

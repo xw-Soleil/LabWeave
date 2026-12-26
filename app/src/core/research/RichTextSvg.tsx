@@ -1,16 +1,16 @@
 import { Settings } from "@/core/service/Settings";
 import type { TextNode } from "@/core/stage/stageObject/entity/TextNode";
 import type { Color } from "@graphif/data-structures";
-import { lineOffset } from "./RichTextRenderer";
+import { lineOffset, textBlockPadding } from "./RichTextRenderer";
 
 const ANCHORS = { left: "start", center: "middle", right: "end" } as const;
 
 /** 把文字框里的字导出成 SVG，折行、标题、列表和加粗跟画布上一样；公式仍写成源码 */
 export function richTextSvg(node: TextNode, color: Color) {
   const { rectangle, textAlign } = node;
-  const padding = node.getPadding();
-  const edge = { left: rectangle.left + padding.x, center: rectangle.center.x, right: rectangle.right - padding.x };
   const layout = node.getTextLayout();
+  const padding = textBlockPadding(node, layout);
+  const edge = { left: rectangle.left + padding.x, center: rectangle.center.x, right: rectangle.right - padding.x };
   return (
     <>
       {layout.lines.map((line, index) => {

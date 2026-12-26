@@ -1,108 +1,67 @@
-import { Vector } from "@graphif/data-structures";
+import { beginBoxResize, findBoxHandle, resizeCursor } from "@/core/research/BoxResize";
 import { ControllerClass } from "@/core/service/controlService/controller/ControllerClass";
-import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
-import type { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
-import type { ResizeAble } from "@/core/stage/stageObject/abstract/StageObjectInterface";
-import { FileCardNode } from "@/core/stage/stageObject/entity/FileCardNode";
-import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
-import { MediaNode } from "@/core/stage/stageObject/entity/MediaNode";
-import { ReferenceBlockNode } from "@/core/stage/stageObject/entity/ReferenceBlockNode";
-import { SvgNode } from "@/core/stage/stageObject/entity/SvgNode";
-import { TextNode } from "@/core/stage/stageObject/entity/TextNode";
-
-export function isResizableEntity(entity: StageObject): entity is Entity & ResizeAble {
-  if (entity instanceof FileCardNode) {
-    return entity.canResize;
-  }
-  return (
-    entity instanceof TextNode ||
-    entity instanceof ImageNode ||
-    entity instanceof SvgNode ||
-    entity instanceof MediaNode ||
-    entity instanceof ReferenceBlockNode
-  );
-}
+import { CursorNameEnum } from "@/types/cursors";
+import { Vector } from "@graphif/data-structures";
 
 export class ControllerEntityResizeClass extends ControllerClass {
-  private changeSizeEntity: (Entity & ResizeAble) | null = null;
-  private sizeBefore: Vector | null = null;
+  private resize: ReturnType<typeof beginBoxResize> | null = null;
+  /** 鼠标样式是不是这里改成双向箭头的：是的话移开时要改回去，别的控制器改的不去动 */
+  private showingResizeCursor = false;
 
-  private finishResize() {
-    const entity = this.changeSizeEntity;
-    const sizeBefore = this.sizeBefore;
-    this.changeSizeEntity = null;
-    this.sizeBefore = null;
-    if (entity && sizeBefore && !entity.collisionBox.getRectangle().size.equals(sizeBefore)) {
-      this.project.historyManager.recordStep();
-    }
+  private worldLocation(event: MouseEvent): Vector {
+    return this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
   }
 
   public mousedown: (event: MouseEvent) => void = (event) => {
-    if (!(event.button == 0)) {
-      return;
-    }
-    // 检查是否有选中的物体
-    const selectedEntities = this.project.stageManager.getSelectedEntities();
-    if (selectedEntities.length === 0) {
-      return;
-    }
-    const pressWorldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
-    this.lastMoveLocation = pressWorldLocation.clone();
-    for (const selectedEntity of selectedEntities) {
-      if (!isResizableEntity(selectedEntity)) {
-        continue;
-      }
-      const resizeRect = selectedEntity.getResizeHandleRect();
-      if (resizeRect.isPointIn(pressWorldLocation)) {
-        this.changeSizeEntity = selectedEntity;
-        this.sizeBefore = selectedEntity.collisionBox.getRectangle().size.clone();
-        break;
-      }
-    }
+    if (event.button !== 0) return;
+    const location = this.worldLocation(event);
+    const hit = findBoxHandle(this.project, location);
+    if (hit) this.resize = beginBoxResize(this.project, hit, location);
   };
 
-  /** 双击文字框右边的拖柄：宽度回到跟着文字走。双击的不是它时返回 false */
-  public resetWidthAt(event: MouseEvent): boolean {
+  /** 双击角或边：回到自动定的大小。返回 false 表示照平常的双击处理 */
+  public resetSizeAt(event: MouseEvent): boolean {
     if (event.button !== 0) return false;
-    const location = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
-    const node = this.project.stageManager
-      .getSelectedEntities()
-      .find(
-        (entity): entity is TextNode => entity instanceof TextNode && entity.getResizeHandleRect().isPointIn(location),
-      );
-    if (!node) return false;
-    if (node.fitWidthToText()) this.project.historyManager.recordStep();
-    return true;
+    const location = this.worldLocation(event);
+    const hit = findBoxHandle(this.project, location);
+    if (!hit) return false;
+    if (hit.entity.resetSize?.()) {
+      this.project.historyManager.recordStep();
+      return true;
+    }
+    // 没什么可恢复的：点在框里算双击这个框；点在框外一点点的不能算双击空白处，会在旁边新建一个
+    return !hit.entity.collisionBox.isContainsPoint(location);
   }
 
   public mousemove: (event: MouseEvent) => void = (event) => {
-    if (this.changeSizeEntity === null) {
+    const location = this.worldLocation(event);
+    if (this.resize) {
+      this.resize.update(location);
       return;
     }
-    const pressWorldLocation = this.project.renderer.transformView2World(new Vector(event.clientX, event.clientY));
-    // 点一下时手会抖一两个像素，不能就这样把文字框的宽度定住
-    if (
-      this.changeSizeEntity instanceof TextNode &&
-      this.changeSizeEntity.sizeAdjust !== "manual" &&
-      Math.abs(pressWorldLocation.x - this.lastMoveLocation.x) * this.project.camera.currentScale < 4
-    ) {
-      return;
+    const hit = findBoxHandle(this.project, location);
+    if (hit) {
+      this.project.controller.setCursorName(resizeCursor(hit.handle));
+      this.showingResizeCursor = true;
+    } else if (this.showingResizeCursor) {
+      this.project.controller.setCursorName(CursorNameEnum.Default);
+      this.showingResizeCursor = false;
     }
-    const diff = pressWorldLocation.subtract(this.lastMoveLocation);
-    this.changeSizeEntity.resizeHandle(diff);
-    this.lastMoveLocation = pressWorldLocation.clone();
   };
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   public mouseup: (event: MouseEvent) => void = (_event) => {
-    if (this.changeSizeEntity === null) {
-      return;
-    }
     this.finishResize();
   };
 
-  public mouseMoveOutWindowForcedShutdown(_outsideLocation: Vector) {
-    super.mouseMoveOutWindowForcedShutdown(_outsideLocation);
+  public mouseMoveOutWindowForcedShutdown(outsideLocation: Vector) {
+    super.mouseMoveOutWindowForcedShutdown(outsideLocation);
     this.finishResize();
+  }
+
+  private finishResize() {
+    const resize = this.resize;
+    this.resize = null;
+    if (resize?.finish()) this.project.historyManager.recordStep();
   }
 }

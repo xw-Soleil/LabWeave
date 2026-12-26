@@ -7,6 +7,7 @@ import { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { activeResourceTabAtom, store } from "@/state";
 import { cn } from "@/utils/cn";
+import { invoke } from "@tauri-apps/api/core";
 import i18next from "i18next";
 import {
   BookOpen,
@@ -32,6 +33,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { boardName } from "./BoardPicker";
+import { biliShare, browserClipSource } from "./FlashClipboard";
 import {
   addInspiration,
   INSPIRATION_ATTACHMENT_DIRECTORY,
@@ -39,6 +41,8 @@ import {
   loadInspirations,
   MAX_INSPIRATION_IMAGES,
   MAX_INSPIRATION_LINKS,
+  removeInspiration,
+  updateInspiration,
   type Inspiration,
   type InspirationImage,
   type InspirationKind,
@@ -56,10 +60,11 @@ import {
   SourceStrip,
   TagSuggestions,
   useInspirationText,
+  withVideoTime,
 } from "./InspirationCard";
 import { describeLink, findUrls, formatVideoTime, parseVideoTime, parseWebUrl } from "./InspirationLinks";
 import { loadedLibraryPapers, loadedLibraryTags } from "./Library";
-import { importProjectImages, pasteProjectImage, storeProjectImage } from "./NodeRecordMedia";
+import { chooseProjectImages, imageMetadata, readClipboardPng, storeProjectImage } from "./NodeRecordMedia";
 import { openDocuments, readingContextAtom } from "./ReadingContext";
 import { ResearchFolder } from "./ResearchFolder";
 
@@ -69,17 +74,57 @@ import { ResearchFolder } from "./ResearchFolder";
  * 出处只有一个，链接可以有多个：贴的第一个链接当出处；没贴链接时用正在读的 PDF、笔记或白板。
  */
 
+type DraftImage = InspirationImage & { pending?: { bytes: Uint8Array; type: string; label: string } };
+
+function previewImage(bytes: Uint8Array, label: string): DraftImage {
+  const { width, height, type } = imageMetadata(bytes);
+  return { path: crypto.randomUUID(), width, height, alt: "", pending: { bytes, type, label } };
+}
+
+function DraftThumb({ root, image, remove }: { root: string; image: DraftImage; remove: () => void }) {
+  const t = useInspirationText();
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    if (!image.pending) return;
+    const { bytes, type } = image.pending;
+    const temporary = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type }));
+    setUrl(temporary);
+    return () => URL.revokeObjectURL(temporary);
+  }, [image.pending]);
+  const button = (
+    <button
+      type="button"
+      aria-label={t("removeImage")}
+      className="absolute top-0.5 right-0.5 cursor-pointer rounded bg-black/60 p-0.5 text-white opacity-0 group-hover/image:opacity-100 focus-visible:opacity-100"
+      onClick={remove}
+    >
+      <X className="size-3" />
+    </button>
+  );
+  const className = "group/image relative h-[50px] w-[86px] overflow-hidden rounded-[6px] border";
+  return image.pending ? (
+    <div className={className}>
+      {url && <img src={url} alt={image.alt} className="size-full object-contain" />}
+      {button}
+    </div>
+  ) : (
+    <ImageThumb root={root} image={image} className={className}>
+      {button}
+    </ImageThumb>
+  );
+}
+
 interface Draft {
   kind: InspirationKind;
   text: string;
-  images: InspirationImage[];
+  images: DraftImage[];
   source?: InspirationSource;
   /** 出处是按正在读的文件自动带上的：再贴链接时让给链接 */
   sourceIsContext: boolean;
   links: InspirationLink[];
 }
 
-const emptyDraft = (source?: InspirationSource, images: InspirationImage[] = [], pinned = false): Draft => ({
+const emptyDraft = (source?: InspirationSource, images: DraftImage[] = [], pinned = false): Draft => ({
   kind: "idea",
   text: "",
   images,
@@ -297,12 +342,65 @@ function DocumentPicker({ onPick }: { onPick: (document: PickedDocument) => void
   );
 }
 
+function SnipHeader({
+  document,
+  busy,
+  onUndo,
+  onClose,
+}: {
+  document: { title: string; page: number };
+  busy?: boolean;
+  onUndo?: () => void;
+  onClose: () => void;
+}) {
+  const t = useInspirationText();
+  return (
+    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 text-[12.5px]">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Camera className="text-muted-foreground size-3.5 shrink-0" />
+        <b className="shrink-0 font-medium">{t("snip.title")}</b>
+        <span className="text-muted-foreground truncate" title={document.title}>
+          {t("page", { n: document.page })}
+        </span>
+      </div>
+      <div className="text-muted-foreground ml-auto flex min-w-0 items-center gap-1 text-[11.5px]">
+        {onUndo && (
+          <>
+            <span role="status" className="truncate">
+              {t("snip.saved")}
+            </span>
+            <button
+              type="button"
+              disabled={busy}
+              className="hover:bg-accent hover:text-foreground h-5 shrink-0 cursor-pointer rounded px-1 disabled:opacity-50"
+              onClick={onUndo}
+            >
+              {t("snip.undo")}
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          aria-label={t("snip.close")}
+          title={t("snip.close")}
+          disabled={busy}
+          className="hover:bg-accent hover:text-foreground shrink-0 cursor-pointer rounded p-0.5 disabled:opacity-50"
+          onClick={onClose}
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function InspirationComposer({
   root,
   knownTags,
   initialSource,
   initialImages,
   sourcePinned,
+  savedSnip,
   compact,
   placeholder,
   autoFocus,
@@ -313,9 +411,10 @@ export function InspirationComposer({
   knownTags: string[];
   initialSource?: InspirationSource;
   /** 一开始就带着的图（PDF 里截的那一张） */
-  initialImages?: InspirationImage[];
+  initialImages?: DraftImage[];
   /** 出处是用户自己定的（截图的那一页），贴链接时不让给链接 */
   sourcePinned?: boolean;
+  savedSnip?: { item: Inspiration; document: { title: string; page: number } };
   /** 窄的小卡片里用（截图框下面那张）：只留加图片、加链接和种类，不显示回车提示 */
   compact?: boolean;
   /** 输入框里的提示，不给就用灵感库页的那句 */
@@ -326,6 +425,9 @@ export function InspirationComposer({
 }) {
   const t = useInspirationText();
   const [draft, setDraft] = useState(() => emptyDraft(initialSource, initialImages, sourcePinned));
+  const original = useRef(draft);
+  const finishing = useRef(false);
+  const flush = useRef<(() => void) | undefined>(undefined);
   const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -362,7 +464,7 @@ export function InspirationComposer({
       return next;
     });
 
-  const addImages = async (load: () => Promise<{ path: string; width: number; height: number }[]>) => {
+  const addImages = async (load: () => Promise<DraftImage[]>) => {
     if (busy) return;
     if (draft.images.length >= MAX_INSPIRATION_IMAGES) {
       toast.error(inspirationErrorText(new Error("inspiration.tooManyImages")));
@@ -375,7 +477,12 @@ export function InspirationComposer({
         const images = [...current.images];
         for (const image of added) {
           if (images.length >= MAX_INSPIRATION_IMAGES || images.some((other) => other.path === image.path)) continue;
-          images.push({ path: image.path, width: image.width, height: image.height, alt: "" });
+          images.push(image);
+        }
+        const source = added[0]?.source;
+        // 只有这次粘贴的来源能覆盖阅读上下文，避免旧 PDF / 白板成为外部截图的出处。
+        if (added.length && (!current.source || current.sourceIsContext)) {
+          return { ...current, images, source, sourceIsContext: false };
         }
         return { ...current, images };
       });
@@ -385,20 +492,17 @@ export function InspirationComposer({
       setBusy(false);
     }
   };
-  const storeFiles = (files: File[]) =>
+  const previewFiles = (files: File[], url?: string, clip?: InspirationSource) =>
     addImages(async () => {
-      const stored = [];
+      const previews = [];
+      const link = url && describeLink(url);
       for (const file of files.slice(0, MAX_INSPIRATION_IMAGES - draft.images.length)) {
-        stored.push(
-          await storeProjectImage(
-            root,
-            INSPIRATION_ATTACHMENT_DIRECTORY,
-            new Uint8Array(await file.arrayBuffer()),
-            file.name,
-          ),
-        );
+        const image = previewImage(new Uint8Array(await file.arrayBuffer()), file.name);
+        if (clip) image.source = clip;
+        else if (link) image.source = { kind: link.video ? "video" : "web", ref: link.url, time: link.time, title: "" };
+        previews.push(image);
       }
-      return stored;
+      return previews;
     });
 
   const onPaste = (event: ClipboardEvent<HTMLElement>) => {
@@ -410,16 +514,23 @@ export function InspirationComposer({
         .map((item) => item.getAsFile())
         .filter((file): file is File => !!file);
       // 网页里复制的图能直接拿到文件；截图工具放进系统剪贴板的要从剪贴板读
-      if (files.length) void storeFiles(files);
+      const clip = browserClipSource(event.clipboardData.getData("text/plain"));
+      if (files.length) void previewFiles(files, event.clipboardData.getData("text/uri-list").split(/\r?\n/)[0], clip);
       else
         void addImages(async () => {
-          const image = await pasteProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY);
+          const image = await readClipboardPng();
           if (!image) toast.error(t("noClipboardImage"));
-          return image ? [image] : [];
+          return image ? [{ ...previewImage(image, "clipboard.png"), source: clip }] : [];
         });
       return;
     }
     const pasted = event.clipboardData.getData("text/plain").trim();
+    const shared = biliShare(pasted);
+    if (shared) {
+      event.preventDefault();
+      addUrl(shared.url, shared.title);
+      return;
+    }
     // 只贴了一个网址：不进正文，变成出处或相关链接
     if (pasted && !/\s/.test(pasted) && parseWebUrl(pasted)) {
       event.preventDefault();
@@ -437,7 +548,7 @@ export function InspirationComposer({
     if (!files.length && !(uri && parseWebUrl(uri))) return;
     event.preventDefault();
     if (files.length) {
-      void storeFiles(files);
+      void previewFiles(files, uri);
       return;
     }
     // 从浏览器拖链接进来，网页标题在 text/html 的 <a> 里
@@ -458,8 +569,17 @@ export function InspirationComposer({
     requestAnimationFrame(() => field.current?.setSelectionRange(position, position));
   };
 
-  const submit = async () => {
-    if (busy) return;
+  const submit = async (dismissed = false) => {
+    if (busy || finishing.current) return;
+    const finishUnchanged = () => {
+      if (!savedSnip || dismissed) return;
+      finishing.current = true;
+      onSaved?.(savedSnip.item);
+    };
+    if (savedSnip && draft === original.current && !otherSource) {
+      finishUnchanged();
+      return;
+    }
     let ready: ReturnType<typeof pullUrlsFromText>;
     try {
       ready = pullUrlsFromText({
@@ -471,14 +591,42 @@ export function InspirationComposer({
       showInspirationError(cause);
       return;
     }
-    if (!ready.text.trim() && !ready.images.length && !ready.links.length && (!ready.source || ready.sourceIsContext))
+    if (!ready.text.trim() && !ready.images.length && !ready.links.length && (!ready.source || ready.sourceIsContext)) {
+      finishUnchanged();
       return;
-    setBusy(true);
+    }
+    finishing.current = true;
+    if (!dismissed) setBusy(true);
     try {
+      const images: InspirationImage[] = [];
+      for (const { pending, ...image } of ready.images) {
+        const saved = pending
+          ? await storeProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY, pending.bytes, pending.label)
+          : image;
+        const source = image.source ?? (ready.sourceIsContext ? undefined : ready.source);
+        images.push({ ...image, path: saved.path, width: saved.width, height: saved.height, source });
+      }
+      if (savedSnip) {
+        const changedImages = ready.images !== original.current.images;
+        // 识别文字可能在卡片打开后才返回。补写想法无需覆盖图片，新增附件时合并已完成的识别。
+        if (changedImages) {
+          const current = (await loadInspirations(root)).find((item) => item.id === savedSnip.item.id);
+          for (const image of images) image.ocr ??= current?.images.find((old) => old.path === image.path)?.ocr;
+        }
+        const item = await updateInspiration(root, savedSnip.item.id, {
+          kind: ready.kind,
+          text: ready.text,
+          images: changedImages ? images : undefined,
+          source: ready.source === initialSource ? undefined : (ready.source ?? null),
+          links: ready.links,
+        });
+        if (!dismissed) onSaved?.(item);
+        return;
+      }
       const item = await addInspiration(root, {
         kind: ready.kind,
         text: ready.text,
-        images: ready.images,
+        images,
         source: ready.source,
         links: ready.links,
       });
@@ -488,11 +636,34 @@ export function InspirationComposer({
       setQuoteOpen(false);
       onSaved?.(item);
     } catch (cause) {
+      finishing.current = false;
       showInspirationError(cause);
     } finally {
-      setBusy(false);
+      if (!savedSnip) finishing.current = false;
+      if (!dismissed) setBusy(false);
     }
   };
+
+  const undoSnip = async () => {
+    if (!savedSnip || busy || finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    try {
+      await removeInspiration(root, savedSnip.item.id);
+      onCancel?.();
+    } catch (cause) {
+      finishing.current = false;
+      setBusy(false);
+      showInspirationError(cause);
+    }
+  };
+
+  // 点击另一页或直接开始下一次框选时，PDF 会卸载当前卡片。
+  useEffect(() => {
+    if (!savedSnip) return;
+    flush.current = () => void submit(true);
+  });
+  useEffect(() => () => flush.current?.(), []);
 
   const addTypedLink = () => {
     const typed = (linkDraft ?? "").trim();
@@ -507,10 +678,14 @@ export function InspirationComposer({
   };
 
   const source = draft.source;
-  return (
+  const editor = (
     <div
       ref={container}
-      className={cn("pg-board-bar @container flex flex-col transition-shadow", focused && "ring-foreground/20 ring-1")}
+      className={cn(
+        "@container flex flex-col transition-shadow",
+        savedSnip ? "bg-card rounded-[8px] border" : "pg-board-bar",
+        focused && (savedSnip ? "border-foreground/20" : "ring-foreground/20 ring-1"),
+      )}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {
         if (!container.current?.contains(event.relatedTarget as Node | null)) setFocused(false);
@@ -526,7 +701,7 @@ export function InspirationComposer({
         <Textarea
           ref={field}
           value={draft.text}
-          rows={compact ? 2 : 1}
+          rows={1}
           aria-label={t("composer")}
           placeholder={placeholder ?? t("composerPlaceholder")}
           className="max-h-60 min-h-10 resize-none border-0 bg-transparent px-3 py-2 text-[13.5px] leading-relaxed shadow-none focus-visible:ring-0 md:text-[13.5px] dark:bg-transparent"
@@ -557,7 +732,8 @@ export function InspirationComposer({
             } else if (event.key === "Escape" && onCancel) {
               event.preventDefault();
               event.stopPropagation();
-              onCancel();
+              if (savedSnip) void submit();
+              else onCancel();
             }
           }}
         />
@@ -569,21 +745,17 @@ export function InspirationComposer({
         {draft.images.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {draft.images.map((image) => (
-              <ImageThumb key={image.path} root={root} image={image} className="group/image h-[50px] w-[86px]">
-                <button
-                  type="button"
-                  aria-label={t("removeImage")}
-                  className="absolute top-0.5 right-0.5 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
-                  onClick={() =>
-                    update((current) => ({
-                      ...current,
-                      images: current.images.filter((other) => other.path !== image.path),
-                    }))
-                  }
-                >
-                  <X className="size-3" />
-                </button>
-              </ImageThumb>
+              <DraftThumb
+                key={image.path}
+                root={root}
+                image={image}
+                remove={() =>
+                  update((current) => ({
+                    ...current,
+                    images: current.images.filter((other) => other.path !== image.path),
+                  }))
+                }
+              />
             ))}
           </div>
         )}
@@ -592,7 +764,16 @@ export function InspirationComposer({
             source={source}
             // PDF 的页码放在后面的小格子里改，前面就不再写一遍
             hidePage={source.kind === "pdf"}
-            onRemove={() => update((current) => ({ ...current, source: undefined, sourceIsContext: false }))}
+            onRemove={() =>
+              update((current) => ({
+                ...current,
+                images: current.images.map((image) =>
+                  image.source === current.source ? { ...image, source: undefined } : image,
+                ),
+                source: undefined,
+                sourceIsContext: false,
+              }))
+            }
             trailing={
               source.kind === "video" ? (
                 <input
@@ -603,9 +784,22 @@ export function InspirationComposer({
                   className="bg-card text-foreground h-[18px] w-16 rounded-[4px] border px-1 text-[12px] tabular-nums outline-none"
                   onBlur={(event) => {
                     const time = parseVideoTime(event.target.value);
-                    update((current) =>
-                      current.source ? { ...current, source: { ...current.source, time } } : current,
-                    );
+                    if (event.target.value.trim() && (time === undefined || !Number.isSafeInteger(time))) {
+                      toast.error(t("invalidTime"));
+                      event.target.value = source.time === undefined ? "" : formatVideoTime(source.time);
+                      return;
+                    }
+                    update((current) => {
+                      if (!current.source) return current;
+                      const next = withVideoTime(current.source, time);
+                      return {
+                        ...current,
+                        source: next,
+                        images: current.images.map((image) =>
+                          image.source === current.source ? { ...image, source: next } : image,
+                        ),
+                      };
+                    });
                   }}
                 />
               ) : (
@@ -615,7 +809,7 @@ export function InspirationComposer({
                     onChange={(page) =>
                       update((current) =>
                         current.source
-                          ? { ...current, sourceIsContext: false, source: { ...current.source, page } }
+                          ? { ...current, sourceIsContext: false, source: { ...current.source, page, box: undefined } }
                           : current,
                       )
                     }
@@ -731,13 +925,12 @@ export function InspirationComposer({
               title={t("addImageHint")}
               disabled={busy || draft.images.length >= MAX_INSPIRATION_IMAGES}
               onClick={() =>
-                void addImages(() =>
-                  importProjectImages(
-                    root,
-                    INSPIRATION_ATTACHMENT_DIRECTORY,
-                    MAX_INSPIRATION_IMAGES - draft.images.length,
-                  ),
-                )
+                void addImages(async () => {
+                  const selected = await chooseProjectImages(root, MAX_INSPIRATION_IMAGES - draft.images.length);
+                  return selected.map(({ path, bytes, width, height, label }) =>
+                    path ? { path, width, height, alt: "" } : previewImage(bytes, label),
+                  );
+                })
               }
             />
             <ToolButton
@@ -778,7 +971,7 @@ export function InspirationComposer({
                   type="button"
                   aria-pressed={draft.kind === kind}
                   className={cn(
-                    "flex h-6 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-[12px]",
+                    "flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[6px] px-1.5 text-[12px]",
                     draft.kind === kind ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60",
                   )}
                   onClick={() => update((current) => ({ ...current, kind }))}
@@ -798,7 +991,8 @@ export function InspirationComposer({
               disabled={busy}
               title={t("enterToSave")}
               className={cn(
-                "bg-foreground text-background hover:bg-foreground/85 h-7 shrink-0 gap-1 rounded-lg px-2.5 text-[12px]",
+                "bg-foreground text-background hover:bg-foreground/85 h-7 shrink-0 gap-1 px-2.5 text-[12px]",
+                savedSnip ? "rounded-[6px]" : "rounded-lg",
                 compact ? "ml-auto" : "ml-auto @2xl:ml-2",
               )}
               onClick={() => void submit()}
@@ -810,6 +1004,18 @@ export function InspirationComposer({
         </div>
       </div>
     </div>
+  );
+  if (!savedSnip) return editor;
+  return (
+    <>
+      <SnipHeader
+        document={savedSnip.document}
+        busy={busy}
+        onUndo={() => void undoSnip()}
+        onClose={() => void submit()}
+      />
+      {editor}
+    </>
   );
 }
 
@@ -866,7 +1072,7 @@ function CaptureDialog({
 
 /**
  * PDF 里截完图，贴在截图框下面的小卡片：上面是刚截的图，下面直接写想法。
- * 记下时图和出处（哪份 PDF、第几页）一起进灵感库。位置按阅读区算，放不下就往上挪，不出界。
+ * 框选完成就保存图片和出处，卡片随后只修改这条记录。位置放不下就往上挪，不出界。
  */
 export function SnipCaptureCard({
   frame,
@@ -878,13 +1084,21 @@ export function SnipCaptureCard({
   /** 截图框的左边和下边，相对阅读区 */
   frame: { left: number; bottom: number };
   bounds: { width: number; height: number };
-  document: { path: string; title: string; page: number };
+  document: { path: string; title: string; page: number; box?: number[] };
   loadImage: () => Promise<Blob>;
   onClose: () => void;
 }) {
   const t = useInspirationText();
   const [root] = useState(() => ResearchFolder.getRoot());
-  const [ready, setReady] = useState<{ image: InspirationImage; knownTags: string[] }>();
+  const [ready, setReady] = useState<{ item: Inspiration; knownTags: string[] }>();
+  const [source] = useState<InspirationSource>(() => ({
+    kind: "pdf",
+    ref: storedPath(document.path),
+    title: document.title,
+    page: document.page,
+    box: document.box,
+  }));
+  const capture = useRef<Promise<Inspiration> | undefined>(undefined);
   const [height, setHeight] = useState(0);
   const card = useRef<HTMLDivElement>(null);
   const load = useRef(loadImage);
@@ -892,28 +1106,41 @@ export function SnipCaptureCard({
   close.current = onClose;
   useEffect(() => {
     let stale = false;
-    (async () => {
+    // 严格模式和重渲染可以重新订阅同一次保存，不会重复截图或插入第二条记录。
+    capture.current ??= (async () => {
       const bytes = new Uint8Array(await (await load.current()).arrayBuffer());
-      const stored = await storeProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY, bytes, document.title);
-      // 已有标签读不出来（灵感库文件坏了）不拦着截图：记的时候会说为什么记不了
-      const tags = await loadInspirations(root).then(
-        (items) => items.flatMap((item) => item.tags),
-        () => [],
-      );
-      if (stale) return;
-      setReady({
-        image: { path: stored.path, width: stored.width, height: stored.height, alt: "" },
-        knownTags: [...new Set([...tags, ...loadedLibraryTags(Settings.literatureLibraryPath)])],
+      const stored = await storeProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY, bytes, source.title);
+      return addInspiration(root, {
+        kind: "idea",
+        text: "",
+        source,
+        images: [{ path: stored.path, width: stored.width, height: stored.height, alt: "", source }],
       });
-    })().catch((cause) => {
-      if (stale) return;
-      showInspirationError(cause);
-      close.current();
+    })().catch((error) => {
+      showInspirationError(error);
+      throw error;
     });
+    void capture.current.then(
+      async (item) => {
+        if (stale) return;
+        const tags = await loadInspirations(root).then(
+          (items) => items.flatMap((item) => item.tags),
+          () => [],
+        );
+        if (stale) return;
+        setReady({
+          item,
+          knownTags: [...new Set([...tags, ...loadedLibraryTags(Settings.literatureLibraryPath)])],
+        });
+      },
+      () => {
+        if (!stale) close.current();
+      },
+    );
     return () => {
       stale = true;
     };
-  }, [root, document.title]);
+  }, [root, source]);
   useEffect(() => {
     const element = card.current;
     if (!element) return;
@@ -932,66 +1159,49 @@ export function SnipCaptureCard({
       ref={card}
       role="dialog"
       aria-label={t("snip.title")}
-      className="bg-popover text-popover-foreground absolute z-50 flex flex-col gap-2 rounded-xl border p-2 shadow-xl"
-      style={{ left, top, width }}
+      className="bg-popover text-popover-foreground absolute z-50 flex flex-col gap-2 overflow-y-auto rounded-[10px] border p-2 shadow-xl [&>*]:shrink-0"
+      style={{ left, top, width, maxHeight: Math.max(0, bounds.height - 16) }}
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="flex items-center gap-1.5 px-1 text-[12.5px]">
-        <Camera className="text-muted-foreground size-3.5 shrink-0" />
-        <b className="shrink-0 font-medium">{t("snip.title")}</b>
-        {/* 文献名在下面出处那一行里（放不下会省略），这里只写页码，不重复 */}
-        <span className="text-muted-foreground min-w-0 flex-1 truncate" title={document.title}>
-          {t("page", { n: document.page })}
-        </span>
-        <button
-          type="button"
-          aria-label={t("snip.cancel")}
-          title={t("snip.cancel")}
-          className="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer rounded p-0.5"
-          onClick={onClose}
-        >
-          <X className="size-3.5" />
-        </button>
-      </div>
       {ready ? (
         <InspirationComposer
           root={root}
           knownTags={ready.knownTags}
-          initialImages={[ready.image]}
-          initialSource={{
-            kind: "pdf",
-            ref: storedPath(document.path),
-            title: document.title,
-            page: document.page,
-          }}
+          initialImages={ready.item.images}
+          initialSource={ready.item.source}
+          savedSnip={{ item: ready.item, document }}
           sourcePinned
           compact
           placeholder={t("snip.placeholder")}
           autoFocus
           onCancel={onClose}
-          onSaved={() => {
-            onClose();
-            toast.success(t("capture.saved"), {
-              action: {
-                label: t("capture.open"),
-                onClick: () => void import("./InspirationTab").then((module) => module.openInspirationTab()),
-              },
-            });
-          }}
+          onSaved={onClose}
         />
       ) : (
-        <p role="status" className="text-muted-foreground px-1 py-3 text-[12.5px]">
-          {t("snip.rendering")}
-        </p>
+        <>
+          <SnipHeader document={document} onClose={onClose} />
+          <p role="status" className="text-muted-foreground px-1 py-3 text-[12.5px]">
+            {t("snip.rendering")}
+          </p>
+        </>
       )}
     </div>
   );
 }
 
-/** 按了截图快捷键，可眼前不是 PDF：说一句去哪儿用。眼前是 PDF 时由那份 PDF 自己接（PdfView） */
-export function remindSnipNeedsPdf(): void {
+/** 活动 PDF 自己处理框选以保留原文位置，其他 Windows 视图调用同一个桌面框选助手。 */
+export function captureOutsidePdf(): void {
   const tab = store.get(activeResourceTabAtom);
   if (tab && "kind" in tab && (tab as { kind: unknown }).kind === "pdf") return;
+  if (/Windows/i.test(navigator.userAgent) && "__TAURI_INTERNALS__" in window) {
+    void invoke("launch_flash_capture", { capture: true }).catch((error: unknown) => {
+      const key = String(error).includes("flashMissing")
+        ? "inspiration.flash.missing"
+        : "inspiration.flash.launchFailed";
+      toast.error(i18next.t(key, { ns: "research" }));
+    });
+    return;
+  }
   toast.info(i18next.t("inspiration.snip.needsPdf", { ns: "research" }));
 }
 

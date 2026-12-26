@@ -66,6 +66,7 @@ vi.mock("@/core/service/Settings", () => ({
 
 import { TextRenderer } from "@/core/render/canvas2d/basicRenderer/textRenderer";
 import { TextNodeRenderer } from "@/core/render/canvas2d/entityRenderer/textNode/TextNodeRenderer";
+import { renderTextBars } from "@/core/research/RichTextRenderer";
 import { richTextSvg } from "@/core/research/RichTextSvg";
 import { textNodeEditorOf } from "@/core/research/TextNodeEditor";
 import { ControllerUtils } from "@/core/service/controlService/controller/concrete/utilsControl";
@@ -110,6 +111,7 @@ describe("TextNode horizontal alignment and typography", () => {
       save: vi.fn(),
       restore: vi.fn(),
       translate: vi.fn((x: number) => translates.push(x)),
+      measureText: vi.fn(() => ({ actualBoundingBoxAscent: 55, actualBoundingBoxDescent: 35 })),
       scale: vi.fn(),
       fillText: vi.fn(),
     };
@@ -145,50 +147,68 @@ describe("TextNode horizontal alignment and typography", () => {
     project.textRenderer = new TextRenderer(project as never);
     project.textNodeRenderer = new TextNodeRenderer(project as never);
 
-    // 第一行宽 6 * 16 = 96，第二行宽 2 * 16 = 32；左右各留 28、上下各留 20，框总宽 96 + 56 = 152（x: 100..252）
+    // 第一行宽 6 * 16 = 96，第二行宽 2 * 16 = 32；四周各留 14，框总宽 96 + 28 = 124（x: 100..224）
     const node = new TextNode(project as never, {
       text: "ABCDEF\nGH",
       collisionBox: new CollisionBox([new Rectangle(new Vector(100, 50), new Vector(0, 0))]),
     });
-    expect(node.rectangle.size).toEqual(new Vector(152, 2 * 48 + 40));
+    expect(node.rectangle.size).toEqual(new Vector(124, 2 * 48 + 28));
 
-    // 1. 靠左：两行都从 100 + 28 = 128 开始
+    // 1. 靠左：两行都从 100 + 14 = 114 开始
     translates.length = 0;
     project.textNodeRenderer.renderTextNode(node);
-    expect(translates).toEqual([128, 128]);
+    expect(translates).toEqual([114, 114]);
+    // 两行的行框中心分别在 88 和 136，字形中心比 middle 高 0.1em。
+    expect(ctx.translate).toHaveBeenNthCalledWith(1, 114, expect.closeTo(91.2));
+    expect(ctx.translate).toHaveBeenNthCalledWith(2, 114, expect.closeTo(139.2));
 
-    // 2. 居中：第二行偏移 (96 - 32) / 2 = 32 -> 128 + 32 = 160
+    // 2. 居中：第二行偏移 (96 - 32) / 2 = 32 -> 114 + 32 = 146
     node.setTextAlign("center");
     node.setBold(true);
     translates.length = 0;
     project.textNodeRenderer.renderTextNode(node);
-    expect(translates).toEqual([128, 160]);
+    expect(translates).toEqual([114, 146]);
 
     // 改字的编辑层压在框上，对齐、粗细、留白都跟着框
     new ControllerUtils(project as never).editTextNode(node);
     const { style } = document.getElementById("pg-text-editor")!;
     expect([style.left, style.top].map(parseFloat)).toEqual([100, 50]);
     expect([style.textAlign, style.fontWeight]).toEqual(["center", "bold"]);
-    expect(style.getPropertyValue("--pg-box-padding")).toBe("20.00px 28.00px");
+    expect(style.getPropertyValue("--pg-box-padding")).toBe("14.00px 14.00px");
     textNodeEditorOf(node)!.finish();
     expect(document.getElementById("pg-text-editor")).toBeNull();
     expect(node.isEditing).toBe(false);
 
-    // SVG 导出在框中心 x = 100 + 152 / 2 = 176 处使用 text-anchor="middle"
+    // SVG 导出在框中心 x = 100 + 124 / 2 = 162 处使用 text-anchor="middle"
     const centerSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
     expect(centerSvg).toContain('text-anchor="middle"');
-    expect(centerSvg).toContain('x="176.0"');
+    expect(centerSvg).toContain('x="162.0"');
     expect(centerSvg).toContain('font-weight="bold"');
 
-    // 3. 靠右：第二行偏移 96 - 32 = 64 -> 128 + 64 = 192；SVG 导出在 x = 252 - 28 = 224 处使用 text-anchor="end"
+    // 3. 靠右：第二行偏移 96 - 32 = 64 -> 114 + 64 = 178；SVG 导出在 x = 224 - 14 = 210 处使用 text-anchor="end"
     node.setTextAlign("right");
     translates.length = 0;
     project.textNodeRenderer.renderTextNode(node);
-    expect(translates).toEqual([128, 192]);
+    expect(translates).toEqual([114, 178]);
 
     const rightSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
     expect(rightSvg).toContain('text-anchor="end"');
-    expect(rightSvg).toContain('x="224.0"');
+    expect(rightSvg).toContain('x="210.0"');
+
+    // 拉高到 200 时，两行各向下移动 (200 - 124) / 2 = 38，缩略横条和 SVG 也一样。
+    node.resizeTo(new Vector(node.rectangle.width, 200), { x: 0, y: 1 });
+    ctx.translate.mockClear();
+    project.textNodeRenderer.renderTextNode(node);
+    expect(ctx.translate).toHaveBeenNthCalledWith(1, 114, expect.closeTo(129.2));
+    expect(ctx.translate).toHaveBeenNthCalledWith(2, 178, expect.closeTo(177.2));
+    const { renderRect } = project.shapeRenderer;
+    renderRect.mockClear();
+    renderTextBars(project as never, node, node.getTextLayout(), Color.Black);
+    expect(renderRect.mock.calls.map(([rect]) => rect.center.y)).toEqual([126, 174]);
+    const tallSvg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
+    expect(tallSvg).toContain('y="135.6"');
+    expect(tallSvg).toContain('y="183.6"');
+    node.resetSize();
 
     // 居中的列表：圆点和字各放各的位置，空隙还在
     node.setTextAlign("center");
@@ -206,9 +226,9 @@ describe("TextNode horizontal alignment and typography", () => {
     node.setBold(false);
     node.rename(`# 方法\n先**切碎**\n${"长".repeat(45)}`);
     const svg = renderToStaticMarkup(<svg>{richTextSvg(node, Color.Black)}</svg>);
-    expect(svg).toContain('<tspan x="128.0" font-size="44" font-weight="bold">方法</tspan>');
+    expect(svg).toContain('<tspan x="114.0" font-size="44" font-weight="bold">方法</tspan>');
     expect(svg).toContain(
-      '<tspan x="128.0" font-size="32">先</tspan><tspan x="144.0" font-size="32" font-weight="bold">切碎</tspan>',
+      '<tspan x="114.0" font-size="32">先</tspan><tspan x="130.0" font-size="32" font-weight="bold">切碎</tspan>',
     );
     expect(svg.match(/长+/g)?.map((line) => line.length)).toEqual([40, 5]);
   });

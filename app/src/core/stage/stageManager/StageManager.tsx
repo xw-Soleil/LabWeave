@@ -1,4 +1,5 @@
 import { Project, service } from "@/core/Project";
+import { boundsWithImageLabel, imageLabelLayout } from "@/core/research/ImageLabel";
 import { findRaisedBar, findVeiledBar } from "@/core/research/SectionNames";
 import { EntityShrinkEffect } from "@/core/service/feedbackService/effectEngine/concrete/EntityShrinkEffect";
 import { PenStrokeDeletedEffect } from "@/core/service/feedbackService/effectEngine/concrete/PenStrokeDeletedEffect";
@@ -444,7 +445,7 @@ export class StageManager {
       return Vector.getZero();
     }
     const allNodesRectangle = Rectangle.getBoundingRectangle(
-      physicalObjects.map((node) => node.collisionBox.getRectangle()),
+      physicalObjects.map((node) => boundsWithImageLabel(this.project, node)),
     );
     return allNodesRectangle.center;
   }
@@ -469,7 +470,9 @@ export class StageManager {
     if (physicalObjects.length === 0) {
       return new Rectangle(Vector.getZero(), Vector.getZero());
     }
-    const rect = Rectangle.getBoundingRectangle(physicalObjects.map((node) => node.collisionBox.getRectangle()));
+    const rect = Rectangle.getBoundingRectangle(
+      physicalObjects.map((node) => boundsWithImageLabel(this.project, node)),
+    );
 
     return rect;
   }
@@ -626,7 +629,12 @@ export class StageManager {
         continue;
       }
 
-      if (accept(entity) && entity.collisionBox.isContainsPoint(location)) {
+      // 可以点标题选中、编辑图片，连线仍只吸附原图。
+      if (
+        accept(entity) &&
+        (entity.collisionBox.isContainsPoint(location) ||
+          (prioritizePenStroke && imageLabelLayout(this.project, entity)?.cardRect.isPointIn(location)))
+      ) {
         return entity;
       }
     }
@@ -700,7 +708,10 @@ export class StageManager {
       if (entity instanceof ImageNode && entity.isBackground) {
         continue;
       }
-      if (entity.collisionBox.isContainsPoint(location)) {
+      if (
+        entity.collisionBox.isContainsPoint(location) ||
+        imageLabelLayout(this.project, entity)?.cardRect.isPointIn(location)
+      ) {
         return true;
       }
     }

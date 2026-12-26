@@ -39,6 +39,7 @@ import {
   MessageCircle,
   MessagesSquare,
   MoreHorizontal,
+  PencilLine,
   NotebookPen,
   Shapes,
   Sparkles,
@@ -61,6 +62,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { URI } from "vscode-uri";
 import { BoardMenu, BoardSubMenu } from "./BoardMenu";
+import { browserClipSource } from "./FlashClipboard";
 import {
   clearInspirationPlaced,
   INSPIRATION_ATTACHMENT_DIRECTORY,
@@ -84,6 +86,7 @@ import {
   describeLink,
   describeSource,
   formatVideoTime,
+  inspirationCaption,
   parseVideoTime,
   parseWebUrl,
   siteKey,
@@ -98,9 +101,11 @@ import {
   type LinkPreviewState,
 } from "./InspirationPreview";
 import { revealPlacedInspiration, sendInspirationToBoard } from "./InspirationToBoard";
-import { importProjectImages, loadProjectImagePreview, pasteProjectImage } from "./NodeRecordMedia";
-import { askAiAboutQuote } from "./ReadingContext";
+import { loadedLibraryPapers } from "./Library";
+import { importProjectImages, loadProjectImagePreview, pasteProjectImage, storeProjectImage } from "./NodeRecordMedia";
+import { askAiAboutQuote, openDocuments } from "./ReadingContext";
 import { ResearchFolder } from "./ResearchFolder";
+import { plainEvidence } from "./InspirationKnowledge";
 import { fileKindOf } from "./ResearchShell";
 
 /*
@@ -131,7 +136,8 @@ export const showInspirationError = (error: unknown) => void toast.error(inspira
 
 export function useProjectRoot() {
   const [root, setRoot] = useState(() => ResearchFolder.getRoot());
-  useEffect(() => Settings.watch("researchFolderPath", () => setRoot(ResearchFolder.getRoot())), []);
+  // 设置代理先通知监听者再写回属性，回调内重读 getRoot() 会得到上一个项目。
+  useEffect(() => Settings.watch("researchFolderPath", setRoot), []);
   return root;
 }
 
@@ -304,8 +310,15 @@ export function SourceIcon({ source, className }: { source: InspirationSource; c
   return <Icon className={cn("size-3.5 shrink-0", className)} />;
 }
 
-/** 打开出处：项目里的文件打开到那一页，网页、视频用系统浏览器打开（视频从记下的时间点开始） */
-export async function openInspirationSource(source: InspirationSource): Promise<void> {
+/** 只接受文件路径。浏览器捕获到的 file: 地址应先转换成路径，不能当作相对路径拼进项目目录。 */
+function pdfOrigin(source?: InspirationSource) {
+  if (source?.kind !== "pdf" || fileKindOf(source.ref) !== "pdf") return;
+  if (/^[a-z][a-z\d+.-]*:/i.test(source.ref) && !/^[a-z]:[\\/]/i.test(source.ref)) return;
+  return source;
+}
+
+/** 文件交给内置阅读器，网页和视频交给系统浏览器。 */
+export async function openInspirationSource(source: InspirationSource, image?: InspirationImage): Promise<void> {
   if (source.kind === "web" || source.kind === "video") {
     const href = urlAtTime(source.ref, source.time);
     if (!parseWebUrl(href)) throw new Error("inspiration.badLink");
@@ -313,6 +326,7 @@ export async function openInspirationSource(source: InspirationSource): Promise<
     return;
   }
   if (!source.ref) return;
+  if (source.kind === "pdf" && !pdfOrigin(source)) throw new Error("inspiration.badSource");
   const path = ResearchFolder.toAbsolute(source.ref);
   if (source.kind === "board") {
     const { onOpenFile } = await import("@/core/service/GlobalMenu");
@@ -323,7 +337,33 @@ export async function openInspirationSource(source: InspirationSource): Promise<
   const kind = fileKindOf(path);
   if (kind !== source.kind || (kind !== "pdf" && kind !== "markdown")) throw new Error("inspiration.badSource");
   const { openDocumentFile } = await import("./DocumentTab");
-  await openDocumentFile(path, source.kind === "pdf" && source.page ? { pdf: { page: source.page } } : undefined);
+  if (source.kind === "pdf" && source.page === undefined && image) {
+    const { screenshotAnchors } = await import("./PdfScreenshot");
+    const pdfScreenshot = screenshotAnchors(source, image);
+    if (pdfScreenshot) {
+      await openDocumentFile(path, { pdfScreenshot });
+      return;
+    }
+  }
+  await openDocumentFile(
+    path,
+    source.kind === "pdf" && source.page ? { pdf: { page: source.page, box: source.box } } : undefined,
+  );
+}
+
+export function withVideoTime(source: InspirationSource, time?: number): InspirationSource {
+  const url = parseWebUrl(source.ref);
+  if (!url || time !== undefined) return { ...source, time, ref: urlAtTime(source.ref, time) };
+  // 从时间框清空时也要去掉原网址里的跳转秒数，保留分集和其他参数。
+  const site = describeLink(url.href)?.site;
+  if (site === "bilibili" || site === "youtube") url.searchParams.delete("t");
+  if (site === "youtube") url.searchParams.delete("start");
+  if (site === "vimeo") {
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    fragment.delete("t");
+    url.hash = fragment.toString();
+  }
+  return { ...source, time, ref: url.href };
 }
 
 export async function openWebLink(url: string): Promise<void> {
@@ -338,9 +378,46 @@ export async function addLinkToLibrary(url: string): Promise<void> {
   openLibraryTab({ addById: url });
 }
 
-/** 卡片底部出处那一行：图标、网站或文件名、页码或时间点。点名字按出处筛，点时间点打开 */
+function webOrigin(source?: InspirationSource) {
+  return (source?.kind === "web" || source?.kind === "video") && parseWebUrl(source.ref) ? source : undefined;
+}
+
+function OpenSourceButton({
+  source,
+  image,
+  className,
+  children,
+}: {
+  source: InspirationSource;
+  image?: InspirationImage;
+  className: string;
+  children: ReactNode;
+}) {
+  const t = useInspirationText();
+  const title =
+    source.kind === "video" && source.time !== undefined
+      ? t("playFrom", { time: formatVideoTime(source.time) })
+      : t("openSource");
+  return (
+    <button
+      type="button"
+      className={className}
+      title={title}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        void openInspirationSource(source, image).catch(showInspirationError);
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** 网页、视频和 PDF 标题直接打开，左侧图标仍可筛选。 */
 export function SourceStrip({
   source,
+  image,
   previewTitle,
   onFilter,
   onRemove,
@@ -348,6 +425,7 @@ export function SourceStrip({
   hidePage,
 }: {
   source: InspirationSource;
+  image?: InspirationImage;
   /** 联网取到的网页、视频标题：出处自己没写标题时显示它，网站名挪到后面 */
   previewTitle?: string;
   onFilter?: () => void;
@@ -359,10 +437,11 @@ export function SourceStrip({
   const t = useInspirationText();
   const shown = source.title || !previewTitle ? source : { ...source, title: previewTitle };
   const summary = describeSource(hidePage ? { ...shown, page: undefined } : shown, t);
-  const open = () => void openInspirationSource(source).catch(showInspirationError);
+  const filterByName = source.kind === "markdown" || source.kind === "board";
+  const openByName = !!summary.href || !!pdfOrigin(source);
+  const icon = <SourceIcon source={source} />;
   const label = (
     <>
-      <SourceIcon source={source} />
       {/* 名字和后面的说明都可能很长（文件名、网页标题）：放不下就各自省略，不压到后面的页码和按钮上 */}
       <b className="text-foreground min-w-0 truncate font-medium" title={summary.name}>
         {summary.name}
@@ -379,37 +458,44 @@ export function SourceStrip({
       {onFilter ? (
         <button
           type="button"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+          className={cn(
+            "flex cursor-pointer items-center gap-1.5 text-left",
+            filterByName ? "min-w-0 flex-1" : "shrink-0",
+          )}
           title={t("filterBySource")}
           onClick={(event) => {
             event.stopPropagation();
             onFilter();
           }}
         >
-          {label}
+          {icon}
+          {filterByName && label}
         </button>
       ) : (
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">{label}</span>
+        icon
+      )}
+      {openByName ? (
+        <OpenSourceButton
+          source={source}
+          image={image}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left hover:underline"
+        >
+          {label}
+        </OpenSourceButton>
+      ) : (
+        !(filterByName && onFilter) && <span className="flex min-w-0 flex-1 items-center gap-1.5">{label}</span>
       )}
       {trailing}
-      {(summary.time ||
-        summary.href ||
-        source.kind === "pdf" ||
-        source.kind === "markdown" ||
-        source.kind === "board") &&
-        source.ref && (
-          <button
-            type="button"
-            className="text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 font-medium tabular-nums hover:underline"
-            title={t(source.kind === "video" && summary.time ? "playFrom" : "openSource", { time: summary.time })}
-            onClick={(event) => {
-              event.stopPropagation();
-              open();
-            }}
-          >
-            {summary.time || <ExternalLink className="size-3" />}
-          </button>
-        )}
+      {(openByName || (filterByName && source.ref)) && (
+        <OpenSourceButton
+          source={source}
+          image={image}
+          className="text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 font-medium tabular-nums hover:underline"
+        >
+          {summary.time}
+          {(openByName || !summary.time) && <ExternalLink className="size-3" />}
+        </OpenSourceButton>
+      )}
       {onRemove && (
         <button
           type="button"
@@ -487,7 +573,7 @@ export function ImageThumb({
       }
     >
       {url ? (
-        <img src={url} alt={image.alt} draggable={false} className="size-full object-cover" />
+        <img src={url} alt={image.alt || image.ocr} draggable={false} className="size-full object-contain" />
       ) : (
         error && (
           <div className="text-muted-foreground flex size-full items-center justify-center" title={error}>
@@ -654,17 +740,20 @@ export function LinkCover({
 export function ImageViewer({
   root,
   images,
+  cardSource,
   start,
   onClose,
 }: {
   root: string;
   images: InspirationImage[];
+  cardSource?: InspirationSource;
   start: number;
   onClose: () => void;
 }) {
   const t = useInspirationText();
   const [index, setIndex] = useState(start);
   const image = images[Math.min(index, images.length - 1)];
+  const source = image?.source ?? (images.length === 1 ? cardSource : undefined);
   const { url, error } = useImagePreview(root, image?.path ?? "", 2400);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -690,6 +779,14 @@ export function ImageViewer({
         <img src={url} alt={image.alt} className="max-h-full max-w-full rounded-md object-contain shadow-2xl" />
       ) : (
         <p className="text-sm text-white/80">{error}</p>
+      )}
+      {source && (
+        <div
+          className="bg-background absolute top-2 max-w-[90%] rounded-md"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <SourceStrip source={source} image={image} />
+        </div>
       )}
       {images.length > 1 && (
         <>
@@ -727,14 +824,23 @@ export function ImageViewer({
 
 /** 卡片上的「问 AI」：正文、原文、标签、出处整理成引用，填进 AI 窗口的输入框 */
 export function askAiAboutInspiration(item: Inspiration, t: Translate) {
-  const lines = [...item.text.split(/\r?\n/)];
+  const lines = item.text ? item.text.split(/\r?\n/) : [];
   if (item.source?.quote) lines.push("", ...item.source.quote.split(/\r?\n/).map((line) => `「${line}」`));
   if (item.tags.length) lines.push(`${t("board.tags")}${item.tags.map((tag) => `#${tag}`).join(" ")}`);
-  if (item.source) {
-    const summary = describeSource(item.source, t);
-    lines.push(
-      `${t("board.source")}${[summary.name, summary.detail, summary.time].filter(Boolean).join(" · ")}${summary.href ? ` ${summary.href}` : ""}`,
-    );
+  const cite = (source: InspirationSource) => {
+    const summary = describeSource(source, t);
+    const caption = [summary.name, summary.detail, summary.time].filter(Boolean).join(" · ");
+    return t("board.source") + caption + (summary.href ? " " + summary.href : "");
+  };
+  const primary = item.source && cite(item.source);
+  if (primary) lines.push(primary);
+  for (const [index, image] of item.images.entries()) {
+    const text = plainEvidence(image.ocr || image.alt || "");
+    const origin = image.source && cite(image.source);
+    if (!text && (!origin || origin === primary)) continue;
+    lines.push("", t("imageNumber", { n: index + 1 }));
+    if (text) lines.push(t("imageOcr") + " · " + text.slice(0, 1600));
+    if (origin && origin !== primary) lines.push(origin);
   }
   for (const link of item.links) lines.push(`${link.title ? `${link.title} ` : ""}${link.url}`);
   askAiAboutQuote(lines);
@@ -887,12 +993,16 @@ export function InspirationCardView({
   const [viewing, setViewing] = useState<number | null>(null);
   const [first, ...rest] = item.text.split(/\r?\n/);
   const body = rest.join("\n").trim();
-  const video = item.source?.kind === "video" && item.source.time !== undefined ? item.source.time : undefined;
+  const firstSource = item.images[0]?.source ?? (item.images.length === 1 ? item.source : undefined);
+  const displayedSource = item.source ?? item.images.find((image) => image.source)?.source;
+  const video = firstSource?.kind === "video" ? firstSource.time : undefined;
   const placed = item.placed.at(-1);
   const status = inspirationStatus(item);
   // 封面：出处是网页、视频就用它的，不然用第一个相关链接的；卡片上有自己的图时不显示
-  const webSource = item.source?.kind === "web" || item.source?.kind === "video" ? item.source : undefined;
-  const previewUrl = webSource?.ref || item.links[0]?.url;
+  const webSource = webOrigin(item.source);
+  const origin = item.images[0]?.source?.title ? item.images[0].source : item.source;
+  const headingSource = item.text.trim() || item.insight?.title ? undefined : (webOrigin(origin) ?? pdfOrigin(origin));
+  const previewUrl = item.images.length ? undefined : webSource?.ref || item.links[0]?.url;
   const previewState = useLinkPreview(root, previewUrl);
   const preview = readyPreview(previewState);
   const cover = !item.images.length && preview?.image ? { ...preview, image: preview.image } : undefined;
@@ -963,7 +1073,17 @@ export function InspirationCardView({
               item.done && "line-through",
             )}
           >
-            {first || t("untitled")}
+            {headingSource?.title ? (
+              <OpenSourceButton
+                source={headingSource}
+                image={item.images.length === 1 ? item.images[0] : undefined}
+                className="max-w-full cursor-pointer truncate text-left hover:underline"
+              >
+                {inspirationCaption(item)}
+              </OpenSourceButton>
+            ) : (
+              first.trim() || inspirationCaption(item) || t(item.images.length ? "imageNote" : "untitled")
+            )}
           </p>
         </div>
         {body && (!media || list) && (
@@ -1025,12 +1145,13 @@ export function InspirationCardView({
         ) : (
           <div className="flex-1" />
         )}
-        {item.source && (
+        {displayedSource && (
           <div className="mt-2 shrink-0">
             <SourceStrip
-              source={item.source}
+              source={displayedSource}
+              image={item.images.length === 1 ? item.images[0] : undefined}
               previewTitle={webSource ? preview?.title : undefined}
-              onFilter={() => onSourceFilter(item.source!)}
+              onFilter={() => onSourceFilter(displayedSource)}
             />
           </div>
         )}
@@ -1093,7 +1214,13 @@ export function InspirationCardView({
         <CardMenu item={item} root={root} open={menuOpen} onOpenChange={setMenuOpen} onEdit={() => onSelect(item.id)} />
       </div>
       {viewing !== null && (
-        <ImageViewer root={root} images={item.images} start={viewing} onClose={() => setViewing(null)} />
+        <ImageViewer
+          root={root}
+          images={item.images}
+          cardSource={item.source}
+          start={viewing}
+          onClose={() => setViewing(null)}
+        />
       )}
     </div>
   );
@@ -1453,16 +1580,166 @@ function RelatedLinkRow({ root, link, onRemove }: { root: string; link: Inspirat
   );
 }
 
+function ImageAttribution({
+  image,
+  cardSource,
+  single,
+  onChange,
+}: {
+  image: InspirationImage;
+  cardSource?: InspirationSource;
+  single: boolean;
+  onChange: (source?: InspirationSource) => void;
+}) {
+  const t = useInspirationText();
+  const [editing, setEditing] = useState(false);
+  const [url, setUrl] = useState("");
+  const [time, setTime] = useState("");
+  const [document, setDocument] = useState<InspirationSource>();
+  const [documents, setDocuments] = useState<InspirationSource[]>([]);
+  const source = image.source ?? (single ? cardSource : undefined);
+  const text = image.ocr?.trim() || image.alt?.replace(/^OCR\s*[:：]\s*/i, "").trim();
+  const edit = () => {
+    const available = new Map<string, InspirationSource>();
+    if (source?.kind === "pdf" || source?.kind === "markdown") available.set(source.ref, source);
+    const insert = (kind: "pdf" | "markdown", path: string, title: string, page?: number) => {
+      const ref = ResearchFolder.isInside(path) ? ResearchFolder.toRelative(path) : path;
+      if (!available.has(ref)) available.set(ref, { kind, ref, title, page });
+    };
+    for (const doc of openDocuments()) insert(doc.kind, doc.path, doc.title, doc.page);
+    for (const paper of loadedLibraryPapers(Settings.literatureLibraryPath)) insert("pdf", paper.path, paper.title);
+    setDocuments([...available.values()]);
+    setDocument(source && available.get(source.ref));
+    setUrl(source?.kind === "web" || source?.kind === "video" ? source.ref : "");
+    setTime(source?.time === undefined ? "" : formatVideoTime(source.time));
+    setEditing(true);
+  };
+  const commit = (next?: InspirationSource) => {
+    onChange(next);
+    setEditing(false);
+  };
+  const link = describeLink(url);
+  const save = () => {
+    if (document) return commit(document);
+    if (!link) return toast.error(inspirationErrorText(new Error("inspiration.badLink")));
+    const seconds = link.video ? parseVideoTime(time) : undefined;
+    if (link.video && time.trim() && !Number.isSafeInteger(seconds)) return toast.error(t("invalidTime"));
+    const next: InspirationSource = {
+      kind: link.video ? "video" : "web",
+      ref: link.url,
+      title: source?.ref === link.url ? source.title : "",
+    };
+    commit(link.video ? withVideoTime(next, seconds) : next);
+  };
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
+      <div className="text-muted-foreground flex items-center justify-between gap-1">
+        <span className="truncate">
+          {t(image.source ? "imageSource" : source ? "imageInherited" : "imageNoSource")}
+        </span>
+        <button
+          type="button"
+          aria-label={t("imageChangeSource")}
+          title={t("imageChangeSource")}
+          className="hover:text-foreground cursor-pointer p-1"
+          onClick={() => (editing ? setEditing(false) : edit())}
+        >
+          {editing ? <X className="size-3.5" /> : <PencilLine className="size-3.5" />}
+        </button>
+      </div>
+      {editing ? (
+        <div
+          className="flex min-w-0 flex-col gap-1.5"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setEditing(false);
+            }
+          }}
+        >
+          {documents.length > 0 && (
+            <select
+              aria-label={t("attachDoc")}
+              value={document?.ref ?? ""}
+              className="bg-background h-7 w-full rounded border px-1"
+              onChange={(event) => setDocument(documents.find((doc) => doc.ref === event.target.value))}
+            >
+              <option value="">{t("attachDoc")}</option>
+              {documents.map((doc) => (
+                <option key={doc.ref} value={doc.ref}>
+                  {doc.title || doc.ref}
+                </option>
+              ))}
+            </select>
+          )}
+          {document?.kind === "pdf" && (
+            <PageField page={document.page} onChange={(page) => setDocument({ ...document, page, box: undefined })} />
+          )}
+          <input
+            className="bg-muted/60 h-7 w-full rounded px-1.5"
+            value={url}
+            aria-label={t("imageSourceHint")}
+            placeholder={t("imageSourceHint")}
+            onChange={(event) => {
+              setDocument(undefined);
+              setUrl(event.target.value);
+              const seconds = describeLink(event.target.value)?.time;
+              setTime(seconds === undefined ? "" : formatVideoTime(seconds));
+            }}
+          />
+          {!document && link?.video && (
+            <input
+              className="bg-muted/60 h-7 w-full rounded px-1.5"
+              value={time}
+              aria-label={t("videoTime")}
+              placeholder={t("videoTimePlaceholder")}
+              onChange={(event) => setTime(event.target.value)}
+            />
+          )}
+          <div className="flex flex-wrap gap-1">
+            <Button size="sm" className="h-6 px-1.5 text-xs" onClick={save}>
+              {t("saveSource")}
+            </Button>
+            {cardSource && (
+              <Button variant="outline" size="sm" className="h-6 px-1.5 text-xs" onClick={() => commit(cardSource)}>
+                {t("imageUseSource")}
+              </Button>
+            )}
+            {image.source && (
+              <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs" onClick={() => commit()}>
+                {t("removeSource")}
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        source && <SourceStrip source={source} image={image} />
+      )}
+      {text && (
+        <details className="text-muted-foreground">
+          <summary className="cursor-pointer">{t("imageOcr")}</summary>
+          <p className="text-foreground max-h-36 overflow-y-auto pt-1 text-xs leading-relaxed break-words whitespace-pre-wrap select-text">
+            {text}
+          </p>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function InspirationDetail({
   item,
   root,
   knownTags,
   onClose,
+  extra,
 }: {
   item: Inspiration;
   root: string;
   knownTags: string[];
   onClose: () => void;
+  extra?: ReactNode;
 }) {
   const t = useInspirationText();
   const [viewing, setViewing] = useState<number | null>(null);
@@ -1472,11 +1749,11 @@ export function InspirationDetail({
   const source = item.source;
   const summary = source ? describeSource(source, t) : undefined;
   const archived = inspirationStatus(item) === "archived";
-  const webSource = source?.kind === "web" || source?.kind === "video" ? source : undefined;
-  const sourceState = useLinkPreview(root, webSource?.ref);
+  const webSource = webOrigin(source);
+  const sourceState = useLinkPreview(root, item.images.length ? undefined : webSource?.ref);
   const sourcePreview = readyPreview(sourceState);
 
-  const addImages = async (paste: boolean) => {
+  const addImages = async (paste?: { file?: File; source?: InspirationSource }) => {
     if (busy) return;
     if (item.images.length >= MAX_INSPIRATION_IMAGES) {
       toast.error(inspirationErrorText(new Error("inspiration.tooManyImages")));
@@ -1485,7 +1762,16 @@ export function InspirationDetail({
     setBusy(true);
     try {
       const added = paste
-        ? [await pasteProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY)].filter((image) => !!image)
+        ? [
+            paste.file
+              ? await storeProjectImage(
+                  root,
+                  INSPIRATION_ATTACHMENT_DIRECTORY,
+                  new Uint8Array(await paste.file.arrayBuffer()),
+                  paste.file.name,
+                )
+              : await pasteProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY),
+          ].filter((image) => !!image)
         : await importProjectImages(
             root,
             INSPIRATION_ATTACHMENT_DIRECTORY,
@@ -1494,8 +1780,16 @@ export function InspirationDetail({
       if (!added.length) return;
       await change({
         images: [
-          ...item.images,
-          ...added.map((image) => ({ path: image.path, width: image.width, height: image.height, alt: "" })),
+          ...item.images.map((image) =>
+            item.images.length === 1 && !image.source && item.source ? { ...image, source: item.source } : image,
+          ),
+          ...added.map((image) => ({
+            path: image.path,
+            width: image.width,
+            height: image.height,
+            alt: "",
+            source: paste?.source ?? item.source,
+          })),
         ],
       });
     } catch (cause) {
@@ -1523,9 +1817,13 @@ export function InspirationDetail({
       aria-label={t("detail")}
       className="bg-background flex h-full min-h-0 flex-col"
       onPaste={(event) => {
-        if (![...event.clipboardData.items].some((entry) => entry.type.startsWith("image/"))) return;
+        const entry = [...event.clipboardData.items].find((entry) => entry.type.startsWith("image/"));
+        if (!entry) return;
         event.preventDefault();
-        void addImages(true);
+        void addImages({
+          file: entry.kind === "file" ? (entry.getAsFile() ?? undefined) : undefined,
+          source: browserClipSource(event.clipboardData.getData("text/plain")),
+        });
       }}
     >
       <div className="flex h-11 shrink-0 items-center gap-1 border-b px-3">
@@ -1558,12 +1856,14 @@ export function InspirationDetail({
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto">
+        <h3 className="text-muted-foreground px-4 pt-3 text-xs font-medium">{t("myThoughts")}</h3>
         <DetailText
           value={item.text}
           label={t("edit")}
           placeholder={t("textPlaceholder")}
           onSave={(text) => void change({ text })}
         />
+        {extra}
         <div className="flex shrink-0 flex-col gap-2.5 border-t px-3 py-3">
           <DetailRow title={t("tags")}>
             <TagEditor item={item} root={root} knownTags={knownTags} />
@@ -1572,27 +1872,38 @@ export function InspirationDetail({
             title={t("attachImage")}
             hint={t("images", { n: item.images.length, max: MAX_INSPIRATION_IMAGES })}
           >
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex min-w-0 flex-col gap-2">
               {item.images.map((image, index) => (
-                <ImageThumb
-                  key={image.path}
-                  root={root}
-                  image={image}
-                  className="group/image h-12 w-16"
-                  onClick={() => setViewing(index)}
-                >
-                  <button
-                    type="button"
-                    aria-label={t("removeImage")}
-                    className="absolute top-0.5 right-0.5 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void change({ images: item.images.filter((other) => other.path !== image.path) });
-                    }}
+                <div key={image.path} aria-label={t("imageNumber", { n: index + 1 })} className="flex min-w-0 gap-2">
+                  <ImageThumb
+                    root={root}
+                    image={image}
+                    className="group/image h-12 w-16 shrink-0"
+                    onClick={() => setViewing(index)}
                   >
-                    <X className="size-3" />
-                  </button>
-                </ImageThumb>
+                    <button
+                      type="button"
+                      aria-label={t("removeImage")}
+                      className="absolute top-0.5 right-0.5 hidden cursor-pointer rounded bg-black/60 p-0.5 text-white group-hover/image:block"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void change({ images: item.images.filter((other) => other.path !== image.path) });
+                      }}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </ImageThumb>
+                  <ImageAttribution
+                    image={image}
+                    cardSource={source}
+                    single={item.images.length === 1}
+                    onChange={(source) =>
+                      void change({
+                        images: item.images.map((entry) => (entry.path === image.path ? { ...entry, source } : entry)),
+                      })
+                    }
+                  />
+                </div>
               ))}
               {item.images.length < MAX_INSPIRATION_IMAGES && (
                 <button
@@ -1601,7 +1912,7 @@ export function InspirationDetail({
                   aria-label={t("addImage")}
                   title={t("pasteImageHint")}
                   className="text-muted-foreground hover:bg-accent/60 flex h-12 w-16 cursor-pointer items-center justify-center rounded-[6px] border border-dashed"
-                  onClick={() => void addImages(false)}
+                  onClick={() => void addImages()}
                 >
                   <ImagePlus className="size-4" />
                 </button>
@@ -1624,6 +1935,7 @@ export function InspirationDetail({
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <SourceStrip
                       source={source}
+                      image={item.images.length === 1 ? item.images[0] : undefined}
                       previewTitle={sourcePreview?.title}
                       hidePage={source.kind === "pdf"}
                       onRemove={() => void change({ source: null })}
@@ -1631,12 +1943,14 @@ export function InspirationDetail({
                         source.kind === "pdf" && (
                           <PageField
                             page={source.page}
-                            onChange={(page) => void change({ source: { ...source, page } })}
+                            onChange={(page) => void change({ source: { ...source, page, box: undefined } })}
                           />
                         )
                       }
                     />
-                    {webSource && <PreviewStatus root={root} url={webSource.ref} state={sourceState} />}
+                    {webSource && !item.images.length && (
+                      <PreviewStatus root={root} url={webSource.ref} state={sourceState} />
+                    )}
                   </div>
                 </div>
                 {source.kind === "video" && (
@@ -1649,8 +1963,10 @@ export function InspirationDetail({
                       className="bg-muted/60 text-foreground h-6 w-20 rounded-[5px] px-1.5 tabular-nums outline-none"
                       onBlur={(event) => {
                         const time = parseVideoTime(event.target.value);
-                        if (time !== source.time && (time !== undefined || !event.target.value.trim()))
-                          void change({ source: { ...source, time } });
+                        if (event.target.value.trim() && !Number.isSafeInteger(time)) {
+                          toast.error(t("invalidTime"));
+                          event.target.value = source.time === undefined ? "" : formatVideoTime(source.time);
+                        } else if (time !== source.time) void change({ source: withVideoTime(source, time) });
                       }}
                       onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
                     />
@@ -1794,7 +2110,13 @@ export function InspirationDetail({
         </Button>
       </div>
       {viewing !== null && (
-        <ImageViewer root={root} images={item.images} start={viewing} onClose={() => setViewing(null)} />
+        <ImageViewer
+          root={root}
+          images={item.images}
+          cardSource={item.source}
+          start={viewing}
+          onClose={() => setViewing(null)}
+        />
       )}
     </aside>
   );

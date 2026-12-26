@@ -65,8 +65,8 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 
-    const sourceRect = startNode.collisionBox.getRectangle();
-    const targetRect = toNode.collisionBox.getRectangle();
+    const sourceRect = startNode.connectionRectangleAt(sourceRate);
+    const targetRect = toNode.connectionRectangleAt(targetRate);
     const sourceInner = sourceRect.getInnerLocationByRateVector(sourceRate);
     const targetInner = targetRect.getInnerLocationByRateVector(targetRate);
     const line = new Line(sourceInner, targetInner);
@@ -118,7 +118,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       } else {
         // Center rate or image node interior: use intersection point's rect-edge normal,
         // falling back to line direction for interior image positions.
-        const sourceRect = edge.source.collisionBox.getRectangle();
+        const sourceRect = edge.source.connectionRectangleAt(edge.sourceRectangleRate);
         const isSourceExactPosition =
           (edge.source instanceof ImageNode || edge.source.constructor.name === "ReferenceBlockNode") &&
           start.x !== sourceRect.left &&
@@ -143,7 +143,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       if (toRate !== null) {
         endDirection = toRate;
       } else {
-        const targetRect = edge.target.collisionBox.getRectangle();
+        const targetRect = edge.target.connectionRectangleAt(edge.targetRectangleRate);
         const isTargetExactPosition =
           (edge.target instanceof ImageNode || edge.target.constructor.name === "ReferenceBlockNode") &&
           end.x !== targetRect.left &&
@@ -168,19 +168,18 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
 
     const curve = new SymmetryCurve(start, startDirection, end, endDirection);
 
-    // 曲线模式先不屏蔽箭头，有点不美观，空出来一段距离
     this.renderArrowCurve(curve, edgeColorOf(this.project, edge), edgeWidth, edge);
     renderEdgeLabel(this.project, edge, edge.textCenter);
   }
 
   public renderShiftingState(edge: LineEdge): void {
     const shiftingMidPoint = edge.shiftingMidPoint;
-    const sourceRectangle = edge.source.collisionBox.getRectangle();
-    const targetRectangle = edge.target.collisionBox.getRectangle();
+    const sourceRectangle = edge.source.connectionRectangleAt(edge.sourceRectangleRate);
+    const targetRectangle = edge.target.connectionRectangleAt(edge.targetRectangleRate);
 
     // 从source.Center到shiftingMidPoint的线
     const startLine = new Line(sourceRectangle.center, shiftingMidPoint);
-    const endLine = new Line(shiftingMidPoint, edge.target.collisionBox.getRectangle().center);
+    const endLine = new Line(shiftingMidPoint, targetRectangle.center);
     let startPoint = sourceRectangle.getLineIntersectionPoint(startLine);
     if (startPoint.equals(sourceRectangle.center)) {
       startPoint = sourceRectangle.getLineIntersectionPoint(endLine);
@@ -248,7 +247,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       if (fromRate !== null) {
         startDirection = fromRate;
       } else {
-        const sourceRect = edge.source.collisionBox.getRectangle();
+        const sourceRect = edge.source.connectionRectangleAt(edge.sourceRectangleRate);
         const isSourceExactPosition =
           (edge.source instanceof ImageNode || edge.source.constructor.name === "ReferenceBlockNode") &&
           start.x !== sourceRect.left &&
@@ -266,7 +265,7 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       if (toRate !== null) {
         endDirection = toRate;
       } else {
-        const targetRect = edge.target.collisionBox.getRectangle();
+        const targetRect = edge.target.connectionRectangleAt(edge.targetRectangleRate);
         const isTargetExactPosition =
           (edge.target instanceof ImageNode || edge.target.constructor.name === "ReferenceBlockNode") &&
           end.x !== targetRect.left &&
@@ -291,20 +290,20 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
 
     const curve = new SymmetryCurve(start, startDirection, end, endDirection);
 
-    const bezier = curve.bezier;
-
     // 箭头大小与线宽对应（和 renderArrowCurve 保持一致）
     const arrowSize = 8 * svgEdgeWidth;
     // curve.endDirection 是从节点指向曲线的方向（外侧方向）
     const curveEndDirection = curve.endDirection.normalize();
     // 箭头尖端精确落在节点边缘
-    const arrowTip = end.clone();
-    const lineBody = SvgUtils.bezierCurve(bezier, edgeColor, 2);
+    const arrowTip = end;
+    const showArrow = this.shouldRenderTargetArrow(edge);
+    if (showArrow) curve.end = arrowTip.add(curveEndDirection.multiply(arrowSize / 2));
+    const lineBody = SvgUtils.bezierCurve(curve.bezier, edgeColor, svgEdgeWidth);
 
     const textNode = edgeLabelSvg(this.project, edge, edge.textCenter);
 
     // 加箭头（箭头尖端在 arrowTip，方向指向节点）
-    const arrowHead = this.shouldRenderTargetArrow(edge)
+    const arrowHead = showArrow
       ? this.project.edgeRenderer.generateArrowHeadSvg(arrowTip, curveEndDirection.multiply(-1), arrowSize, edgeColor)
       : null;
     return (
@@ -322,8 +321,8 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     return <></>;
   }
   public renderVirtualEdge(startNode: ConnectableEntity, mouseLocation: Vector, sourceRectangleRate?: Vector): void {
-    const rect = startNode.collisionBox.getRectangle();
     const rate = sourceRectangleRate ?? Vector.same(0.5);
+    const rect = startNode.connectionRectangleAt(rate);
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 
@@ -356,10 +355,10 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     sourceRectangleRate?: Vector,
     targetRectangleRate?: Vector,
   ): void {
-    const startRect = startNode.collisionBox.getRectangle();
-    const endRect = endNode.collisionBox.getRectangle();
     const sourceRate = sourceRectangleRate ?? Vector.same(0.5);
     const targetRate = targetRectangleRate ?? Vector.same(0.5);
+    const startRect = startNode.connectionRectangleAt(sourceRate);
+    const endRect = endNode.connectionRectangleAt(targetRate);
 
     const isCenterRate = (r: Vector): boolean => r.x === 0.5 && r.y === 0.5;
 
@@ -407,18 +406,16 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
     const startDirection = curve.startDirection.clone(); // source 端离开节点的方向
     const size = 8 * width; // 箭头大小
 
-    // ── target 端偏移 ──
-    // curve.endDirection 是从节点指向曲线外侧（离开节点）的方向。
-    // subtract(endDirection * offset)：offset < 0 → 往外走，offset > 0 → 往内走
+    // 箭尖留在节点边缘，线身沿外法线退到燕尾凹口或三角形底边。
     const arrowType = edge?.arrowType || "default";
-    let curveEndOffset: number;
-    if (arrowType === "hollow-triangle" || arrowType === "filled-triangle") {
-      const triSize = size * 1.8;
-      curveEndOffset = -triSize; // 往外走，让曲线终点停在三角形底边处
-    } else {
-      curveEndOffset = 0; // 默认箭头是两笔，线一直连到尖端；菱形在 source 端，target 端无装饰
+    const showArrow = !edge || this.shouldRenderTargetArrow(edge);
+    if (showArrow) {
+      if (arrowType === "hollow-triangle" || arrowType === "filled-triangle") {
+        curve.end = end.add(curve.endDirection.multiply(size * 1.8));
+      } else if (arrowType === "default") {
+        curve.end = end.add(curve.endDirection.multiply(size / 2));
+      }
     }
-    curve.end = curve.end.subtract(curve.endDirection.multiply(curveEndOffset));
 
     // ── source 端偏移（仅菱形需要）──
     // 菱形的 tip（外侧尖端）在节点边缘外面 ds*2 处（ds = size*1.5）
@@ -473,14 +470,14 @@ export class SymmetryCurveEdgeRenderer extends EdgeRendererClass {
       this.project.worldRenderUtils.renderSymmetryCurve(curve, color, edgeWidthOf(this.project, width));
     }
     // 画箭头
-    if (!edge || this.shouldRenderTargetArrow(edge)) {
+    if (showArrow) {
       this.project.edgeRenderer.renderArrowByType(
         end,
         start, // source 节点边缘坐标，菱形从此处往外绘制
         curve.endDirection.multiply(-1),
         size,
         color,
-        edge?.arrowType || "default",
+        arrowType,
         width,
         startDirection, // source 端离开节点的方向，供菱形使用
       );

@@ -2465,3 +2465,9 @@ This program is a **modified version** of Project Graph (graphif/project-graph, 
 - 外部 AI 的工具说明里，文字框的宽度写成 696。
 - 文案：`zh_CN.yml`、`en.yml`；`zh_TW.yml` 用 sync-locales 生成。没有改 Rust。
 - 测试：新加 `CardLook.test.ts`、`EdgeLabel.test.tsx`、`TextNodeEditor.test.ts`（含输入法选字时按回车）、`TextNodeToolbar.test.tsx`、`TextNodeSplit.test.ts`、`NotePreview.test.ts`、`EdgeRenderer.test.ts`；`FileCardRenderer.test.ts`、`InspirationCardRenderer.test.ts` 重写；`RichTextLayout.test.ts`、`CardReflow.test.ts`、`TextNode.test.tsx`、`InlineMathService.test.ts`、`SectionRenderer.test.ts`、`FileCardNode.test.ts`、`Edge.test.ts`、`ImageEdgeEndpoints.test.ts`、`SymmetryCurveEdgeRenderer.test.ts`、`ProjectGraphCli.test.ts` 跟着改。
+
+### 207. LabWeave 0.3.7 内测版（2026-12-26）
+
+- 灵感库支持逐图出处、图片文字检索、按来源或标签查看合集和基于所选内容问答。把灵感拖到白板后，原记录仍留在灵感库。备份时请保留整个 `.workbench` 目录。
+- Windows 安装包新增 [桌面闪记助手](app/flash/使用说明.md)。按 Ctrl+Shift+A 框选，松手自动保存，可补充想法或撤销。支持本机 OCR，并在能识别时记录网页、哔哩哔哩视频或本地 PDF 的出处。其他系统保留应用内的 PDF 截图入口。
+- 白板更新明暗主题、卡片和连线样式，统一嵌套分组标题字重。圆角随视图缩放。图片可以在框内添加独立标题，仅标题一侧增加高度，原图和图下说明保持原位。

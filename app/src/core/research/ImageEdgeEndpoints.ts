@@ -172,8 +172,8 @@ export function findEndpointHandle(project: Project, worldLocation: Vector): End
 export function dragEndpointTo(project: Project, handle: EndpointHandle, worldLocation: Vector) {
   const { edge, end } = handle;
   const entity = entityOf(edge, end);
-  // 图片卡片下面带着说明时，比例仍是对图片说的
-  const rect = entity instanceof FileCardNode ? entity.rectangle : entity.connectionRectangleAt(CENTER_RATE);
+  // 拖进图片内部的标注仍按原图定位，标题和图下说明不能改变比例。
+  const rect = entity instanceof FileCardNode ? entity.rectangle : entity.connectionRectangleAt(Vector.getZero());
   const rate = canAimInside(entity)
     ? rateForDrag(rect, defaultEndpointLocation(edge, end), worldLocation, project.camera.currentScale)
     : rateForBorderDrag(rect, worldLocation, project.camera.currentScale);

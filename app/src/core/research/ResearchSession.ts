@@ -672,10 +672,10 @@ export function registerResearchSession() {
       "quickCapture",
       handle(async () => (await import("./InspirationCapture")).openQuickCapture()),
     ),
-    // 截图由开着的 PDF 自己接（PdfView）；眼前不是 PDF 时在这里提示一句
+    // PdfView 直接处理当前文献，保留准确的页码和选区。
     onResearchEvent(
       "snipCapture",
-      handle(async () => (await import("./InspirationCapture")).remindSnipNeedsPdf()),
+      handle(async () => (await import("./InspirationCapture")).captureOutsidePdf()),
     ),
     registerSidePanels(),
   ];

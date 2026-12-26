@@ -1628,6 +1628,12 @@ keys:
   wheeldown: Scroll Wheel Down
 
 keyBinds:
+  switchToDarkTheme:
+    title: Switch to dark mode
+    description: Use the dark theme selected in settings.
+  switchToLightTheme:
+    title: Switch to light mode
+    description: Use the light theme selected in settings.
   straightenSelectedEdges:
     title: Straighten selected connections
     description: Use straight paths for selected connections while keeping multiple relations separated. Supports undo.
@@ -2970,7 +2976,7 @@ research:
       ink: Draw
       eraser: Eraser (ink only)
       snip: Snip to inbox
-      snipHint: Drag a box around a figure, then write your idea under it; the image and its source go to the idea inbox (Ctrl+Shift+A, changeable in keyboard shortcuts)
+      snipHint: Press Ctrl+Shift+A and drag. Release to save the image, document and page. Add a note or undo below the selection.
       color: Annotation color
       colors:
         yellow: Yellow
@@ -3198,7 +3204,7 @@ research:
         description: Note an idea in a small window and stay where you are; in a PDF or a note it records the file and page you are reading
       researchSnipCapture:
         title: Snip to Idea Inbox
-        description: Drag a box around a figure in a PDF, then write your idea right under it; the image and its source (which PDF, which page) are saved together
+        description: Drag to save a screenshot automatically. Add a note below the selection. In a PDF the document and page are recorded.
       researchToggleAlwaysOnTop:
         title: Keep Window on Top
         description: Keep this window above other windows; choose again to turn it off
@@ -3716,6 +3722,15 @@ research:
     pdfNoText: This PDF has no selectable text. It may be a scan
     thumbnailFailed: "Could not make a thumbnail: {{error}}"
     targetClosed: "The board was closed before the cards were ready, so {{count}} card(s) were not placed. Please drop the files again"
+    imageLabel:
+      add: Add image title
+      edit: Edit image title
+      hint: Enter a title or short note. Clear to remove.
+      position: Image title position
+      topLeft: Above, left
+      topRight: Above, right
+      bottomLeft: Below, left
+      bottomRight: Below, right
     caption:
       menu: Add Image Caption
       editMenu: Edit Image Caption
@@ -4127,6 +4142,30 @@ research:
     star: Star on this device
     unstar: Remove star
     gridView: Card view
+    imageSource: Image source
+    imageUseSource: Use note source
+    imageChangeSource: Edit image source
+    imageNoSource: No source
+    imageInherited: Using the note source
+    imageNote: Image note
+    imageOcr: Recognized text
+    myThoughts: My thoughts
+    imageNumber: Image {{n}}
+    imageSourceHint: Paste a page or video URL
+    saveSource: Save source
+    invalidTime: Enter minutes:seconds or seconds
+    flash:
+      name: Desktop capture
+      short: Capture
+      start: Capture screen    Ctrl+Shift+A
+      started: Check the system tray for the capture helper.
+      missing: Place LabWeaveFlash.exe beside the application and try again.
+      launchFailed: Could not start screen capture. Reopen the helper and try again.
+      tip: Press Ctrl+Shift+A on your desktop, in a browser or in a PDF. Release to save. Add a thought or undo under the selection. The browser address is saved when available.
+      ocr: Recognize text on this PC after saving images
+      privacy: Recognition runs on Windows. Text is searchable. Only selected material is used when you request AI assistance.
+      failed: Image saved. Check the helper and Windows OCR languages to enable text recognition.
+      compatibility: Your existing library remains readable in the older app. Back up the entire .workbench folder to keep images and extra details.
     listView: List view
     orderManual: Manual order
     orderRecent: Newest first
@@ -4206,7 +4245,7 @@ research:
     videoTime: Timestamp
     videoTimePlaceholder: "mm:ss"
     search: Search ideas
-    searchPlaceholder: Search text, tags, sources, links
+    searchPlaceholder: Search notes and images
     clearSearch: Clear search
     filter: Filter
     filterKinds: Kind
@@ -4308,10 +4347,43 @@ research:
       rendering: Capturing…
       placeholder: What does this figure make you think? Type # for a tag
       cancel: Discard
-      needsPdf: Snipping works in a PDF. Open a PDF first, then press this shortcut and drag a box
+      saved: Saved automatically
+      undo: Undo
+      close: Close and keep
+      done: Done
+      needsPdf: Open a PDF first, then press this shortcut and drag a box
+    knowledge:
+      title: Collections & Q&A
+      order: Source order
+      empty: Ideas that share a source or topic form a collection once you have two of them.
+      ask: Ask about all ideas, e.g. which paper used a lookup table?
+      askGroup: Ask about this collection
+      local: "Found {{n}} excerpts locally. Expand to review and select which to send."
+      include: "Send excerpt from {{name}}"
+      open: View idea and source
+      redacted: The question will be sent as
+      disclosure: Sending uses the current report model, which may process selected text in the cloud. Images stay on this device.
+      send: Send and ask
+      stop: Stop
+      answer: AI answer · Select a quote to verify
+      insufficient: The excerpts do not contain enough information to answer.
+      invalid: The answer lacks verifiable quotes. Check the excerpts above or try again.
+      none: No excerpts matched. Try a paper title, keyword or text from a screenshot.
+      organize: AI summary
+      preview: Organize idea
+      close: Collapse
+      excerpt: Review text to send
+      generate: Send and preview
+      keep: Save AI summary
+      clear: Remove saved AI summary
+      failure: Could not read the summary. Please try again.
+      noText: Add a thought or extract text from the screenshot first.
+      related: Related ideas
     loadFailed: "Couldn't read the idea inbox: {{message}}"
     errors:
       corrupt: The idea inbox file (.workbench/灵感库.json in the project folder) is damaged and can't be read. To avoid overwriting it, nothing new can be added for now. Fix the file or move it away, then try again
+      changed: The library changed in another window. Refresh and try again.
+      supplement: The library supplement could not be read. No changes were written.
       newer: The idea inbox file was written by a newer version of the app and can't be read by this one. To avoid overwriting it, nothing new can be added for now. Please update the app
       missing: This entry was already deleted elsewhere
       empty: "An entry can't be empty: write a line, or add an image or a link"

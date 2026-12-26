@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { Color, Vector } from "@graphif/data-structures";
-import { Line } from "@graphif/shapes";
+import { Line, Rectangle } from "@graphif/shapes";
 import type { Project } from "@/core/Project";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 
@@ -11,6 +11,23 @@ vi.mock("@/core/service/Settings", () => ({ Settings: { enableCollisionBoxAutoWi
 import { CollisionBoxRenderer } from "./CollisionBoxRenderer";
 
 describe("line collision outlines", () => {
+  it.each([0.25, 1, 4])("keeps selection and hover concentric with the card at %sx zoom", (scale) => {
+    const shapeRenderer = { renderRect: vi.fn(), renderDashedRect: vi.fn() };
+    const renderer = new CollisionBoxRenderer({
+      shapeRenderer,
+      camera: { currentScale: scale },
+      renderer: { transformWorld2View: (point: Vector) => point.multiply(scale) },
+    } as unknown as Project);
+    const box = new CollisionBox([new Rectangle(Vector.getZero(), new Vector(200, 80))]);
+    renderer.render(box, Color.Blue);
+    renderer.render(box, Color.Blue, true);
+    for (const draw of [shapeRenderer.renderRect, shapeRenderer.renderDashedRect]) {
+      const [frame, , , , radius] = draw.mock.calls[0];
+      expect(frame.width).toBe(200 * scale + 2);
+      expect(radius).toBe(12 * scale + 1);
+    }
+  });
+
   it("strokes a closed outline once without overlapping segment passes or bridging separate paths", () => {
     const ctx = {
       save: vi.fn(),

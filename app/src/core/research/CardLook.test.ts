@@ -1,5 +1,6 @@
 import type { Project } from "@/core/Project";
-import { parseYamlWithFrontmatter } from "@/utils/yaml";
+import { StageStyle } from "@/core/service/feedbackService/stageStyle/stageStyle";
+import { Themes } from "@/core/service/Themes";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { describe, expect, it, vi } from "vitest";
@@ -9,25 +10,19 @@ import {
   edgeColorOf,
   edgeTextColorOf,
   onCanvas,
+  pictureRadius,
   renderCard,
   sectionBorder,
   sectionFill,
   sectionInk,
+  sectionRadius,
   sectionWash,
+  textNodeLookOf,
 } from "./CardLook";
 
-const themes = Object.values(
-  import.meta.glob<string>("../../themes/*.yml", { eager: true, import: "default", query: "?raw" }),
-).map((source) => {
-  const { frontmatter, content } = parseYamlWithFrontmatter<{ id: string }, { stage: Record<string, string> }>(source);
-  return {
-    id: frontmatter.id,
-    style: {
-      Background: Color.fromCss(content.stage.Background),
-      StageObjectBorder: Color.fromCss(content.stage.StageObjectBorder),
-    },
-  };
-});
+vi.mock("@/utils/font", () => ({ camelCaseToDashCase: vi.fn() }));
+
+const themes = Themes.builtinThemes.map(({ metadata: { id } }) => ({ id, style: StageStyle.styleFromTheme(id) }));
 const light = themes.find(({ id }) => id === "research-light")!.style;
 const dark = themes.find(({ id }) => id === "research-dark")!.style;
 
@@ -62,19 +57,57 @@ function contrast(one: Color, other: Color): number {
 const projectOf = (style: typeof light, scale = 1) => {
   const shapeRenderer = {
     renderRect: vi.fn<(rect: Rectangle, fill: Color, border: Color, width: number, radius: number) => void>(),
-    renderDashedRect: vi.fn<(rect: Rectangle, fill: Color, border: Color, width: number) => void>(),
+    renderDashedRect: vi.fn<(rect: Rectangle, fill: Color, border: Color, width: number, radius: number) => void>(),
   };
   const project = { camera: { currentScale: scale }, stageStyleManager: { currentStyle: style }, shapeRenderer };
   return { shapeRenderer, project: project as unknown as Project };
 };
 
 describe("卡片的样子", () => {
+  it.each([
+    {
+      name: "暖灰纸面",
+      style: light,
+      canvas: ["#f7f7f5", "#dcdbd6"],
+      card: ["#ffffff", "#c5c4bd", "#302f2b"],
+      heading: ["#f1d6d4", "#b58d89", "#442e2d"],
+      section: ["#ecede9", "#d9dad6", "#575753"],
+      lines: ["#514f49", "#797872"],
+    },
+    {
+      name: "夜幕-铂银",
+      style: dark,
+      canvas: ["#191a1d", "#343538"],
+      card: ["#2c2d32", "#44454d", "#ebeae8"],
+      heading: ["#32343c", "#565a67", "#f4f3ef"],
+      section: ["#222327", "#3f4045", "#e1e3ec"],
+      lines: ["#cacbd2", "#9598a2"],
+    },
+  ])("$name 的画布、卡片、分组和连线与色板一致", ({ style, canvas, card, heading, section, lines }) => {
+    const { project } = projectOf(style);
+    const color = Color.Transparent;
+    const colors = (values: string[]) => values.map((value) => Color.fromCss(value));
+    expect([style.Background, style.GridNormal]).toEqual(colors(canvas));
+    const plain = textNodeLookOf(project, { color, fontScaleLevel: 0 });
+    expect([plain.fill, plain.border, plain.text]).toEqual(colors(card));
+    const title = textNodeLookOf(project, { color, fontScaleLevel: 1 });
+    expect([title.fill, title.border, title.text]).toEqual(colors(heading));
+    const group = onCanvas(style, sectionFill(style, color));
+    expect([group, sectionBorder(style, color, "solid"), sectionInk(style, color, group)]).toEqual(colors(section));
+    const main = edgeColorOf(project, { color, source: { getBorderWidth: () => 4 } });
+    const branch = edgeColorOf(project, { color, source: { getBorderWidth: () => 2 } });
+    expect([main, branch]).toEqual(colors(lines));
+    expect(edgeColorOf(project, { color })).toEqual(main);
+    expect(textNodeLookOf(project, { color: Color.Red, fontScaleLevel: 2 }).fill).toEqual(Color.Red);
+    expect(edgeColorOf(project, { color: Color.Red, source: { getBorderWidth: () => 2 } })).toBe(Color.Red);
+  });
+
   it("浅色主题下没设颜色的卡片是白底、淡边、深字，和画布分得开", () => {
     const { fill, border, text } = cardLook(light, Color.Transparent);
     expect(fill).toEqual(Color.White);
     expect(light.Background).not.toEqual(Color.White);
     expect(contrast(border, fill)).toBeGreaterThan(1.15);
-    expect(contrast(border, fill)).toBeLessThan(1.6);
+    expect(contrast(border, fill)).toBeLessThan(2);
     expect(contrast(text, fill)).toBeGreaterThan(10);
   });
 
@@ -141,7 +174,7 @@ describe("画一张卡片", () => {
     const { calls } = shapeRenderer.renderRect.mock;
     expect(calls.length).toBeGreaterThan(1);
     expect(calls.slice(0, -1).every(([, fill]) => fill.a < 0.05)).toBe(true);
-    expect(calls.at(-1)).toEqual([rect, plain.fill, plain.border, 1.5, 16]);
+    expect(calls.at(-1)).toEqual([rect, plain.fill, plain.border, 1.5, 12]);
 
     const tinted = projectOf(light);
     renderCard(tinted.project, rect, cardLook(light, COLORS[0]));
@@ -153,6 +186,20 @@ describe("画一张卡片", () => {
     // 缩得再小边也有 1 像素，圆角跟着变小
     expect(far.shapeRenderer.renderRect.mock.calls[0].slice(3)).toEqual([1, cornerRadius(far.project)]);
     expect(cornerRadius(far.project)).toBeLessThan(8);
+  });
+
+  it.each([0.1, 0.45, 0.625, 1, 2, 8, 20])("缩放到 %s 倍时卡片、分组和图片的圆角与尺寸保持相同比例", (scale) => {
+    const { project, shapeRenderer } = projectOf(light, scale);
+    const frame = new Rectangle(rect.location.multiply(scale), rect.size.multiply(scale));
+    const plain = cardLook(light, Color.Transparent);
+    renderCard(project, frame, plain);
+    const solid = shapeRenderer.renderRect.mock.calls.at(-1)![4];
+    renderCard(project, frame, plain, { borderStyle: "dashed" });
+    const dashed = shapeRenderer.renderDashedRect.mock.calls[0][4];
+    expect(solid / frame.height).toBeCloseTo(12 / 80);
+    expect(dashed).toBe(solid);
+    expect(sectionRadius(project) / scale).toBeCloseTo(20);
+    expect(pictureRadius(project) / scale).toBeCloseTo(10);
   });
 
   it("虚线边比实线边深，看得出是虚线；没有边的不画边也不画阴影", () => {

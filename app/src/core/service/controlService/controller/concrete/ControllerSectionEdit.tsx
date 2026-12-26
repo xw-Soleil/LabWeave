@@ -1,5 +1,6 @@
 import { Dialog } from "@/components/ui/dialog";
 import { Project } from "@/core/Project";
+import { resizeCursor } from "@/core/research/BoxResize";
 import { findEndpointHandle } from "@/core/research/ImageEdgeEndpoints";
 
 import { ControllerClass } from "@/core/service/controlService/controller/ControllerClass";
@@ -82,16 +83,7 @@ export class ControllerSectionEditClass extends ControllerClass {
     this.project.mouseInteraction.updateByMouseMove(worldLocation);
     const hit = this.resizeHandleAt(worldLocation);
     if (hit) {
-      const { x, y } = hit.handle;
-      this.project.controller.setCursorName(
-        x === 0
-          ? CursorNameEnum.NsResize
-          : y === 0
-            ? CursorNameEnum.EwResize
-            : x === y
-              ? CursorNameEnum.NwseResize
-              : CursorNameEnum.NeswResize,
-      );
+      this.project.controller.setCursorName(resizeCursor(hit.handle));
       this.showingResizeCursor = true;
     } else if (this.showingResizeCursor) {
       this.project.controller.setCursorName(CursorNameEnum.Default);

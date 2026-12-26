@@ -199,11 +199,6 @@ const oldSection = (uuid: string, text: string, bounds: Box, children: unknown[]
   children,
   ...more,
 });
-/** 已经按现在的规则存过的文字框，再打开大小不变 */
-const sizedText = (uuid: string, text: string, y: number) => ({
-  ...oldText(uuid, text, 0, y),
-  collisionBox: { _: "CollisionBox", shapes: [rect(box(0, y, [...text].length * 32 + 56, 88))] },
-});
 const LONG = "检索增强生成把外部知识接进来".repeat(6);
 
 describe("打开旧白板", () => {
@@ -220,7 +215,7 @@ describe("打开旧白板", () => {
       oldSection("b", "乙", box(0, 300, 248, 186), [{ $: "/2" }]),
     ]);
     expect(changed).toBe(true);
-    expect(at("long").width).toBe(696);
+    expect(at("long").width).toBe(668);
     expect(at("long").location).toEqual(new Vector(30, 80));
     expect(at("next").top).toBe(at("long").bottom + 24);
     expect(at("a").bottom).toBe(at("next").bottom + 30);
@@ -243,22 +238,23 @@ describe("打开旧白板", () => {
     for (const { uuid } of first.project.stage) expect(second.at(uuid)).toEqual(first.at(uuid));
   });
 
-  it("短文字的旧白板：内边距变宽，框都大一圈，原来挨着的还是隔那么远", async () => {
-    const { changed, at } = await open([
-      oldText("a", "短", 0, 0),
-      oldText("b", "也短", 0, 80),
-      oldText("far", "离得远的", 0, 400),
-    ]);
-    expect(changed).toBe(true);
-    expect(at("a").size).toEqual(new Vector(32 + 56, 48 + 40));
-    expect(at("b").top).toBe(at("a").bottom + 4);
-    expect(at("far").top).toBe(400);
+  it("短文字的旧白板：留白和原来一样，原样打开", async () => {
+    const { changed, at } = await open([oldText("a", "短", 0, 0), oldText("b", "也短", 0, 80)]);
+    expect(changed).toBe(false);
+    expect(at("a").size).toEqual(new Vector(32 + 28, 48 + 28));
+    expect(at("b").top).toBe(80);
   });
 
-  it("大小没变过的白板原样打开", async () => {
-    const { changed, at } = await open([sizedText("a", "短", 0), sizedText("b", "也短", 80)]);
-    expect(changed).toBe(false);
-    expect(at("b").top).toBe(80);
+  it("存盘时四周留白更大的框缩回来，别的不动", async () => {
+    const { at } = await open([
+      {
+        ...oldText("a", "短", 0, 0),
+        collisionBox: { _: "CollisionBox", shapes: [rect(box(0, 0, 32 + 56, 48 + 40))] },
+      },
+      oldText("b", "也短", 0, 92),
+    ]);
+    expect(at("a")).toEqual(new Rectangle(Vector.getZero(), new Vector(60, 76)));
+    expect(at("b").top).toBe(92);
   });
 
   it("图片下面的说明留白变宽，卡片变高了，下面的让开，图本身不动；存过以后不再动", async () => {
@@ -272,7 +268,7 @@ describe("打开旧白板", () => {
         caption: "说明",
         collisionBox: { _: "CollisionBox", shapes: [rect(box(0, 0, 300, 160)), rect(box(0, 160, 300, 31))] },
       },
-      sizedText("below", "下面的", 200),
+      oldText("below", "下面的", 0, 200),
     ]);
     expect(first.changed).toBe(true);
     const [picture] = first.project.stage as FileCardNode[];
@@ -319,7 +315,7 @@ describe("打开旧白板", () => {
 
     const { changed, at } = await open(written);
     expect(changed).toBe(true);
-    expect(at("long").width).toBe(696);
+    expect(at("long").width).toBe(668);
     expect(at("next").top).toBe(at("long").bottom + 24);
     expect(at("edited").top).toBe(at("next").bottom + 24);
   });
@@ -355,7 +351,7 @@ describe("打开旧白板", () => {
     keepSavedSizesOfGrown(project as unknown as Project, saved);
     const { changed, at } = await open(JSON.parse(JSON.stringify(serialize(project.stage))));
     expect(changed).toBe(true);
-    expect(at("a").height).toBe(88);
+    expect(at("a").height).toBe(76);
     expect(at("beside").left).toBe(at("a").right + 40);
   });
 

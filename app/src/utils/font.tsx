@@ -3,8 +3,9 @@ import { DEFAULT_FONT_FAMILY, MAC_DEFAULT_FONT_FAMILY } from "@/core/service/Pro
 import { MaxSizeCache, Vector } from "@graphif/data-structures";
 import { longestFittingPrefix, splitIntoBreakableTokens, wrapTextByCharacters } from "./textWrapping";
 
-const _canvas = document.createElement("canvas");
-const _context = _canvas.getContext("2d");
+// 加载图片等数据模型时还不需要画布，第一次实际测字时再创建。
+const fontDocument = globalThis.document;
+let _context: CanvasRenderingContext2D | null | undefined;
 
 const _cache = new MaxSizeCache<string, number>(10000);
 const _fontDescriptorCache = new MaxSizeCache<string, string>(100);
@@ -21,13 +22,13 @@ export function setCanvasFont(context: CanvasRenderingContext2D, font: string): 
   canvasFonts.set(context, { requested: font, actual: context.font });
 }
 const isCanvasFontLoaded = () =>
-  document.fonts
-    ? Array.from(document.fonts).some(
+  fontDocument?.fonts
+    ? Array.from(fontDocument.fonts).some(
         (face) => face.family.replaceAll('"', "") === "Project Graph Canvas" && face.status === "loaded",
       )
     : false;
 let bundledCanvasFontReady = isCanvasFontLoaded();
-document.fonts?.addEventListener("loadingdone", () => {
+fontDocument?.fonts?.addEventListener("loadingdone", () => {
   bundledCanvasFontReady = isCanvasFontLoaded();
 });
 
@@ -91,6 +92,7 @@ export function getTextSize(text: string, size: number, fontFamily?: string, fon
     }
   }
 
+  _context ??= fontDocument?.createElement("canvas").getContext("2d");
   if (!_context) {
     throw new Error("Failed to get canvas context");
   }
