@@ -1221,6 +1221,8 @@ describe("InspirationPage", () => {
       const make = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AAA");
       const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
       const stop = registerDesktopFlash();
+      const previousScheme = document.documentElement.style.colorScheme;
+      document.documentElement.style.colorScheme = "dark";
       try {
         store.set(activeResourceTabAtom, { kind: "pdf" } as unknown as ResourceTab);
         const url = "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2";
@@ -1238,7 +1240,11 @@ describe("InspirationPage", () => {
         edit({ payload: { id, seq: 0, action: "ready" } });
         edit({ payload: { id, seq: 1, action: "save", kind: "todo", text: "查看 #实验", position: "1:25" } });
         await settle();
-        expect(mocks.reply).toHaveBeenLastCalledWith("flash-" + id, "flash-reply", expect.objectContaining({ seq: 1 }));
+        expect(mocks.reply).toHaveBeenLastCalledWith(
+          "flash-" + id,
+          "flash-reply",
+          expect.objectContaining({ seq: 1, data: expect.objectContaining({ dark: true }) }),
+        );
         expect(stored()).toHaveLength(1);
         expect(stored()[0]).toMatchObject({
           id,
@@ -1253,6 +1259,7 @@ describe("InspirationPage", () => {
         expect(stored()).toHaveLength(0);
         mocks.events.get("flash-closed")!({ payload: id });
       } finally {
+        document.documentElement.style.colorScheme = previousScheme;
         stop();
         make.mockRestore();
         context.mockRestore();

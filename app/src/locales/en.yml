@@ -4230,7 +4230,7 @@ research:
       web: Web page
     page: "p. {{n}}"
     composer: Note an idea
-    composerPlaceholder: Write what's on your mind… paste a link or a screenshot, type # for a tag
+    composerPlaceholder: "Write what's on your mind… paste a link or a screenshot, type # for a tag"
     add: Add
     enterToSave: Enter to add, Shift+Enter for a new line
     attachImage: Image
@@ -4355,7 +4355,7 @@ research:
     snip:
       title: Snip to inbox
       rendering: Capturing…
-      placeholder: What does this figure make you think? Type # for a tag
+      placeholder: "What does this figure make you think? Type # for a tag"
       cancel: Discard
       saved: Saved automatically
       undo: Undo

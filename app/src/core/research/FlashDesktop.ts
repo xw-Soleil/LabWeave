@@ -231,7 +231,7 @@ export async function saveDesktopFlash(packet: ArrayBuffer, project: string) {
   });
   const data: FlashData = {
     labels: Object.fromEntries(keys.map((key) => [key, t(key)])),
-    dark: document.documentElement.classList.contains("dark"),
+    dark: getComputedStyle(document.documentElement).colorScheme === "dark",
     preview: await thumbnail(bytes).catch((error) => {
       showInspirationError(error);
       return "";

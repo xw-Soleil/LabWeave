@@ -443,24 +443,21 @@ static char *reader_pdf(guint pid, const char *title) {
     return g_steal_pointer(&match);
 }
 
-static void source(Capture *out) {
-    if (!atspi_is_initialized() && atspi_init() != 0) return;
-    atspi_set_timeout(80, 100);
+static void scan_active_window(Capture *out, gint64 end) {
     g_autoptr(AtspiAccessible) desktop = atspi_get_desktop(0);
     if (!desktop) return;
-    gint64 end = g_get_monotonic_time() + 450 * G_TIME_SPAN_MILLISECOND;
     int apps = atspi_accessible_get_child_count(desktop, NULL);
     for (int i = 0; i < apps && g_get_monotonic_time() < end; i++) {
         g_autoptr(AtspiAccessible) app = atspi_accessible_get_child_at_index(desktop, i, NULL);
         if (!app) continue;
+        guint pid = atspi_accessible_get_process_id(app, NULL);
+        if (pid == (guint)getpid()) continue;
         int windows = atspi_accessible_get_child_count(app, NULL);
         for (int j = 0; j < windows && g_get_monotonic_time() < end; j++) {
             g_autoptr(AtspiAccessible) window = atspi_accessible_get_child_at_index(app, j, NULL);
             if (!window) continue;
             g_autoptr(AtspiStateSet) states = atspi_accessible_get_state_set(window);
             if (states && atspi_state_set_contains(states, ATSPI_STATE_ACTIVE)) {
-                guint pid = atspi_accessible_get_process_id(app, NULL);
-                if (pid == (guint)getpid()) return;
                 out->title = atspi_accessible_get_name(window, NULL);
                 guint budget = 256;
                 find_document(window, out, 0, end, &budget);
@@ -468,6 +465,19 @@ static void source(Capture *out) {
                 return;
             }
         }
+    }
+}
+
+static void source(Capture *out) {
+    if (!atspi_is_initialized() && atspi_init() != 0) return;
+    atspi_set_timeout(80, 100);
+    // On the first key press the accessibility bus may still be populating its window list.
+    // Retry only an empty lookup, before starting selection and within the original time budget.
+    gint64 end = g_get_monotonic_time() + 450 * G_TIME_SPAN_MILLISECOND;
+    scan_active_window(out, end);
+    if (!out->title && !out->reference && g_get_monotonic_time() + 100 * G_TIME_SPAN_MILLISECOND < end) {
+        g_usleep(80 * G_TIME_SPAN_MILLISECOND);
+        scan_active_window(out, end);
     }
 }
 

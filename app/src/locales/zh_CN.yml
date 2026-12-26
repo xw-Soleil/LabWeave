@@ -4436,7 +4436,7 @@ research:
       web: 网页
     page: "第 {{n}} 页"
     composer: 记一条灵感
-    composerPlaceholder: 想到什么直接写…可以贴链接、贴截图，敲 # 加标签
+    composerPlaceholder: "想到什么直接写…可以贴链接、贴截图，敲 # 加标签"
     add: 记下
     enterToSave: 回车记下，Shift+回车换行
     attachImage: 图片
@@ -4561,7 +4561,7 @@ research:
     snip:
       title: 截图记灵感
       rendering: 正在截图…
-      placeholder: 对这张图有什么想法？敲 # 加标签
+      placeholder: "对这张图有什么想法？敲 # 加标签"
       cancel: 不记了
       saved: 已自动保存
       undo: 撤销
