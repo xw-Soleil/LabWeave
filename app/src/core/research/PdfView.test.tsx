@@ -1168,7 +1168,8 @@ describe("PDF annotation tools and persistence", () => {
     const layer = container.querySelector<SVGSVGElement>('[data-pdf-annotations="0"]')!;
     layer.setPointerCapture = vi.fn();
     viewport.focus();
-    // 放大后初始位置会随阅读器的居中和滚动条宽度变化。
+    // 200% 缩放时阅读器会异步居中，等初始滚动完成再量拖动距离。
+    await vi.waitFor(() => expect(viewport.scrollLeft).toBeGreaterThan(0));
     const before = viewport.scrollLeft;
     await act(async () => {
       viewport.dispatchEvent(
