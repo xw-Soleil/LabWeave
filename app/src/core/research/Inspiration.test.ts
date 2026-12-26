@@ -40,6 +40,30 @@ function memoryFiles(initial: Record<string, string> = {}) {
 }
 
 describe("inspiration library file", () => {
+  it("keeps OCR from later writes and rejects stale floating edits and undo after placement", async () => {
+    const { io } = memoryFiles();
+    const image = { path: "capture.png", width: 42, height: 42, alt: "" };
+    const initial = await addInspiration(root, { kind: "idea", text: "", images: [image] }, io);
+    await storeImageText(root, initial.id, image.path, "可搜索", io);
+    const saved = await updateInspiration(
+      root,
+      initial.id,
+      {
+        expectedUpdate: initial.updatedAt,
+        images: [image],
+        followImage: image.path,
+        source: { kind: "pdf", ref: "文档.pdf", title: "论文", page: 4 },
+      },
+      io,
+    );
+    expect(saved.images[0]).toMatchObject({ ocr: "可搜索", source: { page: 4 } });
+    await expect(updateInspiration(root, initial.id, { text: "stale", expectedUpdate: "older" }, io)).rejects.toThrow(
+      "inspiration.changed",
+    );
+    await markInspirationPlaced(root, initial.id, { board: "白板", path: "board.prg", nodeId: "a" }, io);
+    await expect(removeInspiration(root, initial.id, io, saved.updatedAt)).rejects.toThrow("inspiration.changed");
+    expect(await loadInspirations(root, io)).toHaveLength(1);
+  });
   it("lives in the project's hidden folder, with forward slashes on Windows too", () => {
     expect(inspirationPath(root)).toBe(file);
     expect(inspirationPath("C:\\研究\\课题\\")).toBe("C:/研究/课题/.workbench/灵感库.json");

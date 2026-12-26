@@ -4366,11 +4366,21 @@ research:
       start: 框选截图    Ctrl+Shift+A
       started: 已请求启动，请在系统托盘查看闪记助手。
       missing: 请把 LabWeaveFlash.exe 放在主程序旁边，再启动桌面闪记。
-      launchFailed: 未能启动桌面框选，请重新打开闪记助手后重试。
-      tip: 桌面、浏览器和 PDF 都按 Ctrl+Shift+A。松手自动保存，可在选区下方补充想法或撤销。浏览器允许时自动记录网址。
+      launchFailed: 未能启动桌面框选，请重启 LabWeave 后重试。
+      tip: 按 Ctrl+Shift+A 框选，完成后自动保存。可在小卡片上补充想法或撤销。浏览器允许时自动记录网址。
+      macos: 首次使用请允许录屏。允许自动化或辅助功能后，可读取支持的浏览器和 PDF 出处。
+      linux: 请允许系统截图和全局快捷键。网址取决于应用的辅助功能支持。中英文识别使用本机 Tesseract。
+      shortcut: 全局快捷键尚未启用或已被占用。可以点击上方的框选截图，或在系统快捷键设置中允许 LabWeave。
+      permission: 请在系统隐私设置中允许 LabWeave 截取屏幕，然后重试。
+      unavailable: 未能框选，请检查系统截图服务和屏幕录制权限。
+      tooLarge: 这张截图超过 8 MB，请缩小选区。
+      cardFailed: 截图已保存，小卡片未能打开。可在灵感库中继续编辑。
+      pageInvalid: 请填写正确的页码，或留空。
+      timeout: 未收到主窗口回复，请重试。
+      discard: 放弃修改
       ocr: 保存图片后在本机识别文字
-      privacy: 仅使用 Windows 本机识别。图片文字可搜索，手动调用 AI 时才会使用所选材料。
-      failed: 图片已保存，未能识别文字。请检查闪记助手和 Windows 识别语言。
+      privacy: 仅在本机识别。图片文字可搜索，手动调用 AI 时才会使用所选材料。
+      failed: 图片已保存，未能识别文字。请检查本机识别服务与语言包。
       compatibility: 旧版仍可打开原有灵感库。备份时请保留整个 .workbench 文件夹，包含图片和补充信息。
     listView: 列表视图
     orderManual: 手动排序

@@ -3,11 +3,16 @@ import { CURRENT_RECORD, parseNodeRecord, recordPath } from "./NodeRecord";
 import {
   ATTACHMENT_DIRECTORY,
   imageMetadata,
+  importProjectImages,
   importRecordImages,
   loadRecordImagePreview,
+  readClipboardPng,
   storeRecordImage,
   type MediaFiles,
 } from "./NodeRecordMedia";
+
+const clipboard = vi.hoisted(() => ({ readImage: vi.fn(), readText: vi.fn() }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => clipboard);
 
 const root = "/research/课题";
 const record = parseNodeRecord({ name: CURRENT_RECORD, path: recordPath(CURRENT_RECORD), markdown: "", revision: "" });
@@ -114,6 +119,24 @@ describe("choosing pictures from the computer", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it("copies rather than linking a file in another Linux folder differing only by case", async () => {
+    vi.stubGlobal("window", { navigator: { userAgent: "Mozilla/5.0 (X11; Linux x86_64)" } });
+    const source = "/home/me/papers/image.png";
+    const { io } = memoryMedia({ [source]: png() });
+    const [image] = await importProjectImages("/home/me/Papers", "clips", 1, undefined, io, async () => [source]);
+    expect(image.path).toMatch(/^clips\/[0-9a-f]{32}\.png$/);
+    expect(io.write).toHaveBeenCalledWith(`/home/me/Papers/${image.path}`, png());
+  });
+
+  it("keeps the full relative file name when Finder returns a decomposed directory name", async () => {
+    vi.stubGlobal("window", { navigator: { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X)" } });
+    const source = "/Users/me/Cafe\u0301/image.png";
+    const { io } = memoryMedia({ [source]: png() });
+    const [image] = await importProjectImages("/Users/me/Caf\u00e9", "clips", 1, undefined, io, async () => [source]);
+    expect(image.path).toBe("image.png");
+    expect(io.write).not.toHaveBeenCalled();
+  });
+
   it("links a picture already in the project where it is, and copies one from outside", async () => {
     const { disk, io } = memoryMedia({
       [`${root}/图片/曲线 1.png`]: png(),
@@ -166,6 +189,25 @@ describe("choosing pictures from the computer", () => {
       importRecordImages(root, record, controller.signal, io, async () => ["/Users/me/a.png"]),
     ).rejects.toThrow("Aborted");
     expect(io.write).not.toHaveBeenCalled();
+  });
+});
+
+describe("reading a browser clip through the native clipboard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("never associates a new clipboard image with the previous browser metadata", async () => {
+    const clip = 'LabWeave/1\n{"title":"Demo","url":"https://example.com/"}';
+    clipboard.readText.mockResolvedValueOnce("something else");
+    await expect(readClipboardPng(undefined, clip)).resolves.toBeUndefined();
+    expect(clipboard.readImage).not.toHaveBeenCalled();
+
+    vi.stubGlobal("document", { createElement: () => ({}) });
+    const close = vi.fn();
+    clipboard.readText.mockResolvedValueOnce(clip.replace("\n", "\r\n")).mockResolvedValueOnce("changed");
+    clipboard.readImage.mockResolvedValueOnce({ close });
+    await expect(readClipboardPng(undefined, clip)).resolves.toBeUndefined();
+    expect(clipboard.readImage).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
   });
 });
 

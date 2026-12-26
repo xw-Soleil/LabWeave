@@ -7,7 +7,6 @@ import { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import { activeResourceTabAtom, store } from "@/state";
 import { cn } from "@/utils/cn";
-import { invoke } from "@tauri-apps/api/core";
 import i18next from "i18next";
 import {
   BookOpen,
@@ -33,6 +32,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { boardName } from "./BoardPicker";
+import { flashPlatform, startDesktopFlash } from "./FlashDesktop";
 import { biliShare, browserClipSource } from "./FlashClipboard";
 import {
   addInspiration,
@@ -507,24 +507,25 @@ export function InspirationComposer({
 
   const onPaste = (event: ClipboardEvent<HTMLElement>) => {
     const items = [...event.clipboardData.items];
-    if (items.some((item) => item.type.startsWith("image/"))) {
+    const plain = event.clipboardData.getData("text/plain");
+    const clip = browserClipSource(plain);
+    if (clip || items.some((item) => item.type.startsWith("image/"))) {
       event.preventDefault();
       const files = items
         .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
         .map((item) => item.getAsFile())
         .filter((file): file is File => !!file);
       // 网页里复制的图能直接拿到文件；截图工具放进系统剪贴板的要从剪贴板读
-      const clip = browserClipSource(event.clipboardData.getData("text/plain"));
       if (files.length) void previewFiles(files, event.clipboardData.getData("text/uri-list").split(/\r?\n/)[0], clip);
       else
         void addImages(async () => {
-          const image = await readClipboardPng();
+          const image = await readClipboardPng(undefined, clip ? plain : undefined);
           if (!image) toast.error(t("noClipboardImage"));
           return image ? [{ ...previewImage(image, "clipboard.png"), source: clip }] : [];
         });
       return;
     }
-    const pasted = event.clipboardData.getData("text/plain").trim();
+    const pasted = plain.trim();
     const shared = biliShare(pasted);
     if (shared) {
       event.preventDefault();
@@ -1189,17 +1190,12 @@ export function SnipCaptureCard({
   );
 }
 
-/** 活动 PDF 自己处理框选以保留原文位置，其他 Windows 视图调用同一个桌面框选助手。 */
+/** 活动 PDF 自己处理框选以保留原文位置，其他桌面视图调用系统框选。 */
 export function captureOutsidePdf(): void {
   const tab = store.get(activeResourceTabAtom);
   if (tab && "kind" in tab && (tab as { kind: unknown }).kind === "pdf") return;
-  if (/Windows/i.test(navigator.userAgent) && "__TAURI_INTERNALS__" in window) {
-    void invoke("launch_flash_capture", { capture: true }).catch((error: unknown) => {
-      const key = String(error).includes("flashMissing")
-        ? "inspiration.flash.missing"
-        : "inspiration.flash.launchFailed";
-      toast.error(i18next.t(key, { ns: "research" }));
-    });
+  if (flashPlatform()) {
+    void startDesktopFlash();
     return;
   }
   toast.info(i18next.t("inspiration.snip.needsPdf", { ns: "research" }));

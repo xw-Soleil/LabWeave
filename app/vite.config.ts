@@ -113,6 +113,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, "index.html"),
+        flash: path.resolve(__dirname, "flash.html"),
         proxy: path.resolve(__dirname, "proxy.html"),
       },
     },

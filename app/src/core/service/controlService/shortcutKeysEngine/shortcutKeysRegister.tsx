@@ -414,7 +414,7 @@ const researchKeyBinds: KeyBindItem[] = [
     when: whenAlways,
     onPress: () => emitResearchEvent("quickCapture"),
   },
-  // 也只在程序里有用：在 PDF 里框一块图，框完在下面写想法，连图带出处记进灵感库
+  // 原生全局闪记在主窗口聚焦时也分发此事件，PDF 阅读器优先接管以保留页码与选区。
   {
     id: "researchSnipCapture",
     defaultKey: "C-S-a",

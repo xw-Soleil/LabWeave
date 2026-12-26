@@ -3,6 +3,7 @@
     "windows": [
       {
         "label": "main",
+        "backgroundThrottling": "disabled",
         "title": "科研工作台",
         "url": "/index.html",
         "width": 1200,

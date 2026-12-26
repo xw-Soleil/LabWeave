@@ -8,6 +8,12 @@ mod custom_drag_drop;
 mod external_ai_clients;
 #[cfg(target_os = "windows")]
 mod flash_capture;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod flash_desktop;
+#[cfg(target_os = "linux")]
+mod flash_linux;
+#[cfg(target_os = "macos")]
+mod flash_macos;
 mod local_agent;
 mod local_agent_mcp;
 #[cfg(target_os = "macos")]
@@ -138,6 +144,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            flash_desktop::install(app.handle());
             #[cfg(target_os = "windows")]
             if let Err(reason) = flash_capture::follow(app.handle()) {
                 if reason != "flashMissing" {
@@ -206,6 +214,14 @@ pub fn run() {
             flash_capture::launch_flash_capture,
             #[cfg(target_os = "windows")]
             flash_capture::recognize_flash_image,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            flash_desktop::launch_flash_capture,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            flash_desktop::recognize_flash_image,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            flash_desktop::flash_shortcut_registered,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            flash_desktop::open_flash_card,
             cmd::research::authorize_research_project,
             cmd::research_workspace::load_research_workspace,
             cmd::research_workspace::save_research_workspace,

@@ -3346,12 +3346,14 @@ name = "project-graph"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "cc",
  "dirs 6.0.0",
  "getrandom 0.3.4",
  "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "pkg-config",
  "regex",
  "rust-ini",
  "serde",

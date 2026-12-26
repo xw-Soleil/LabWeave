@@ -557,6 +557,10 @@ export function storeImageText(
 }
 
 export interface InspirationPatch {
+  /** A stale floating editor must not overwrite a card changed in the library. */
+  expectedUpdate?: string;
+  /** Keep the capture's source in sync without replacing asynchronously recognized image text. */
+  followImage?: string;
   insight?: Inspiration["insight"] | null;
   kind?: InspirationKind;
   text?: string;
@@ -578,6 +582,8 @@ export function updateInspiration(
   let added: InspirationImage[] = [];
   return mutate(root, files, (items) =>
     changeOne(items, id, (item) => {
+      if (patch.expectedUpdate !== undefined && item.updatedAt !== patch.expectedUpdate)
+        throw new Error("inspiration.changed");
       const kind = patch.kind ?? item.kind;
       const extracted = patch.text === undefined ? undefined : extractTags(patch.text.trim());
       const next: Inspiration = {
@@ -587,7 +593,12 @@ export function updateInspiration(
         // 改成不是待办的，勾选没有意义，去掉
         done: kind === "todo" ? (patch.done ?? item.done) : false,
         tags: mergeTags(patch.tags ?? item.tags, extracted?.tags ?? []),
-        images: patch.images ? checkImages(patch.images) : item.images,
+        images: patch.images
+          ? checkImages(patch.images).map((image) => {
+              const ocr = item.images.find((old) => old.path === image.path)?.ocr;
+              return patch.expectedUpdate && ocr !== undefined ? { ...image, ocr } : image;
+            })
+          : item.images,
         links: patch.links ? cleanLinks(patch.links) : item.links,
         updatedAt: new Date().toISOString(),
       };
@@ -595,6 +606,9 @@ export function updateInspiration(
         const source = cleanSource(patch.source ?? undefined);
         if (source) next.source = source;
         else delete next.source;
+        if (patch.followImage) {
+          next.images = next.images.map((image) => (image.path === patch.followImage ? { ...image, source } : image));
+        }
       }
       if (patch.insight === null) delete next.insight;
       else if (patch.insight !== undefined) next.insight = patch.insight;
@@ -611,8 +625,18 @@ export function updateInspiration(
 }
 
 /** 已经不在了也算删成了。图片不删：别的卡片可能也在用 */
-export function removeInspiration(root: string, id: string, files: InspirationFiles = desktopFiles): Promise<void> {
-  return mutate(root, files, (items) => ({ items: items.filter((item) => item.id !== id), result: undefined }));
+export function removeInspiration(
+  root: string,
+  id: string,
+  files: InspirationFiles = desktopFiles,
+  expectedUpdate?: string,
+): Promise<void> {
+  return mutate(root, files, (items) => {
+    const item = items.find((entry) => entry.id === id);
+    if (item && expectedUpdate !== undefined && (item.updatedAt !== expectedUpdate || item.placed.length))
+      throw new Error("inspiration.changed");
+    return { items: items.filter((entry) => entry.id !== id), result: undefined };
+  });
 }
 
 /**

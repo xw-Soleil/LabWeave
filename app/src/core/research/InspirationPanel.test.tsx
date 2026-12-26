@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   openDocuments: [] as { path: string; kind: "pdf" | "markdown"; title: string; page?: number }[],
   toastError: vi.fn(),
   toastInfo: vi.fn(),
-  capture: vi.fn(async () => undefined),
+  capture: vi.fn(async (): Promise<unknown> => undefined),
+  events: new Map<string, (event: { payload: unknown }) => void>(),
+  reply: vi.fn(async () => undefined),
   storeImage: vi.fn(),
   drop: vi.fn(),
   boardAt: vi.fn<(x: number, y: number) => boolean>(() => false),
@@ -29,6 +31,15 @@ const mocks = vi.hoisted(() => ({
   openDocument: vi.fn(async () => undefined),
 }));
 vi.mock("./DocumentTab", () => ({ openDocumentFile: mocks.openDocument }));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+  getCurrentWebviewWindow: () => ({
+    listen: async (name: string, receive: (event: { payload: unknown }) => void) => {
+      mocks.events.set(name, receive);
+      return () => mocks.events.delete(name);
+    },
+  }),
+}));
+vi.mock("@tauri-apps/api/event", () => ({ emitTo: mocks.reply }));
 // 页面下面读、改文件的代码是真的（Inspiration.ts），只把磁盘换成内存里的一张表
 vi.mock("./Inspiration", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./Inspiration")>();
@@ -149,8 +160,10 @@ import {
   type Inspiration,
 } from "./Inspiration";
 import { captureOutsidePdf, InspirationComposer, SnipCaptureCard } from "./InspirationCapture";
+import { registerDesktopFlash, parseShot, editedSource, startDesktopFlash } from "./FlashDesktop";
 import { dateLocale, openInspirationSource } from "./InspirationCard";
 import InspirationPage from "./InspirationPanel";
+import { pasteProjectImage, readClipboardPng } from "./NodeRecordMedia";
 
 const file = "/research/课题/.workbench/灵感库.json";
 const stored = () => parseInspirations(mocks.disk.get(file));
@@ -1081,6 +1094,26 @@ describe("InspirationPage", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:preview");
   });
 
+  it("handles a browser clip when WebKit only exposes its metadata in the paste event", async () => {
+    const url = "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2";
+    const clip = "LabWeave/1\n" + JSON.stringify({ url, title: "演示", time: 115 });
+    const source = { kind: "video", ref: url + "&t=115", title: "演示", time: 115 };
+    mocks.storeImage.mockResolvedValue({ path: "clip.png", width: 640, height: 360 });
+    await render();
+    await act(async () => paste(composer(), "LabWeave/1\ninvalid"));
+    expect(readClipboardPng).not.toHaveBeenCalled();
+    await act(async () => paste(composer(), clip));
+    expect(readClipboardPng).toHaveBeenCalledWith(undefined, clip);
+    await act(async () => void press(composer(), "Enter"));
+    await settle();
+    expect(stored()[0].images[0].source).toEqual(source);
+    await act(async () => cards()[0].click());
+    await act(async () => paste(byLabel("inspiration.detail"), clip));
+    await settle();
+    expect(pasteProjectImage).toHaveBeenCalledWith(mocks.root, INSPIRATION_ATTACHMENT_DIRECTORY, clip);
+    expect(stored()[0].images[1].source).toEqual(source);
+  });
+
   it("does not infer an unrelated image source from the PDF that was open before pasting", async () => {
     mocks.storeImage.mockResolvedValue({ path: "paste.png", width: 640, height: 360 });
     await act(async () =>
@@ -1164,6 +1197,74 @@ describe("InspirationPage", () => {
   });
 
   describe("capture shortcut routing", () => {
+    const packet = (reference: string, page?: number) => {
+      const header = new TextEncoder().encode(JSON.stringify({ title: "论文", reference, page }));
+      const bytes = new Uint8Array(4 + header.length + 3);
+      new DataView(bytes.buffer).setUint32(0, header.length);
+      bytes.set(header, 4);
+      bytes.set([129, 0, 255], header.length + 4);
+      return bytes.buffer;
+    };
+    it("keeps the local path, page and binary data together and rejects malformed metadata", () => {
+      const shot = parseShot(packet("/home/u/图 1.pdf", 3), mocks.root);
+      expect(shot.source).toEqual({ kind: "pdf", ref: "/home/u/图 1.pdf", title: "论文", page: 3 });
+      expect([...shot.bytes]).toEqual([129, 0, 255]);
+      expect(() => parseShot(new ArrayBuffer(6), mocks.root)).toThrow();
+      expect(() => editedSource(shot.source, { id: "test", seq: 1, action: "save", position: "-2" })).toThrow();
+    });
+    it("saves an external selection once even with a background PDF, edits the same source and undoes it", async () => {
+      vi.stubGlobal("navigator", { userAgent: "X11 Linux" });
+      vi.stubGlobal(
+        "createImageBitmap",
+        vi.fn(async () => ({ width: 1, height: 1, close: vi.fn() })),
+      );
+      const make = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AAA");
+      const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      const stop = registerDesktopFlash();
+      try {
+        store.set(activeResourceTabAtom, { kind: "pdf" } as unknown as ResourceTab);
+        const url = "https://www.bilibili.com/video/BV1DJd7YEEdj/?p=2";
+        mocks.storeImage.mockResolvedValueOnce({ path: "shot.png", width: 2, height: 2 });
+        mocks.capture.mockResolvedValueOnce(packet(url + "&vd_source=me"));
+        mocks.events.get("flash-shortcut")!({ payload: false });
+        await startDesktopFlash();
+        await settle();
+        expect(stored()).toHaveLength(1);
+        const [initial] = stored();
+        expect(initial.source?.ref).toBe(url);
+        const id = initial.id;
+        expect(mocks.capture).toHaveBeenLastCalledWith("open_flash_card", { id });
+        const edit = mocks.events.get("flash-edit")!;
+        edit({ payload: { id, seq: 0, action: "ready" } });
+        edit({ payload: { id, seq: 1, action: "save", kind: "todo", text: "查看 #实验", position: "1:25" } });
+        await settle();
+        expect(mocks.reply).toHaveBeenLastCalledWith("flash-" + id, "flash-reply", expect.objectContaining({ seq: 1 }));
+        expect(stored()).toHaveLength(1);
+        expect(stored()[0]).toMatchObject({
+          id,
+          kind: "todo",
+          text: "查看",
+          tags: ["实验"],
+          source: { ref: url + "&t=85" },
+          images: [{ source: { time: 85 } }],
+        });
+        edit({ payload: { id, seq: 2, action: "undo" } });
+        await settle();
+        expect(stored()).toHaveLength(0);
+        mocks.events.get("flash-closed")!({ payload: id });
+      } finally {
+        stop();
+        make.mockRestore();
+        context.mockRestore();
+      }
+    });
+    it("leaves the inbox untouched on system cancellation", async () => {
+      mocks.capture.mockResolvedValueOnce(new ArrayBuffer(0));
+      await startDesktopFlash();
+      expect(mocks.capture).toHaveBeenCalledOnce();
+      expect(mocks.storeImage).not.toHaveBeenCalled();
+      expect(stored()).toEqual([]);
+    });
     beforeEach(() => {
       vi.stubGlobal("navigator", { userAgent: "Windows NT 10.0" });
       vi.stubGlobal("__TAURI_INTERNALS__", {});
@@ -1172,16 +1273,21 @@ describe("InspirationPage", () => {
       store.set(activeResourceTabAtom, undefined);
       vi.unstubAllGlobals();
     });
-    it("routes a non-PDF desktop capture to the helper once and leaves the PDF reader in control", () => {
-      captureOutsidePdf();
-      expect(mocks.capture).toHaveBeenCalledWith("launch_flash_capture", { capture: true });
-      store.set(activeResourceTabAtom, { kind: "pdf" } as unknown as ResourceTab);
-      captureOutsidePdf();
-      expect(mocks.capture).toHaveBeenCalledOnce();
-      expect(mocks.toastInfo).not.toHaveBeenCalled();
-    });
+    it.each(["Windows NT 10.0", "Macintosh", "X11 Linux"])(
+      "routes %s capture once and leaves the active PDF reader in control",
+      async (userAgent) => {
+        vi.stubGlobal("navigator", { userAgent });
+        captureOutsidePdf();
+        expect(mocks.capture).toHaveBeenCalledWith("launch_flash_capture", { capture: true });
+        await settle();
+        store.set(activeResourceTabAtom, { kind: "pdf" } as unknown as ResourceTab);
+        captureOutsidePdf();
+        expect(mocks.capture).toHaveBeenCalledOnce();
+        expect(mocks.toastInfo).not.toHaveBeenCalled();
+      },
+    );
     it("preserves the PDF shortcut hint on unsupported platforms", () => {
-      vi.stubGlobal("navigator", { userAgent: "Macintosh" });
+      vi.stubGlobal("navigator", { userAgent: "Android Mobile" });
       captureOutsidePdf();
       expect(mocks.capture).not.toHaveBeenCalled();
       expect(mocks.toastInfo).toHaveBeenCalledWith("inspiration.snip.needsPdf");

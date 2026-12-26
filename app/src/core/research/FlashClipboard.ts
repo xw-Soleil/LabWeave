@@ -27,6 +27,10 @@ export function browserClipSource(plain: string): InspirationSource | undefined 
   if (!value || typeof value !== "object") return;
   const { url, title, time } = value as Record<string, unknown>;
   if (typeof url !== "string" || url.length > 8192 || typeof title !== "string") return;
+  return safeWebSource(url, title, time);
+}
+
+function safeWebSource(url: string, title: string, time?: unknown): InspirationSource | undefined {
   const page = parseWebUrl(url);
   if (!page || page.username || page.password) return;
   const fragment = new URLSearchParams(page.hash.slice(1).replace(/[?#]/g, "&"));
@@ -38,11 +42,43 @@ export function browserClipSource(plain: string): InspirationSource | undefined 
   }
   const info = describeLink(page.href);
   if (!info) return;
-  const at = info.video && typeof time === "number" && Number.isSafeInteger(time) && time >= 0 ? time : info.time;
+  const at =
+    info.video && typeof time === "number" && Number.isSafeInteger(time) && time >= 0
+      ? time
+      : Number.isSafeInteger(info.time)
+        ? info.time
+        : undefined;
   return {
     kind: info.video ? "video" : "web",
     title: title.trim().slice(0, 512),
     ref: urlAtTime(page.href, at),
     ...(at !== undefined && { time: at }),
   };
+}
+
+export function desktopSource(title: string, reference: string, page?: number): InspirationSource | undefined {
+  title = title.trim().slice(0, 512);
+  if (/^\/(?!\/).+\.pdf$/i.test(reference) && !reference.includes("\\") && !reference.includes("\0")) {
+    return {
+      kind: "pdf",
+      title: title || reference.split("/").at(-1)!,
+      ref: reference,
+      ...(page && Number.isSafeInteger(page) && page > 0 ? { page } : {}),
+    };
+  }
+  const fallback: InspirationSource | undefined = title ? { kind: "other", title, ref: "" } : undefined;
+  if (!reference || reference.length > 8192) return fallback;
+  const url = parseWebUrl(reference);
+  if (!url || url.username || url.password) return fallback;
+  // A desktop player document is not a shareable link. Keep only the public video and part.
+  if (url.hostname === "bilipc.bilibili.com") {
+    const bv = url.searchParams.get("bvid") ?? "";
+    if (url.pathname !== "/player.html" || url.searchParams.get("type") !== "ugc" || !/^BV[\da-zA-Z]{10}$/.test(bv))
+      return fallback;
+    const part = url.searchParams.get("page") ?? "";
+    const query = /^[1-9]\d{0,5}$/.test(part) ? "?p=" + part : "";
+    return safeWebSource("https://www.bilibili.com/video/" + bv + "/" + query, title);
+  }
+  const clean = biliShare(reference)?.url ?? reference;
+  return safeWebSource(clean, title) ?? fallback;
 }

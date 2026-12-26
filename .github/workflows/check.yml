@@ -32,6 +32,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev \
+            libgtk-3-dev libx11-dev libatspi2.0-dev \
+            tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim \
+            libxtst-dev xvfb xauth dbus-daemon dbus-x11 at-spi2-core fonts-dejavu-core \
             build-essential \
             curl \
             wget \
@@ -41,6 +44,14 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
+
+      - name: Test native screenshot selection and OCR on an isolated desktop
+        if: runner.os == 'Linux'
+        run: |
+          cc app/src-tauri/src/flash_linux/native_test.c $(pkg-config --cflags --libs gtk+-3.0 atspi-2 x11 xtst) -o /tmp/lw-flash-test
+          for scale in 1 2; do
+            env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 GDK_SCALE="$scale" NO_AT_BRIDGE=1 LABWEAVE_TEST_ATSPI=1 dbus-run-session -- xvfb-run -a /tmp/lw-flash-test
+          done
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

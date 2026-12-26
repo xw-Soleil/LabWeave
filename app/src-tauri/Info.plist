@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>手动框选闪记时，LabWeave 会读取前台网页的标题和网址或当前 PDF 文件路径，方便从灵感库返回原文。拒绝后仍可保存截图。</string>
   <key>NSDesktopFolderUsageDescription</key>
   <string>科研工作台需要读取你选择的研究文件夹，并在里面保存 .prg 工作区文件。</string>
   <key>NSDocumentsFolderUsageDescription</key>

@@ -6,6 +6,7 @@ import {
   type RecordLink,
 } from "./NodeRecord";
 import { under } from "./ProjectRecord";
+import { sameResearchPathPart } from "./ResearchShell";
 
 /*
  * 手填记录里的图片：从电脑里选、从剪贴板贴、在面板里看缩略图。
@@ -165,7 +166,7 @@ async function decodeImage(bytes: Uint8Array) {
 function relativeLink(record: NodeRecord, target: string, label: string): RecordLink {
   const from = record.path.split("/").slice(0, -1);
   const to = target.split("/");
-  while (from.length && to.length && from[0].toLowerCase() === to[0].toLowerCase()) {
+  while (from.length && to.length && sameResearchPathPart(from[0], to[0])) {
     from.shift();
     to.shift();
   }
@@ -273,13 +274,16 @@ async function chooseCheckedImages(
   const paths = await choose();
   aborted(signal);
   if (paths.length > limit) throw failure("tooManyImages");
-  const normalizedRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
+  const folder = root.replace(/\\/g, "/").replace(/\/+$/, "").split("/");
   const prepared: { bytes: Uint8Array; path?: string; label: string; width: number; height: number }[] = [];
   for (const source of paths) {
     aborted(signal);
     if (!/\.(png|jpe?g|webp)$/i.test(source)) throw failure("imageUnsupported");
-    const normalized = source.replace(/\\/g, "/");
-    const inside = normalized.toLowerCase().startsWith(`${normalizedRoot.toLowerCase()}/`);
+    const parts = source.replace(/\\/g, "/").split("/");
+    const inside =
+      parts.length > folder.length &&
+      !parts.includes("..") &&
+      folder.every((segment, index) => sameResearchPathPart(segment, parts[index]));
     const bytes = await readImageFile(io, source);
     aborted(signal);
     const bitmap = await decodeImage(bytes);
@@ -288,8 +292,8 @@ async function chooseCheckedImages(
     aborted(signal);
     prepared.push({
       bytes,
-      path: inside ? normalized.slice(normalizedRoot.length + 1) : undefined,
-      label: normalized.split("/").at(-1) || "Image",
+      path: inside ? parts.slice(folder.length).join("/") : undefined,
+      label: parts.at(-1) || "Image",
       width,
       height,
     });
@@ -355,10 +359,11 @@ function pngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 export async function pasteProjectImage(
   root: string,
   directory: string,
+  expectedText?: string,
   signal?: AbortSignal,
   io: MediaFiles = desktopMedia,
 ): Promise<ProjectImage | undefined> {
-  const png = await readClipboardPng(signal);
+  const png = await readClipboardPng(signal, expectedText);
   return png && (await storeProjectImage(root, directory, png, "clipboard.png", io, signal));
 }
 
@@ -374,11 +379,14 @@ export async function pasteRecordImage(
 }
 
 /** 剪贴板里的图转成 PNG；没有图给 undefined */
-export async function readClipboardPng(signal?: AbortSignal): Promise<Uint8Array | undefined> {
+export async function readClipboardPng(signal?: AbortSignal, expectedText?: string): Promise<Uint8Array | undefined> {
   aborted(signal);
-  const { readImage } = await import("@tauri-apps/plugin-clipboard-manager");
+  const { readImage, readText } = await import("@tauri-apps/plugin-clipboard-manager");
+  // WebKit 有时只暴露扩展写入的文字。原生取图前后核对同一份出处，避免把另一次复制的截图贴进来。
+  const matches = async () => (await readText()).replace(/\r\n/g, "\n") === expectedText?.replace(/\r\n/g, "\n");
   let image: Awaited<ReturnType<typeof readImage>>;
   try {
+    if (expectedText && !(await matches())) return undefined;
     image = await readImage();
   } catch (cause) {
     aborted(signal);
@@ -390,6 +398,7 @@ export async function readClipboardPng(signal?: AbortSignal): Promise<Uint8Array
   }
   const canvas = document.createElement("canvas");
   try {
+    if (expectedText && !(await matches())) return undefined;
     aborted(signal);
     const { width, height } = await image.size();
     aborted(signal);

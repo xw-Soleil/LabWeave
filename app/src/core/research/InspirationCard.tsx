@@ -1753,7 +1753,7 @@ export function InspirationDetail({
   const sourceState = useLinkPreview(root, item.images.length ? undefined : webSource?.ref);
   const sourcePreview = readyPreview(sourceState);
 
-  const addImages = async (paste?: { file?: File; source?: InspirationSource }) => {
+  const addImages = async (paste?: { file?: File; source?: InspirationSource; expectedText?: string }) => {
     if (busy) return;
     if (item.images.length >= MAX_INSPIRATION_IMAGES) {
       toast.error(inspirationErrorText(new Error("inspiration.tooManyImages")));
@@ -1770,14 +1770,17 @@ export function InspirationDetail({
                   new Uint8Array(await paste.file.arrayBuffer()),
                   paste.file.name,
                 )
-              : await pasteProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY),
+              : await pasteProjectImage(root, INSPIRATION_ATTACHMENT_DIRECTORY, paste.expectedText),
           ].filter((image) => !!image)
         : await importProjectImages(
             root,
             INSPIRATION_ATTACHMENT_DIRECTORY,
             MAX_INSPIRATION_IMAGES - item.images.length,
           );
-      if (!added.length) return;
+      if (!added.length) {
+        if (paste) toast.error(t("noClipboardImage"));
+        return;
+      }
       await change({
         images: [
           ...item.images.map((image) =>
@@ -1818,11 +1821,14 @@ export function InspirationDetail({
       className="bg-background flex h-full min-h-0 flex-col"
       onPaste={(event) => {
         const entry = [...event.clipboardData.items].find((entry) => entry.type.startsWith("image/"));
-        if (!entry) return;
+        const plain = event.clipboardData.getData("text/plain");
+        const source = browserClipSource(plain);
+        if (!entry && !source) return;
         event.preventDefault();
         void addImages({
-          file: entry.kind === "file" ? (entry.getAsFile() ?? undefined) : undefined,
-          source: browserClipSource(event.clipboardData.getData("text/plain")),
+          file: entry?.kind === "file" ? (entry.getAsFile() ?? undefined) : undefined,
+          source,
+          expectedText: source ? plain : undefined,
         });
       }}
     >

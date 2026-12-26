@@ -57,6 +57,13 @@
         "bundleMediaFramework": false
       },
       "deb": {
+        "depends": [
+          "libatspi2.0-0",
+          "xdg-desktop-portal",
+          "tesseract-ocr",
+          "tesseract-ocr-eng",
+          "tesseract-ocr-chi-sim"
+        ],
         "desktopTemplate": "linux/LabWeave.desktop.hbs"
       },
       "rpm": {

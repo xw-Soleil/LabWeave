@@ -8,24 +8,32 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ScanLine } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
+import { useEffect, useState } from "react";
+import { flashPlatform, startDesktopFlash } from "./FlashDesktop";
 import { showInspirationError, useInspirationText } from "./InspirationCard";
 import { ocrPreference } from "./FlashRecognition";
 
 export function FlashCaptureTools({ root }: { root: string }) {
   const t = useInspirationText();
   const [recognize, setRecognize] = useState(() => localStorage.getItem(ocrPreference(root)) === "1");
-  if (!/Windows/i.test(navigator.userAgent)) return null;
-  const start = async () => {
-    try {
-      await invoke("launch_flash_capture", { capture: true });
-    } catch (error) {
-      if (String(error).includes("flashMissing")) toast.error(t("flash.missing"));
-      else showInspirationError(error);
-    }
-  };
+  const os = flashPlatform();
+  const [registered, setRegistered] = useState<boolean>();
+  useEffect(() => {
+    if (!os || os === "windows") return;
+    const registration = getCurrentWebviewWindow().listen<boolean>("flash-registration", ({ payload }) =>
+      setRegistered(payload),
+    );
+    void registration
+      .then(() => invoke<boolean>("flash_shortcut_registered"))
+      .then(setRegistered)
+      .catch(showInspirationError);
+    return () => {
+      void registration.then((stop) => stop(), showInspirationError);
+    };
+  }, [os]);
+  if (!os) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -41,11 +49,14 @@ export function FlashCaptureTools({ root }: { root: string }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuItem onSelect={() => void start()}>
+        <DropdownMenuItem onSelect={() => void startDesktopFlash()}>
           <ScanLine className="size-4" />
           {t("flash.start")}
         </DropdownMenuItem>
-        <p className="text-muted-foreground px-2 py-1.5 text-xs leading-5">{t("flash.tip")}</p>
+        <p className="text-muted-foreground px-2 py-1.5 text-xs leading-5">
+          {t(registered === false ? "flash.shortcut" : "flash.tip")}
+        </p>
+        {os !== "windows" && <p className="text-muted-foreground px-2 pb-1.5 text-xs leading-5">{t("flash." + os)}</p>}
         <DropdownMenuSeparator />
         <DropdownMenuCheckboxItem
           checked={recognize}

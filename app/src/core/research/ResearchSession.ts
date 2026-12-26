@@ -634,6 +634,16 @@ function handle(task: () => Promise<unknown>) {
 
 /** 注册竖栏、快捷键、菜单发出的工作区事件；返回取消注册函数 */
 export function registerResearchSession() {
+  // The capture editor imports board and document UI. Load it after the workspace services initialize.
+  let detachFlash: (() => void) | undefined;
+  let active = true;
+  if ("__TAURI_INTERNALS__" in window && !/Windows/i.test(navigator.userAgent)) {
+    void import("./FlashDesktop")
+      .then(({ registerDesktopFlash }) => {
+        if (active) detachFlash = registerDesktopFlash();
+      })
+      .catch(reportError);
+  }
   const unsubscribers = [
     onResearchEvent("newWorkspace", handle(promptNewWorkspace)),
     onResearchEvent("chooseFolder", handle(chooseResearchFolder)),
@@ -681,6 +691,8 @@ export function registerResearchSession() {
   ];
   window.addEventListener(RESEARCH_FILES_CHANGED_EVENT, bumpFilesVersion);
   return () => {
+    active = false;
+    detachFlash?.();
     unsubscribers.forEach((unsubscribe) => unsubscribe());
     window.removeEventListener(RESEARCH_FILES_CHANGED_EVENT, bumpFilesVersion);
   };

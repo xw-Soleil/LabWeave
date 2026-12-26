@@ -1,5 +1,5 @@
 import { LATEST_PROJECT_VERSION } from "@/core/ProjectFile";
-import { fileKindOf, isHiddenResearchName, type FileKind } from "@/core/research/ResearchShell";
+import { fileKindOf, isHiddenResearchName, sameResearchPathPart, type FileKind } from "@/core/research/ResearchShell";
 import { Settings } from "@/core/service/Settings";
 import { createDefaultMetadata } from "@/types/metadata";
 import { encode } from "@msgpack/msgpack";
@@ -80,11 +80,6 @@ function joinSegments(segments: string[], absolute: boolean): string {
   // 盘符路径（C:/...）和 UNC 路径（//server/share/...）本身就是绝对路径，不需要再加前导 /
   if (absolute && !isRootSegment(segments[0])) return `/${joined}`;
   return joined;
-}
-
-// macOS 默认文件系统大小写不敏感，Finder 给的文件名可能是 NFD，比较前统一成 NFC 小写
-function sameSegment(a: string, b: string): boolean {
-  return a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
 }
 
 function resolveSegments(segments: string[]): string[] {
@@ -300,7 +295,7 @@ export const ResearchFolder = {
     const rootSegments = resolveSegments(splitSegments(root));
     const pathSegments = resolveSegments(splitSegments(absPath));
     if (pathSegments.length < rootSegments.length) return false;
-    return rootSegments.every((segment, index) => sameSegment(segment, pathSegments[index]));
+    return rootSegments.every((segment, index) => sameResearchPathPart(segment, pathSegments[index]));
   },
 
   /** 返回 POSIX 分隔符的相对路径，必要时带 ../；baseDir 默认是研究文件夹 */
@@ -311,7 +306,7 @@ export const ResearchFolder = {
     while (
       common < fromSegments.length &&
       common < toSegments.length &&
-      sameSegment(fromSegments[common], toSegments[common])
+      sameResearchPathPart(fromSegments[common], toSegments[common])
     ) {
       common++;
     }

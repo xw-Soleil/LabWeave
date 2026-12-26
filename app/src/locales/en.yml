@@ -4160,11 +4160,21 @@ research:
       start: Capture screen    Ctrl+Shift+A
       started: Check the system tray for the capture helper.
       missing: Place LabWeaveFlash.exe beside the application and try again.
-      launchFailed: Could not start screen capture. Reopen the helper and try again.
-      tip: Press Ctrl+Shift+A on your desktop, in a browser or in a PDF. Release to save. Add a thought or undo under the selection. The browser address is saved when available.
-      ocr: Recognize text on this PC after saving images
-      privacy: Recognition runs on Windows. Text is searchable. Only selected material is used when you request AI assistance.
-      failed: Image saved. Check the helper and Windows OCR languages to enable text recognition.
+      launchFailed: Could not start screen capture. Restart LabWeave and try again.
+      tip: Press Ctrl+Shift+A to select a region. Your capture is saved automatically. Add a thought or undo on the card. Browser addresses are saved when available.
+      macos: Allow screen recording. Automation or Accessibility access can provide sources from supported browsers and PDF readers.
+      linux: Allow screenshots and global shortcuts. URLs depend on accessibility support. Tesseract recognizes Chinese and English locally.
+      shortcut: The global shortcut is unavailable or already taken. Click Capture screen above, or enable LabWeave in system shortcut settings.
+      permission: Allow LabWeave to capture the screen in system privacy settings and try again.
+      unavailable: Could not select a region. Check the screenshot service and screen recording permissions.
+      tooLarge: Screenshot exceeds 8 MB. Select a smaller area.
+      cardFailed: Screenshot saved. The note window could not open. Continue editing in the library.
+      pageInvalid: Enter a valid page number or leave it blank.
+      timeout: No response from the main window. Try again.
+      discard: Discard changes
+      ocr: Recognize text locally after saving images
+      privacy: Text recognition runs locally. Text is searchable. Only selected material is used when you request AI assistance.
+      failed: Image saved. Check the local OCR service and language packs to enable recognition.
       compatibility: Your existing library remains readable in the older app. Back up the entire .workbench folder to keep images and extra details.
     listView: List view
     orderManual: Manual order

@@ -1,15 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/core/service/Settings", () => ({ Settings: { researchFolderPath: "/Users/me/Research/" } }));
 
 import { ResearchFolder } from "./ResearchFolder";
 
 describe("ResearchFolder path helpers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("reads the root from Settings", () => {
     expect(ResearchFolder.getRoot()).toBe("/Users/me/Research/");
   });
 
   it("checks containment case-insensitively and in NFC", () => {
+    vi.stubGlobal("window", { navigator: { userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X)" } });
     expect(ResearchFolder.isInside("/Users/me/Research/papers/a.pdf")).toBe(true);
     expect(ResearchFolder.isInside("/users/ME/research")).toBe(true);
     expect(ResearchFolder.isInside("/Users/me/Research2/a.pdf")).toBe(false);
@@ -17,6 +20,15 @@ describe("ResearchFolder path helpers", () => {
     expect(ResearchFolder.isInside("papers/a.pdf")).toBe(false);
     // Finder \u53ef\u80fd\u7ed9\u51fa NFD \u5f62\u5f0f\u7684\u6587\u4ef6\u540d
     expect(ResearchFolder.toRelative("/Users/me/Cafe\u0301/a.pdf", "/Users/me/Caf\u00e9")).toBe("a.pdf");
+  });
+
+  it("keeps distinct Linux paths when recording a PDF source", () => {
+    vi.stubGlobal("window", { navigator: { userAgent: "Mozilla/5.0 (X11; Linux x86_64)" } });
+    const root = "/home/me/Papers";
+    expect(ResearchFolder.isInside("/home/me/Papers/article.pdf", root)).toBe(true);
+    expect(ResearchFolder.isInside("/home/me/papers/article.pdf", root)).toBe(false);
+    expect(ResearchFolder.isInside("/home/me/Cafe\u0301/a.pdf", "/home/me/Caf\u00e9")).toBe(false);
+    expect(ResearchFolder.toRelative("/home/me/papers/article.pdf", root)).toBe("../papers/article.pdf");
   });
 
   it("makes POSIX relative paths, with ../ when needed", () => {

@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LabWeave</title>
+    <style>
+      #flash-note > main {
+        color-scheme: light;
+        --background: #fff;
+        --foreground: #37352f;
+        --muted-foreground: #787774;
+        --border: #deddd9;
+        --muted: #f6f6f5;
+        --accent: #ecebe9;
+        --destructive: #ae372c;
+      }
+      #flash-note > main[data-dark="true"] {
+        color-scheme: dark;
+        --background: #212328;
+        --foreground: #eeeff2;
+        --muted-foreground: #b5b8c0;
+        --border: #42454d;
+        --muted: #2b2e34;
+        --accent: #393d46;
+        --destructive: #ffa59d;
+      }
+      #flash-note button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        white-space: nowrap;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      #flash-note button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      #flash-note button:not(:disabled):is(:hover, [aria-pressed="true"]):not(.submit) {
+        background: var(--accent);
+        color: var(--foreground);
+      }
+      #flash-note svg {
+        width: 14px;
+        height: 14px;
+        flex-shrink: 0;
+        pointer-events: none;
+      }
+      #flash-note input,
+      #flash-note textarea {
+        user-select: text;
+        -webkit-user-select: text;
+        cursor: text;
+      }
+    </style>
+  </head>
+  <body class="overflow-hidden bg-transparent">
+    <div id="flash-note"></div>
+    <script src="/src/FlashNote.tsx" type="module"></script>
+  </body>
+</html>

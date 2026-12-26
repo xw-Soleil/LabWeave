@@ -5,7 +5,7 @@
 ## 能做什么
 
 - **研究文件夹**：论文、图片、笔记和工作区都放在一个文件夹里，从文件面板拖到白板上。
-- **灵感库**：记录截图、想法、疑问和待办，按来源或标签整理。拖到白板后，原记录仍留在灵感库。Windows 版支持 [Ctrl+Shift+A 截图闪记](app/flash/使用说明.md) 和本机文字识别。
+- **灵感库**支持截图、想法、疑问和待办，按来源或标签整理。拖到白板后，原记录仍留在灵感库。当前源码在 Windows、macOS 和 Linux 上提供 [Ctrl+Shift+A 截图闪记](app/flash/使用说明.md) 和本机文字识别。已发布的 v0.3.7 安装包仅 Windows 含桌面闪记。
 - **白板**：用「暖灰纸面」和「夜幕-铂银」切换明暗外观。图片标题放在卡片内独立的一行，不遮挡原图。
 - **AI 助手**：读当前白板（卡片、连线、分组、文件里抽出的文字），帮你概括思路、找缺口。可以用自己填的 AI 接口，也可以用这台电脑上装好的 Codex、Claude Code（在 `acp-local-agent` 分支，测试中）。
 - **外部 AI**：Claude Code、Codex 等 AI 软件可以通过 MCP 读和改你的白板。
@@ -34,10 +34,11 @@ LabWeave 基于 [Project Graph](https://github.com/graphif/project-graph)（提�
 
 - macOS：Xcode 命令行工具（`xcode-select --install`）
 - Windows：Visual Studio 2022 生成工具，安装时勾选「使用 C++ 的桌面开发」；WebView2（Windows 10/11 一般自带）
+- Ubuntu 24.04 请安装 [检查工作流](.github/workflows/check.yml) 中的系统依赖，包括 GTK 3、X11、AT-SPI 开发包及 Tesseract 中英文语言包。
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-每次推送，GitHub 会在 Windows 和 macOS 上自动检查一遍：类型检查、测试、编译（Actions 里的 Check）。本机 AI 程序（Codex、Claude Code）目前只在 macOS 上做过，Windows 还没适配。
+推送到 main 后，GitHub Actions 的 Check 会在 Windows、macOS 和 Ubuntu 上执行类型检查、测试和编译。Ubuntu 还会在隔离的虚拟桌面里测试快捷键、框选、取消、文字识别和出处读取。

@@ -1,0 +1,16 @@
+{
+  "bundle": {
+    "linux": {
+      "appimage": {
+        "files": {
+          "/usr/bin/tesseract": "/usr/bin/tesseract",
+          "/usr/share/tessdata/eng.traineddata": "/usr/share/tesseract-ocr/5/tessdata/eng.traineddata",
+          "/usr/share/tessdata/chi_sim.traineddata": "/usr/share/tesseract-ocr/5/tessdata/chi_sim.traineddata",
+          "/usr/share/doc/tesseract-ocr/copyright": "/usr/share/doc/tesseract-ocr/copyright",
+          "/usr/share/doc/tesseract-ocr-eng/copyright": "/usr/share/doc/tesseract-ocr-eng/copyright",
+          "/usr/share/doc/tesseract-ocr-chi-sim/copyright": "/usr/share/doc/tesseract-ocr-chi-sim/copyright"
+        }
+      }
+    }
+  }
+}

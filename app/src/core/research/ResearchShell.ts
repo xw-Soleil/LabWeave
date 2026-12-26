@@ -4,6 +4,13 @@ export const WORKBENCH_DIR = ".workbench";
 export const SIDECAR_JSON_SUFFIX = ".ai.json";
 export const SIDECAR_MD_SUFFIX = ".ai.md";
 
+/** Linux 的两个目录可以仅大小写、组合字符不同；Finder 则常用 NFD 返回同一名称。 */
+export function sameResearchPathPart(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (/\bLinux\b/i.test(globalThis.window?.navigator?.userAgent ?? "")) return false;
+  return a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
+}
+
 export type FileKind = "pdf" | "image" | "markdown";
 
 export const FILE_KIND_EXTENSIONS: Record<FileKind, string[]> = {
