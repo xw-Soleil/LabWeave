@@ -12,6 +12,8 @@ static EventHotKeyRef registration;
 static void (*pressed)(void);
 
 static OSStatus handleKey(EventHandlerCallRef next, EventRef event, void *context) {
+    (void)next;
+    (void)context;
     EventHotKeyID key;
     if (GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, NULL,
                           sizeof(key), NULL, &key) != noErr ||
@@ -151,7 +153,9 @@ char *lw_flash_recognize(const uint8_t *bytes, size_t length) {
             VNRecognizeTextRequest *request = [[VNRecognizeTextRequest alloc] init];
             request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
             NSArray *supported;
-            if (@available(macOS 13.0, *)) {
+            // Rust links the final executable without Clang's version-check runtime.
+            // Probe the Vision request itself so the same binary works back to macOS 11.
+            if ([request respondsToSelector:@selector(supportedRecognitionLanguagesAndReturnError:)]) {
                 supported = [request supportedRecognitionLanguagesAndReturnError:NULL];
             } else {
                 supported = [VNRecognizeTextRequest
