@@ -632,11 +632,18 @@ mod tests {
                 .unwrap()
         });
 
+        let invocation = match event_receiver.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(event) => event,
+            Err(_) if cli.is_finished() => {
+                panic!("CLI exited before invoking the bridge: {:?}", cli.join());
+            }
+            Err(error) => panic!("CLI did not reach the runtime bridge: {error}"),
+        };
         let ProjectRuntimeEvent::Invoke {
             request_id,
             project_path: invocation_project_path,
             ..
-        } = event_receiver.recv().unwrap()
+        } = invocation
         else {
             panic!("expected invocation event");
         };

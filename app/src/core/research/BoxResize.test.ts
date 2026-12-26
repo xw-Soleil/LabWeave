@@ -143,6 +143,13 @@ describe("按在哪个角、哪条边上", () => {
     const tiny = board(0.1);
     tiny.add(note(tiny));
     expect(tiny.handleAt(400, 300)).toEqual({ x: 1, y: 1 });
+    expect(tiny.handleAt(450, 350)).toEqual({ x: 1, y: 1 });
+    expect(tiny.handleAt(460, 360)).toBeUndefined();
+    renderBoxHandles(tiny.project as never);
+    expect(tiny.project.shapeRenderer.renderRect).toHaveBeenCalledOnce();
+    const [frame] = tiny.project.shapeRenderer.renderRect.mock.calls[0];
+    expect(frame.center).toEqual(new Vector(40, 30));
+    expect(frame.size).toEqual(Vector.same(5));
     expect(tiny.handleAt(100, 100)).toBeUndefined();
     expect(tiny.handleAt(100, 200)).toBeUndefined();
   });

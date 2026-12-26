@@ -1,7 +1,12 @@
 import type { Project } from "@/core/Project";
 import { Settings } from "@/core/service/Settings";
 import type { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
-import type { ResizeAble, ResizeHandle } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import {
+  resizeHandleReach,
+  resizeHandleSize,
+  type ResizeAble,
+  type ResizeHandle,
+} from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CursorNameEnum } from "@/types/cursors";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
@@ -17,9 +22,6 @@ import { holdSections } from "./SectionMembership";
 type ResizableEntity = Entity & ResizeAble;
 
 // 以下都是屏幕像素
-const HANDLE_SIZE = 9;
-/** 离小方块的中心多近算按在它上面 */
-const HANDLE_REACH = 7;
 /** 边上能拖的那一条：大半在框外，里面只占一点，免得想挪框却拖了边 */
 const EDGE_OUTSIDE = 7;
 const EDGE_INSIDE = 4;
@@ -68,7 +70,7 @@ export function findBoxHandle(
   if (!entity) return null;
   const rect = boundsWithImageLabel(project, entity);
   const pixel = 1 / project.camera.currentScale;
-  const reach = HANDLE_REACH * pixel;
+  const reach = resizeHandleReach(project.camera.currentScale);
   const outside = EDGE_OUTSIDE * pixel;
   const side = (value: number, low: number, high: number) => {
     const inside = Math.min(EDGE_INSIDE * pixel, (high - low) * 0.1);
@@ -135,17 +137,18 @@ export function resizeCursor({ x, y }: ResizeHandle): CursorNameEnum {
   return x === y ? CursorNameEnum.NwseResize : CursorNameEnum.NeswResize;
 }
 
-/** 调大小的小方块：白底、选中色的实线边，在屏幕上大小固定，白板缩到多小都点得中 */
+/** 保持手柄中心与实际拖动位置重合。 */
 export function renderResizeHandles(project: Project, locations: Vector[]): void {
   const style = project.stageStyleManager.currentStyle;
+  const size = resizeHandleSize(project.camera.currentScale);
   for (const location of locations) {
-    const corner = project.renderer.transformWorld2View(location).subtract(Vector.same(HANDLE_SIZE / 2));
+    const corner = project.renderer.transformWorld2View(location).subtract(Vector.same(size / 2));
     project.shapeRenderer.renderRect(
-      new Rectangle(corner, Vector.same(HANDLE_SIZE)),
+      new Rectangle(corner, Vector.same(size)),
       style.Background,
       style.CollideBoxSelected.toNewAlpha(1),
-      1.5,
-      2,
+      Math.max(1, size / 6),
+      size * (2 / 9),
     );
   }
 }

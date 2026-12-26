@@ -46,15 +46,19 @@ export const DOCKED_TOP = "2.5rem";
 export const RIBBON_WIDTH = "calc(2.5rem * var(--pg-ui-scale, 1))";
 
 // 点击侧栏时 activeTab 指向工具，决定布局和主页面高亮时看主分组。
+const mainAreaAtom = atom((get) => separateFixedSideGroups(get(tabGroupRootAtom)).main);
 const mainTabAtom = atom((get) => {
-  const { main } = separateFixedSideGroups(get(tabGroupRootAtom));
+  const main = get(mainAreaAtom);
   if (main?.type !== "group") return undefined;
   return get(tabsAtom).find((tab) => tab.id === main.activeTabId && tab.layout === "docked");
 });
 
 export const floatingWorkspaceAtom = atom((get) => {
+  // 分屏需要贴边的标签栏。切到空项目时也没有主标签，但欢迎页仍应保留悬浮工具。
+  if (get(mainAreaAtom)?.type === "split") return false;
   const current = get(mainTabAtom);
   return (
+    !current ||
     current instanceof Project ||
     current instanceof DocumentTab ||
     current instanceof LibraryTab ||

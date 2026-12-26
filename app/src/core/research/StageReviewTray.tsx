@@ -3,9 +3,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import type { Project } from "@/core/Project";
 import { cn } from "@/utils/cn";
+import { open as chooseFile } from "@tauri-apps/plugin-dialog";
 import i18next from "i18next";
 import { useAtomValue } from "jotai";
-import { LoaderCircle, X } from "lucide-react";
+import { LoaderCircle, Paperclip, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -13,6 +14,10 @@ import { NODE_RECORD_CHANGED_EVENT } from "./NodeRecord";
 import { recordErrorText } from "./NodeRecordText";
 import { NODE_TYPES, isNode, type NodeType } from "./ProjectRecord";
 import { focusCard, followReportLink } from "./ReportLinks";
+import type { MasterLayout } from "./PptMaster";
+import type { AssetSelection } from "./ReportAssets";
+import type { ReportExtra } from "./ReportSources";
+import { readReportStyle, previousFinal } from "./ReportStyle";
 import type { ReportStrategy } from "./ResearchReport";
 import { ReviewGroups } from "./ReviewGroups";
 import { reportErrorText, reportTaskAtom } from "./ReportTask";
@@ -34,6 +39,26 @@ import {
 } from "./StageReview";
 
 const ReportModelPicker = lazy(() => import("./ReportModelPicker").then((m) => ({ default: m.ReportModelPicker })));
+const ReportAssetPicker = lazy(() => import("./ReportAssetPicker").then((m) => ({ default: m.ReportAssetPicker })));
+const ReportSourcesPicker = lazy(() =>
+  import("./ReportSourcesPicker").then((m) => ({ default: m.ReportSourcesPicker })),
+);
+const ReportStylePicker = lazy(() => import("./ReportStylePicker").then((m) => ({ default: m.ReportStylePicker })));
+
+const reportSettings = { engine: "labweave.report.engine", preferences: "labweave.report.preferences" };
+
+type ReportOptions = { engine: "master" | "quick"; preferences: string | null; temporary?: boolean };
+
+function readReportOptions(): ReportOptions {
+  try {
+    return {
+      engine: localStorage.getItem(reportSettings.engine) === "quick" ? "quick" : "master",
+      preferences: localStorage.getItem(reportSettings.preferences),
+    };
+  } catch {
+    return { engine: "master", preferences: null, temporary: true };
+  }
+}
 
 /** 快照文件夹名「2026-11-21 1030」写成「11-21 10:30」 */
 const shortTime = (name: string) => name.replace(/^\d{4}-(\d\d-\d\d) (\d\d)(\d\d)(?:-\d+)?$/, "$1 $2:$3");
@@ -69,14 +94,24 @@ export function stageReviewFailed(error: unknown) {
 export function StageReviewTray({ project, right }: { project: Project; right: string }) {
   const state = useAtomValue(stageReviewAtom);
   if (!state || state.project !== project) return null;
-  return <Tray state={state} right={right} />;
+  return <Tray key={`${state.root}/${state.board}`} state={state} right={right} />;
 }
 
 function Tray({ state, right }: { state: StageReviewState; right: string }) {
   const { t } = useTranslation("research");
   const { project, root, board, base, marks, dropped, others, records } = state;
-  const [busy, setBusy] = useState<"freeze" | "summarize" | "type">();
+  const [busy, setBusy] = useState<"freeze" | "summarize" | "type" | "reference">();
   const [ending, setEnding] = useState(false);
+  const [options, setOptions] = useState(readReportOptions);
+  const { engine } = options;
+  const preferences = options.preferences ?? t("stageReview.preferenceDefaults");
+  // 原稿只绑定本次整理。不要在其他白板复用路径或在本机设置中保存它。
+  const [reference, setReference] = useState<string>();
+  const [layout, setLayout] = useState<MasterLayout>();
+  const [style, setStyle] = useState(() => readReportStyle(root));
+  const [previous, setPrevious] = useState(() => previousFinal(root));
+  const [extras, setExtras] = useState<ReportExtra[]>([]);
+  const [selection, setSelection] = useState<AssetSelection>(new Map());
   const [strategy, setStrategy] = useState<ReportStrategy>("auto");
   const [reviewBeforeSending, setReviewBeforeSending] = useState(false);
   const [from, setFrom] = useState<string>("");
@@ -116,6 +151,38 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
     task()
       .catch(stageReviewFailed)
       .finally(() => setBusy(undefined));
+  };
+
+  const remember = (change: Pick<ReportOptions, "engine"> | { preferences: string }) => {
+    const next = { ...options, ...change };
+    if (!options.temporary) {
+      try {
+        if ("engine" in change) localStorage.setItem(reportSettings.engine, change.engine);
+        else localStorage.setItem(reportSettings.preferences, change.preferences);
+      } catch {
+        next.temporary = true;
+      }
+    }
+    setOptions(next);
+  };
+
+  const chooseReference = async () => {
+    try {
+      const selected = await chooseFile({
+        title: t("stageReview.reference"),
+        multiple: false,
+        directory: false,
+        filters: [{ name: "PowerPoint", extensions: ["pptx"] }],
+      });
+      if (selected === null) return;
+      if (!/\.pptx$/i.test(selected)) {
+        toast.error(t("stageReview.referenceError"));
+        return;
+      }
+      setReference(selected);
+    } catch {
+      toast.error(t("stageReview.referenceError"));
+    }
   };
 
   const toggle = (id: string, keep: boolean) => {
@@ -207,7 +274,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
       style={{ right }}
       data-pg-view-inset="right"
     >
-      <div className="border-border/60 flex items-start gap-2 border-b p-3">
+      <div className="border-border/60 flex shrink-0 items-start gap-2 border-b p-3">
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-semibold">{t("stageReview.title")}</div>
           <select
@@ -294,14 +361,15 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
         )}
       </div>
 
-      <div className="border-border/60 flex flex-col gap-2 border-t px-3 pt-2 pb-2.5">
+      <div className="border-border/60 flex max-h-[66%] shrink-0 flex-col gap-2 overflow-y-auto overscroll-contain border-t px-3 pt-2 pb-2.5 [&>*]:shrink-0">
         <Textarea
           className="max-h-28 min-h-12 rounded-[6px] px-2 py-1.5 text-[12px] select-text md:text-[12px]"
           placeholder={t("stageReview.notePlaceholder")}
+          aria-label={t("stageReview.notePlaceholder")}
           value={state.note}
           onChange={(event) => setReviewNote(event.target.value)}
         />
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <span className="text-muted-foreground mr-1 text-[11px]">{t("stageReview.type")}</span>
           {NODE_TYPES.map((type: NodeType) => (
             <Button
@@ -325,27 +393,161 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
         <Suspense fallback={<div className="h-7" />}>
           <ReportModelPicker disabled={!!busy} />
         </Suspense>
-        <div className="text-muted-foreground flex items-center justify-between text-[11px]">
-          <select
-            className="bg-muted/60 text-foreground max-w-[65%] cursor-pointer rounded-md px-1.5 py-1"
-            aria-label={t("stageReview.strategy")}
-            disabled={!!busy}
-            value={strategy}
-            onChange={(event) => setStrategy(event.target.value as ReportStrategy)}
-          >
-            {(["auto", "guided", "creative", "template"] as const).map((key) => (
-              <option key={key} value={key}>
-                {t(`stageReview.strategies.${key}`)}
-              </option>
+        <div className="text-muted-foreground flex flex-wrap items-center justify-between gap-1 text-[11px]">
+          <div role="group" aria-label={t("stageReview.engine")} className="bg-muted flex rounded-lg p-0.5">
+            {(["master", "quick"] as const).map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-pressed={engine === mode}
+                className={cn(small, engine === mode && "bg-background text-foreground hover:bg-background shadow-xs")}
+                disabled={!!busy}
+                onClick={() => remember({ engine: mode })}
+              >
+                {t(mode === "master" ? "stageReview.master" : "stageReview.quick")}
+              </Button>
             ))}
-          </select>
+          </div>
           <Button variant="ghost" className={small} disabled={!!busy} onClick={() => setEnding(!ending)}>
             {t(ending ? "stageReview.cancel" : "stageReview.finish")}
           </Button>
         </div>
         {!ending && (
-          <div className="text-muted-foreground space-y-1 text-[11px] leading-relaxed">
-            <p>{t(`stageReview.strategyHints.${strategy}`)}</p>
+          <div className="text-muted-foreground space-y-1.5 text-xs leading-relaxed">
+            {options.temporary && <p role="status">{t("stageReview.rememberFailed")}</p>}
+            <Suspense fallback={<div className="h-8" />}>
+              <ReportAssetPicker
+                state={state}
+                cards={cards}
+                selection={selection}
+                onChange={setSelection}
+                master={engine === "master"}
+                disabled={!!busy || reporting}
+              />
+              {engine === "master" && (
+                <div className="text-foreground">
+                  <ReportSourcesPicker value={extras} onChange={setExtras} />
+                </div>
+              )}
+            </Suspense>
+            {engine === "master" ? (
+              <>
+                <div className="text-foreground flex items-center gap-2">
+                  <label className="text-muted-foreground shrink-0" htmlFor="report-layout">
+                    {t("stageReview.layout")}
+                  </label>
+                  <select
+                    id="report-layout"
+                    className="bg-muted/60 min-w-0 flex-1 cursor-pointer rounded-lg px-2 py-1.5 text-[13px]"
+                    value={reference ? "native" : (layout ?? "auto")}
+                    disabled={!!busy}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      if (value === "native") return run("reference", chooseReference);
+                      setReference(undefined);
+                      setLayout(value === "auto" ? undefined : (value as MasterLayout));
+                    }}
+                  >
+                    {(["auto", "native", "presentation_core", "editorial_bleed", "free"] as const).map((id) => (
+                      <option key={id} value={id}>
+                        {t("stageReview.layouts." + id)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="text-foreground flex items-center gap-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 min-w-0 flex-1 justify-start gap-2 rounded-lg text-[13px]"
+                    disabled={!!busy}
+                    title={reference ?? t("stageReview.reference")}
+                    onClick={() => run("reference", chooseReference)}
+                  >
+                    <Paperclip aria-hidden className="size-3" />
+                    <span className="truncate">
+                      {reference ? reference.split(/[\\/]/).pop() : t("stageReview.reference")}
+                    </span>
+                  </Button>
+                  {reference && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      className="size-6"
+                      variant="ghost"
+                      title={t("stageReview.clearReference")}
+                      aria-label={t("stageReview.clearReference")}
+                      disabled={!!busy}
+                      onClick={() => setReference(undefined)}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
+                {previous && !reference && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 w-full justify-start gap-2 px-2 text-xs"
+                    title={previous}
+                    disabled={!!busy}
+                    onClick={() =>
+                      run("reference", async () => {
+                        const { outputDependencies } = await import("./ResearchReport");
+                        if (!previous || !(await (await outputDependencies(root)).exists(previous))) {
+                          setPrevious(undefined);
+                          toast.error(t("stageReview.referenceError"));
+                          return;
+                        }
+                        setReference(previous);
+                      })
+                    }
+                  >
+                    {t("reportAssets.previous")}
+                    <span className="truncate">{previous.split("/").slice(-2).join("/")}</span>
+                  </Button>
+                )}
+                <Suspense fallback={null}>
+                  <ReportStylePicker root={root} value={style} onChange={setStyle} />
+                </Suspense>
+                <details>
+                  <summary className="text-foreground cursor-pointer py-0.5 font-medium">
+                    {t("stageReview.preferences")}
+                  </summary>
+                  <Textarea
+                    aria-label={t("stageReview.preferences")}
+                    className="text-foreground mt-1 max-h-52 min-h-32 resize-y rounded-md px-2 py-1.5 text-sm select-text md:text-sm"
+                    value={preferences}
+                    disabled={!!busy}
+                    onChange={(event) => remember({ preferences: event.target.value })}
+                  />
+                </details>
+                <details>
+                  <summary className="cursor-pointer">{t("stageReview.masterAbout")}</summary>
+                  <p>{t("stageReview.masterHint")}</p>
+                </details>
+              </>
+            ) : (
+              <>
+                <select
+                  className="bg-muted/60 text-foreground max-w-full cursor-pointer rounded-md px-1.5 py-1"
+                  aria-label={t("stageReview.strategy")}
+                  disabled={!!busy}
+                  value={strategy}
+                  onChange={(event) => setStrategy(event.target.value as ReportStrategy)}
+                >
+                  {(["auto", "guided", "creative", "template"] as const).map((key) => (
+                    <option key={key} value={key}>
+                      {t(`stageReview.strategies.${key}`)}
+                    </option>
+                  ))}
+                </select>
+                <p>{t(`stageReview.strategyHints.${strategy}`)}</p>
+              </>
+            )}
             <label className="text-foreground flex cursor-pointer items-center gap-1.5">
               <Checkbox
                 className="size-3.5 rounded-[3px]"
@@ -376,7 +578,7 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
             </Button>
           </div>
         ) : (
-          <div className="flex gap-2">
+          <div className="bg-background sticky bottom-0 flex flex-wrap gap-2 pt-1">
             <Button
               size="sm"
               variant="outline"
@@ -397,8 +599,29 @@ function Tray({ state, right }: { state: StageReviewState; right: string }) {
               size="sm"
               className="bg-foreground text-background hover:bg-foreground/90 h-7 flex-1 rounded-[6px] text-[12px]"
               disabled={!!busy || reporting}
-              title={reporting ? t("report.errors.busy") : t("stageReview.summarizeHint")}
-              onClick={() => run("summarize", () => freezeAndReport(cards, strategy, reviewBeforeSending))}
+              title={
+                reporting
+                  ? t("report.errors.busy")
+                  : t(engine === "master" ? "stageReview.masterHint" : "stageReview.summarizeHint")
+              }
+              onClick={() =>
+                run("summarize", () => {
+                  const master =
+                    engine === "master"
+                      ? {
+                          preferences,
+                          reference,
+                          ...(!reference && layout && { layout }),
+                          ...(style && { style }),
+                          ...(extras.length && { extras }),
+                        }
+                      : undefined;
+                  if (selection.size) return freezeAndReport(cards, strategy, reviewBeforeSending, master, selection);
+                  return master
+                    ? freezeAndReport(cards, strategy, reviewBeforeSending, master)
+                    : freezeAndReport(cards, strategy, reviewBeforeSending);
+                })
+              }
             >
               {busy === "summarize" && <LoaderCircle className="animate-spin" />}
               {t(

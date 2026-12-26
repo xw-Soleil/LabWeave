@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { Streamdown } from "streamdown";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -26,7 +25,8 @@ vi.mock("@/components/ui/dialog", () => ({ Dialog: { confirm: mocks.confirm } })
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: mocks.external }));
 vi.mock("sonner", () => ({ toast: { error: mocks.error } }));
 
-import { ChatLinkAnchor, chatLinkRehypePlugins } from "./ChatFileLink";
+import { ChatLinkAnchor } from "./ChatFileLink";
+import { ChatMarkdown } from "./ChatMarkdown";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -54,16 +54,101 @@ const components: Record<string, React.ComponentType<any>> = {
   inlineCode: ({ children }: React.ComponentProps<"code">) => <code data-object-ref>{children}</code>,
 };
 
-async function show(text: string) {
+async function show(text: string, streaming = false) {
   await act(async () => {
     root.render(
-      <Streamdown rehypePlugins={chatLinkRehypePlugins} components={components}>
+      <ChatMarkdown components={components} isAnimating={streaming}>
         {text}
-      </Streamdown>,
+      </ChatMarkdown>,
     );
   });
   return [...host.querySelectorAll<HTMLButtonElement>("button[data-chat-file]")];
 }
+
+describe("chat markdown", () => {
+  it("typesets inline and display LaTeX alongside page citations and tables", async () => {
+    const [page] = await show(String.raw`记 \(\mathcal N_\theta\) 和 $r_h$，见 [第 1 页](paper.pdf#page=1)。
+
+\[
+V_0\subset V_1\subset\cdots\subset V_L
+\]
+
+$$A_h u_h = b_h$$
+
+| 网格 | 值 |
+| --- | --- |
+| 细 | \(u_h\) |`);
+    expect(page.textContent).toBe("第 1 页");
+    expect(host.querySelectorAll(".katex-display")).toHaveLength(2);
+    expect(host.querySelectorAll(".katex")).toHaveLength(5);
+    expect(host.querySelector("table .katex")).toBeTruthy();
+    expect(host.querySelector(".katex-error")).toBeNull();
+    expect(host.textContent).not.toContain("\\subset");
+  });
+
+  it("renders a streamed boxed formula once it closes without eating the following paragraph", async () => {
+    const start = String.raw`用数学公式表示就是
+\[
+\boxed{u_{\mathrm{fine}}\approx
+\underbrace{P(u_h)}_{\text{粗网格插值}} +
+\underbrace{\mathcal N_\theta(r,\omega)}_{\text{神经网络预测的细节修正}}}`;
+    await show(start, true);
+    expect(host.querySelector(".katex-error")).toBeNull();
+    const complete = start + "\n\\]\n其中，\\(r\\) 是残差。";
+    for (const streaming of [true, false]) {
+      await show(complete, streaming);
+      expect(host.querySelectorAll(".katex-display")).toHaveLength(1);
+      expect(host.querySelectorAll(".katex")).toHaveLength(2);
+      expect(host.querySelector(".katex-display")?.textContent).toContain("粗网格插值");
+      expect(host.textContent).toContain("是残差。");
+    }
+  });
+
+  it("keeps prices, code examples and diagram spacing literal", async () => {
+    const diagram = "  Level 0      Level 1\n  4×4      →   8×8\n  └──┘         └──┘";
+    const literal = String.raw`\(x_1\) 和 $x$ 与 \[a_b\]`;
+    await show("价格 $5 和 $10，公式 $x$。\n\n`" + literal + "`\n\n~~~text\n" + diagram + "\n" + literal + "\n~~~");
+    expect(host.textContent).toContain("价格 $5 和 $10");
+    expect(host.querySelectorAll(".katex")).toHaveLength(1);
+    expect(host.querySelector("code[data-object-ref]")?.textContent).toBe(literal);
+    const lines = [...host.querySelectorAll("pre code > span")].map((line) => line.textContent);
+    expect(lines).toEqual([...diagram.split("\n"), literal]);
+  });
+
+  it("keeps math inside list items, quotes and table cells", async () => {
+    await show(String.raw`- 求解 \[A_hu_h=b_h\] 后继续
+- 下一步
+
+> 已知 $$x_i = 1$$，可得结论。
+
+| 网格 | 结果 |
+| --- | --- |
+| 粗 | $$V_0$$ |`);
+    expect(host.querySelectorAll("li")).toHaveLength(2);
+    expect(host.querySelector("li .katex")).toBeTruthy();
+    expect(host.querySelector("li")?.textContent).toContain("后继续");
+    expect(host.querySelector("blockquote .katex")).toBeTruthy();
+    expect(host.querySelector("td .katex")).toBeTruthy();
+  });
+
+  it("does not turn math into a file link or interpret code as math", async () => {
+    const buttons = await show("数据 $x.pdf$ 和 `x.pdf`。\n\n```ts\nconst tex = '$x$';\n```");
+    expect(buttons).toHaveLength(1);
+    expect(host.querySelectorAll(".katex")).toHaveLength(1);
+    expect(host.querySelector("pre")?.textContent).toContain("'$x$'");
+  });
+
+  it("switches off object links when the same answer is shown on a different board", async () => {
+    const answer = "查看 `n1` 的 $x$。";
+    await show(answer);
+    expect(host.querySelector("code[data-object-ref]")).toBeTruthy();
+    await act(async () => {
+      root.render(<ChatMarkdown>{answer}</ChatMarkdown>);
+    });
+    expect(host.querySelector("code[data-object-ref]")).toBeNull();
+    expect(host.querySelector(".katex")).toBeTruthy();
+  });
+});
 
 describe("chat files", () => {
   it("opens Markdown, PDF pages, inline code and standalone paths without reading while rendering", async () => {

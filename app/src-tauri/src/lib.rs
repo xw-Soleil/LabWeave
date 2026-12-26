@@ -18,9 +18,13 @@ mod local_agent;
 mod local_agent_mcp;
 #[cfg(target_os = "macos")]
 mod macos_resize_cursor;
+#[cfg(desktop)]
+mod ppt_master;
 mod project_ownership;
 pub mod project_reference_store;
 mod project_runtime_bridge;
+#[cfg(desktop)]
+mod report_sources;
 
 pub mod ownership_helper {
     pub use crate::project_ownership::{
@@ -236,6 +240,12 @@ pub fn run() {
             local_agent_mcp::local_agent_mcp_endpoint,
             local_agent_mcp::respond_local_agent_mcp,
             local_agent::local_agent_catalog,
+            #[cfg(desktop)]
+            ppt_master::prepare_ppt_master,
+            #[cfg(desktop)]
+            report_sources::list_report_sessions,
+            #[cfg(desktop)]
+            report_sources::read_report_session,
             local_agent::local_agent_start,
             local_agent::local_agent_write,
             local_agent::local_agent_stop,

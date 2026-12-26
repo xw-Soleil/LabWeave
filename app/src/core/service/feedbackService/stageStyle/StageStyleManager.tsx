@@ -9,10 +9,11 @@ import { StageStyle } from "@/core/service/feedbackService/stageStyle/stageStyle
 export class StageStyleManager {
   currentStyle = new StageStyle();
 
-  // 软件启动运行一次
-  constructor() {
-    Settings.watch("theme", (value) => {
-      this.currentStyle = StageStyle.styleFromTheme(value);
-    });
+  private readonly unwatchTheme = Settings.watch("theme", (value) => {
+    this.currentStyle = StageStyle.styleFromTheme(value);
+  });
+
+  dispose() {
+    this.unwatchTheme();
   }
 }

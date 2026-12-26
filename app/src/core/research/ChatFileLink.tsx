@@ -102,6 +102,9 @@ function linkify(node: MarkdownNode): MarkdownNode[] {
     if (typeof href === "string" && fileTarget(href, true))
       node.properties = { ...node.properties, href: fileHref(href) };
   } else if (node.tagName === "code") {
+    // remark-math 的公式在 KaTeX 渲染前也是 code 节点。
+    const classes = node.properties?.className;
+    if (Array.isArray(classes) && classes.includes("language-math")) return [node];
     const text = node.children?.[0]?.value;
     if (node.children?.length === 1 && text && fileTarget(text, inlinePath.test(text))) return [fileNode(text, node)];
   } else if (node.type === "text" && node.value?.includes(".")) {

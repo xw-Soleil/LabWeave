@@ -6,6 +6,7 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -64,9 +65,9 @@ import i18next from "i18next";
 import { useAtomValue } from "jotai";
 import {
   Archive,
+  ArchiveRestore,
   BookOpen,
   BookOpenText,
-  ChevronDown,
   ChevronRight,
   ChevronsDownUp,
   Database,
@@ -305,6 +306,7 @@ export default function FileManagerWindow() {
   const [root] = Settings.use("researchFolderPath");
   const data = useAtomValue(researchWorkspaceAtom);
   const workspace = data && activeResearchWorkspace(data);
+  const workspaceName = workspace?.name || t("projectTree.defaultName");
   const [error, setError] = React.useState("");
   const [workspaceError, setWorkspaceError] = React.useState("");
   const [query, setQuery] = React.useState(cachedQuery);
@@ -322,10 +324,12 @@ export default function FileManagerWindow() {
   const lastRefresh = React.useRef(0);
   const searching = query.trim() !== "";
   // 顶上「+」建在哪：选中的是文件就建在它所在的文件夹，是文件夹就建在里面；没选或选的不在当前项目里，建在项目最外层
-  const createTarget = () => {
-    if (!selected || !ResearchFolder.isInside(selected)) return root;
-    return /\.[^./\\]+$/.test(selected) ? selected.replace(/[\\/][^\\/]+$/, "") : selected;
-  };
+  const createTarget =
+    !selected || !ResearchFolder.isInside(selected)
+      ? root
+      : /\.[^./\\]+$/.test(selected)
+        ? selected.replace(/[\\/][^\\/]+$/, "")
+        : selected;
 
   const refresh = React.useCallback(() => {
     lastRefresh.current = Date.now();
@@ -659,15 +663,29 @@ export default function FileManagerWindow() {
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              className="h-7 min-w-0 flex-1 justify-start gap-1 px-1 text-xs font-medium has-[>svg]:px-1"
+              className="data-[state=open]:bg-accent h-7 min-w-0 flex-1 justify-between gap-1 text-xs font-medium has-[>svg]:pr-1.5 has-[>svg]:pl-1"
               title={t("projectTree.workspaceHint")}
             >
-              <span className="truncate">{workspace?.name || t("projectTree.defaultName")}</span>
-              <ChevronDown className="size-3.5" />
+              <span className="truncate">{workspaceName}</span>
+              <Plus aria-hidden />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuGroup>
+          <DropdownMenuContent align="start" className="w-56 rounded-xl p-1.5">
+            {root && (
+              <>
+                <DropdownMenuGroup aria-label={t("files.create.menu")}>
+                  <DropdownMenuLabel className="text-muted-foreground truncate text-xs" title={createTarget}>
+                    {projectName(createTarget)}
+                  </DropdownMenuLabel>
+                  <CreateItems Item={DropdownMenuItem} directory={createTarget} />
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            <DropdownMenuGroup aria-label={workspaceName}>
+              <DropdownMenuLabel className="text-muted-foreground truncate text-xs" title={workspaceName}>
+                {workspaceName}
+              </DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => void addProject(false).catch(showError)}>
                 <FolderInput />
                 {t("projectTree.add")}
@@ -680,7 +698,9 @@ export default function FileManagerWindow() {
                 <Pencil />
                 {t("projectTree.rename")}
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
               <DropdownMenuItem onSelect={refresh}>
                 <RefreshCw />
                 {t("files.refresh")}
@@ -693,26 +713,10 @@ export default function FileManagerWindow() {
                     .catch((error) => toast.error(documentError(error)))
                 }
               >
+                <ArchiveRestore />
                 {t("fileMenu.restoreLast")}
               </DropdownMenuItem>
             </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              disabled={!root}
-              title={t("files.create.menu")}
-              aria-label={t("files.create.menu")}
-            >
-              <Plus />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <CreateItems Item={DropdownMenuItem} directory={createTarget()} />
           </DropdownMenuContent>
         </DropdownMenu>
         {(fileSide === "left" || fileSide === "right") && (

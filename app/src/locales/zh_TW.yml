@@ -3063,6 +3063,40 @@ research:
         used: 本次彙報的其他引用（{{count}}）
         unused: 未引用的素材（{{count}}）
         unavailable: 無法在當前項目或文獻庫中定位這條素材。
+      guide:
+        title: 逐頁講稿
+        intro: 預覽將分批發送給所選模型的內容。按當前頁序生成中文講稿，可另存為同目錄下的 Markdown 文件，保留原 PPT 和備註。
+        dirty: 包含編輯器中尚未保存的修改。
+        notes: 演講備註
+        comments: 批註與回覆（{{total}} 條批註）
+        instruction: "可選：這次講給誰聽、重點解釋哪些結果、預計講多久？"
+        imageHint: 圖片默認不發送。勾選後發送整張圖片的縮略圖，包含裁剪區外的內容。每頁最多 4 張，支持 8 MB 以內的 PNG、JPEG、WebP。
+        localOnly: 僅本地預覽
+        summary: 共 {{total}} 頁 · 已選 {{images}} 張圖片
+        page: 第 {{page}} 頁
+        noText: 本頁沒有可讀取的正文。
+        skipped: 有 {{total}} 個對象未完整解析，請核對圖表、公式等內容。
+        comment: 批註 {{id}}
+        answer: 答覆
+        reading: 怎麼看這頁
+        speech: 口頭講稿
+        followup: 可能的追問與答法
+        generate: 生成講稿
+        stop: 停止
+        resume: 繼續生成
+        working: 正在撰寫第 {{first}}–{{last}} 頁，共 {{total}} 頁
+        done: 已完成 {{finished}} / {{total}} 頁
+        save: 另存為 Markdown
+        saved: 已保存 {{name}}
+        open: 打開講稿
+        reset: 重新選材
+        discard: 放棄尚未保存的講稿？
+        discardHint: 已生成的內容將丟失。重新生成會再次調用模型。
+        invalid: 從第 {{page}} 頁開始的這批講稿缺頁、漏答批註或格式不對。可重新生成這一批。
+        unsupported: 第 {{page}} 頁有無法發送的圖片，請重新選材。
+        tooLarge: 第 {{page}} 頁素材過多，請將勾選的圖片減少至 4 張以內，或將正文、備註和批註合計精簡至約 2.4 萬字以內。
+        outside: 請先將 PPT 保存在當前研究文件夾中，再另存講稿。
+        noName: 同名講稿過多，請先整理文件名。
       formula:
         title: 插入公式文本
         input: 用簡易 LaTeX 輸入公式
@@ -3540,6 +3574,9 @@ research:
       readFailed: 無法讀取文獻條目，請檢查文件和權限。
       lookupNotFound: 沒能按編號或標題找到唯一匹配的文獻。
       lookupNetwork: 無法訪問文獻來源，請檢查網絡後再試。
+      lookupRateLimited: 文獻來源暫時限制了請求次數，請稍後再試。
+      lookupTimeout: 獲取文獻信息或 PDF 超時，請稍後再試。
+      lookupUnavailable: 文獻來源暫時無法提供數據，請稍後再試。
       lookupNoId: 沒認出 DOI 或 arXiv 編號。
       lookupMismatch: 這篇 PDF 開頭的 DOI 查到的是另一篇文獻，沒有采用。
       lookupNoIdItem: 這篇沒有登記 DOI 或 arXiv 編號，它的 PDF 裡也沒找到。在筆記開頭的「doi」或「arxiv」一欄填上編號後再試。
@@ -3677,7 +3714,7 @@ research:
       url: 網址
   zoteroSync:
     title: 同步 Zotero
-    description: 正在讀取兩邊的差別。
+    description: 先預覽兩邊的差異，再選擇要同步的內容。
     sync: 同步
     syncCount: "同步（{{count}} 處）"
     backup: 備份
@@ -3815,6 +3852,7 @@ research:
       newCollection: 新增分類
       renameCollection: 分類路徑不同
       newItem: 新增文獻（只同步支持的資料字段）
+      unsupportedField: Zotero 的這種文獻類型不支持「{{field}}」，僅在本地保留。
       link: 記錄配對關係，更新本地 zotero_key。
       standalone: 獨立附件／筆記暫不自動創建文獻條目。
       linkedAttachment: 鏈接型附件不參與同步。
@@ -4366,11 +4404,21 @@ research:
       start: 框選截圖    Ctrl+Shift+A
       started: 已請求啟動，請在系統托盤查看閃記助手。
       missing: 請把 LabWeaveFlash.exe 放在主程序旁邊，再啟動桌面閃記。
-      launchFailed: 未能啟動桌面框選，請重新打開閃記助手後重試。
-      tip: 桌面、瀏覽器和 PDF 都按 Ctrl+Shift+A。鬆手自動保存，可在選區下方補充想法或撤銷。瀏覽器允許時自動記錄網址。
+      launchFailed: 未能啟動桌面框選，請重啟 LabWeave 後重試。
+      tip: 按 Ctrl+Shift+A 框選，完成後自動保存。可在小卡片上補充想法或撤銷。瀏覽器允許時自動記錄網址。
+      macos: 首次使用請允許錄屏。允許自動化或輔助功能後，可讀取支持的瀏覽器和 PDF 出處。
+      linux: 請允許系統截圖和全局快捷鍵。網址取決於應用的輔助功能支持。中英文識別使用本機 Tesseract。
+      shortcut: 全局快捷鍵尚未啟用或已被佔用。可以點擊上方的框選截圖，或在系統快捷鍵設置中允許 LabWeave。
+      permission: 請在系統隱私設置中允許 LabWeave 截取屏幕，然後重試。
+      unavailable: 未能框選，請檢查系統截圖服務和屏幕錄製權限。
+      tooLarge: 這張截圖超過 8 MB，請縮小選區。
+      cardFailed: 截圖已保存，小卡片未能打開。可在靈感庫中繼續編輯。
+      pageInvalid: 請填寫正確的頁碼，或留空。
+      timeout: 未收到主窗口回覆，請重試。
+      discard: 放棄修改
       ocr: 保存圖片後在本機識別文字
-      privacy: 僅使用 Windows 本機識別。圖片文字可搜索，手動調用 AI 時才會使用所選材料。
-      failed: 圖片已保存，未能識別文字。請檢查閃記助手和 Windows 識別語言。
+      privacy: 僅在本機識別。圖片文字可搜索，手動調用 AI 時才會使用所選材料。
+      failed: 圖片已保存，未能識別文字。請檢查本機識別服務與語言包。
       compatibility: 舊版仍可打開原有靈感庫。備份時請保留整個 .workbench 文件夾，包含圖片和補充信息。
     listView: 列表視圖
     orderManual: 手動排序
@@ -4426,7 +4474,7 @@ research:
       web: 網頁
     page: "第 {{n}} 頁"
     composer: 記一條靈感
-    composerPlaceholder: 想到什麼直接寫…可以貼鏈接、貼截圖，敲 # 加標籤
+    composerPlaceholder: "想到什麼直接寫…可以貼鏈接、貼截圖，敲 # 加標籤"
     add: 記下
     enterToSave: 回車記下，Shift+回車換行
     attachImage: 圖片
@@ -4551,7 +4599,7 @@ research:
     snip:
       title: 截圖記靈感
       rendering: 正在截圖…
-      placeholder: 對這張圖有什麼想法？敲 # 加標籤
+      placeholder: "對這張圖有什麼想法？敲 # 加標籤"
       cancel: 不記了
       saved: 已自動保存
       undo: 撤銷
@@ -4713,7 +4761,58 @@ research:
       imageWriteFailed: 圖片沒存進去
       tooManyImages: 一次最多選 12 張圖片
       clipboardImageFailed: 剪貼板裡的圖片讀不出來
+  reportAssets:
+    title: 白板圖片
+    automatic: 自動精選
+    custom: 已手動篩選
+    hint: 默認選本階段最多 4 張重點圖。按需圖只發送編號和關聯文字，在確認稿或補充要求裡提到編號後才提供原圖。排除圖片仍保留卡片文字。
+    quick: 快速模式只發送必用圖和重點圖。排除圖片仍保留卡片文字。
+    scope: "點右側按鈕才會把 {{count}} 張本期候選圖的縮略圖、標題和分組發給 {{model}}，最多 16 張。"
+    counts: "去重後 {{count}} 張 · 首輪發送 {{first}} 張"
+    ai: AI 幫我篩圖 · 消耗 Token
+    filtered: "已更新重點圖建議。可以繼續調整，點「應用」後生效。"
+    empty: 暫無可用圖片。可加入圖片卡片或 PDF 框選摘錄。
+    untitled: 未命名圖片
+    current: 本階段
+    background: 背景
+    copies: "合併 {{count}} 張"
+    must: 必用
+    lead: 重點
+    reserve: 按需取用
+    exclude: 排除
+    limit: 首輪最多 24 張
+    reset: 恢復自動精選
+    apply: 應用
+    edited: "改自原稿第 {{page}} 頁"
+    reused: "沿用原稿第 {{page}} 頁"
+    summaryHint: 核對本期發現、對照組和待驗證問題
+    outlineHint: 核對每頁結論、證據和圖表
+    navigation: 跳到章節
+    attach: "下一輪取用 {{selected}} / {{total}} 張備用圖"
+    unavailable: 無法預覽
+    more: 顯示更多
+    previous: 選用上次定稿
+    rememberFinal: 下次彙報時提示我使用這份定稿
+    storageError: 無法記住定稿，下次可手動選擇。
   stageReview:
+    engine: "製作方式"
+    quick: "快速生成"
+    master: "PPT Master"
+    masterHint: "先確認研究進展和大綱，再逐頁製作。需要本機 AI 程序和 Python 3.10+。首次生成會從 GitHub 下載並校驗 v7.3.0（約 22 MB），從 PyPI 安裝獨立的導出依賴。"
+    reference: "用上次的 PPT 繼續做"
+    masterAbout: 完整模式如何製作彙報
+    layout: 版式
+    layouts:
+      auto: 按內容推薦
+      native: 沿用原稿 · 編輯副本
+      presentation_core: 組會演示 · 16∶9
+      editorial_bleed: 滿版大圖 · 16∶9
+      free: 自由設計
+    clearReference: "移除參考文件"
+    referenceError: "請選擇可讀取的 .pptx 文件"
+    preferences: "我的彙報習慣"
+    preferenceDefaults: "延續上次組會的視覺風格\n儘量減少小字註釋\n優先用 Python 繪製實驗圖\n講解論文時優先用原文圖片\n重要數據註明對照組\n儘量保留 PowerPoint 可編輯性\n每頁附詳細中文講稿\n解釋批註中的問題"
+    rememberFailed: "無法保存到本機，本次更改僅在當前面板生效"
     title: 階段回顧
     reviewGroups:
       title: 白板分組
@@ -4741,7 +4840,7 @@ research:
       creative: 由 AI 選擇敘述順序，在內置版式中搭配圖表和要點。
       template: 石墨灰配色，按進展、結果、問題、計劃組織。僅支持內置版式。
     reviewBeforeSending: 發送給 AI 前核對材料
-    materialScope: 另含白板背景、連線和圖片。分組圖可能包含周圍卡片。
+    materialScope: 包含白板背景文字和連線，默認不發背景圖和分組截圖。
     preparing: 正在準備快照…
     prepare: 保存快照並核對
     finish: 結束階段…
@@ -4783,7 +4882,111 @@ research:
     title: 階段總結
     errors:
       noProject: 還沒有選項目文件夾
+  reportStyle:
+    add: 從歷史 PPT 學習風格
+    active: 已沿用項目風格
+    title: 項目彙報風格
+    privacy: 在本機分析選中的 PPTX。確認後只保存下方統計，生成彙報時供 AI 參考。不會把舊稿、文件名、正文、圖片、批註或講稿交給 AI。
+    choose: 選擇歷史 PPTX
+    replace: 重新選擇 PPTX
+    tip: 一次可選 1–6 份。建議選取風格一致的組會彙報。新統計會在確認後替換本項目之前保存的風格。
+    reading: 正在本機分析版式…
+    preview: 待確認的風格
+    saved: 當前項目已保存的風格
+    summary: "{{decks}} 份彙報 · {{pages}} 頁可識別內容"
+    heading: 標題
+    body: 正文
+    coverage: 平均圖片佔比
+    fonts: 常用字體
+    colors: 常用顏色
+    background: 頁面背景
+    unknown: 未識別
+    layouts: 常見版式
+    images: 圖片
+    matches: "匹配 {{pages}} 頁"
+    approximation: 標題優先按佔位符識別，其餘按位置和字號估算。示意圖只展示主要內容框，圖片按頁面覆蓋面積計算。
+    clear: 清除項目風格
+    confirm: 保存並沿用
+    cancel: 取消
+    close: 關閉
+    styleCount: 一次請選擇 1–6 份歷史 PPTX。
+    styleSize: 單份 PPTX 不能超過 160 MB 或 300 頁。若頁面結構過於複雜，請另存部分代表頁再試。
+    styleInvalid: 有文件無法讀取或沒有可識別的文字與圖片。請確認選擇的是未加密、可打開的 PPTX。
+    styleStorage: 無法讀取或修改本地彙報風格。請檢查存儲空間或重新選擇文件。
+  reportSources:
+    add: 科研對話與實驗數據
+    remove: "移除 {{label}}"
+    privacy: 先在本機預覽。只把你確認加入的文字用於本次彙報。開始生成時，這些內容會寫入任務目錄並交給所選 AI。請提前移除敏感信息。
+    choose: 添加素材
+    local: 選擇一個客戶端後讀取本機對話目錄，點進單個會話才會加載問答。只顯示用戶和助手正文。
+    fileChoice: 選擇實驗文件
+    paste: 粘貼對話或數據
+    pasted: 手動摘錄
+    search: 搜索標題，或粘貼 Codex 鏈接、Claude 恢復命令、會話 ID
+    filter: 在對話中查找實驗、指標或結論…
+    noMatch: 沒有找到匹配項。也可以返回後直接粘貼文字。
+    recent: 僅顯示最近的 100 條匹配記錄，輸入關鍵詞可搜索全部本地記錄。
+    you: 我
+    preview: 預覽與編輯
+    label: 素材名稱
+    content: 送給 AI 的內容
+    hint: 粘貼實驗結果、討論結論或需要核實的問題…
+    budget: "本次 {{total}} / {{max}} 字"
+    count: "選中 {{n}} 條，共 {{chars}} 字"
+    partial: 部分歷史內容過長或無法解析，當前顯示可讀取的近期問答。
+    attach: 加入本次彙報
+    save: 保存修改
+    clear: 清空選擇
+    back: 返回
+    cancel: 取消
+    loading: 正在讀取本機資料…
+    unavailable: 無法讀取這個客戶端的本地會話目錄。請檢查客戶端和目錄權限，也可以直接粘貼文字。
+    missing: 會話已移動或標識不唯一，請返回重新選擇。
+    empty: 沒有找到可用的正文，請改為粘貼需要的段落。
+    file: 無法讀取文件，請選用 UTF-8 編碼的 CSV、TSV、JSON、TXT 或 LOG 文件。
+    size: 文件超過 2 MB，請先導出本次實驗相關的數據子集。
+    maximum: 本次最多添加 8 份補充資料，請先移除已有條目。
+    long: 每份最多 32,000 字，合計最多 96,000 字。請手動選取所需段落或實驗數據，保留單位和表頭。
+    longTitle: 請將素材名稱縮短到 160 字以內。
+    duplicate: 這份內容已經加入本次彙報。
+    sensitive: 內容裡可能有密鑰或密碼，請移除後再加入。
+    json: JSON 格式有誤，請檢查後再加入。
   report:
+    studio:
+      summary: "研究進展"
+      outline: "逐頁大綱"
+      produce: "逐頁製作"
+      approveSummary: "確認進展，擬定大綱"
+      approveOutline: "確認大綱，開始製作"
+      revise: "請 AI 修改"
+      changes: "告訴 AI 想怎麼改，或切到上方的「編輯」直接修改草稿"
+      add: "補充要求"
+      pending: "在本輪結束後繼續處理"
+      continue: "繼續製作"
+      missing: "還沒有通過檢查的新 PPTX。查看上面的回覆，補充要求或讓 AI 重試。"
+      waiting: "等你確認"
+      permission: "等待工具授權"
+      postflightWarning: "PPT Master 導出檢查有提醒，請查看製作會話並核對文件。"
+      missingImages: 無法在成稿中核實以下必用圖。請檢查是否遺漏或經過了轉碼。
+      missingNotes: 有頁面缺少演講備註，請在彙報工作區補充。
+      checkSources: 備註裡缺少來源或有編號對不上，請對照素材核實。
+      you: "你"
+      request: "查看完整請求"
+      raw: "查看原始回覆"
+      live: "彙報製作會話"
+      preview: "預覽"
+      edit: "編輯"
+      conversation: "製作對話"
+      finalize: "定稿並清理過程文件"
+      cleanupHint: "僅刪除生成「{{file}}」時的臨時素材、繪圖和導出副本。保留全部 PPT 版本、報告、來源和原始文件。刪除後無法恢復過程文件。"
+      cleanupConfirm: "確認定稿並清理"
+      cleanupBusy: "正在清理…"
+      cleanupDone: "本次 PPT Master 過程文件已清理"
+      cleanupUnavailable: "彙報已保存，但沒能登記本次過程文件，已保留工作目錄。"
+      retry: "按上面的反饋繼續檢查並導出"
+      draft: "可編輯草稿"
+      reply: "發送"
+      feedback: "補充要求已加入下一輪"
     connection:
       ready: 連接檢測通過
       checking: 正在檢測連接
@@ -4797,6 +5000,7 @@ research:
     cancelling: 正在取消…
     materialCount: "文字 {{total}} 條（含背景 {{background}} 條） · 圖片 {{images}} 張"
     imagesSkipped: "模型未接收圖片，已改用純文字。排版仍可使用 {{count}} 張圖。"
+    reserveCount: "另有 {{count}} 張圖按需取用，尚未提供原圖。"
     reviewHint: 快照已保存。展開清單查看文字和配圖，確認發送後才會請 AI 寫稿。
     excludedTitles: "僅用於提醒 AI 跳過的標題 · {{count}}"
     send: 確認發送並生成
@@ -4805,6 +5009,7 @@ research:
       draft: AI 寫稿
       export: 導出文件
     detail:
+      masterSetup: 正在準備 PPT Master 和導出環境…
       screenshot: "正在截取 {{section}}"
       retryScreenshot: "正在降低分辨率重試 · {{section}}"
       textOnly: 圖片未被接收，正在用文字重試…
@@ -4835,6 +5040,16 @@ research:
       agentFolder: 請先打開研究文件夾，再使用本機 AI
       agentLogin: 請先登錄所選的本機 AI 程序
       agentUnavailable: 無法連接所選的本機 AI，請檢查安裝路徑和登錄狀態
+      masterLocal: "PPT Master 需要能運行工具的本機 AI。請選擇 Codex、Claude Code 或 Antigravity。使用 API 時可以選快速生成。"
+      masterPython: "沒有找到 Python 3.10 或更高的 3.x 版本。安裝後重試，或選快速生成。"
+      masterDownload: "無法從 GitHub 下載 PPT Master。請檢查網絡後重試。"
+      masterIntegrity: "PPT Master 下載包校驗失敗，已停止安裝。"
+      masterInstall: "PPT Master 初始化失敗。請檢查應用數據目錄的權限和可用空間。"
+      masterDeps: "無法準備獨立的導出環境。請檢查 Python venv、pip 和 PyPI 網絡連接。"
+      masterReference: "無法讀取版式參考。請選擇有效的 .pptx 文件（最大 96 MB）。"
+      assetUnavailable: 請檢查圖片是否可讀。僅支持靜態 PNG、JPEG 和 WebP，單張最多 2500 萬像素、8 MB，合計最多 24 張、24 MB。
+      invalidExtra: 請重新檢查對話和實驗文件的格式、敏感信息及字數限制。
+      masterCleanup: "未能完成清理。請檢查彙報原件、來源記錄和目錄權限後重試。"
       agentPermissions: 請先將本機 AI 切換到需要確認文件修改的權限模式
       rateLimited: AI 接口說請求太頻繁，過一會兒再試
       network: 連不上 AI 接口，檢查網絡和接口設置

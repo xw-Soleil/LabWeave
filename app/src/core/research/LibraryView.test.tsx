@@ -347,6 +347,7 @@ describe("selecting several papers, collections and the trash", () => {
     const path = "/lib/条目/Paper1/Paper1.pdf";
     await showLibrary({ items: [{ ...paper(1), pdfPath: path }, paper(2)] });
     const tab = container.querySelectorAll<HTMLElement>('[role="tab"]')[1];
+    expect(tab.closest('[role="tablist"]')?.getAttribute("data-variant")).toBe("default");
     await act(async () => {
       tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
     });

@@ -39,42 +39,6 @@
   }
 }
 
-@keyframes pg-theme-ripple {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-html[data-theme-transition="ripple"]::view-transition-group(root),
-html[data-theme-transition="ripple"]::view-transition-old(root),
-html[data-theme-transition="ripple"]::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-
-html[data-theme-transition="ripple"]::view-transition-old(root) {
-  z-index: 1;
-}
-
-html[data-theme-transition="ripple"]::view-transition-new(root) {
-  z-index: 2;
-  mask: url("#pg-theme-ripple-mask");
-  animation: pg-theme-ripple 1s linear infinite;
-}
-
-html[data-theme-transition="ripple"]::view-transition {
-  pointer-events: none;
-}
-
-html[data-theme-transition="ripple"] *,
-html[data-theme-transition="ripple"] *::before,
-html[data-theme-transition="ripple"] *::after {
-  transition: none !important;
-}
-
 @keyframes pg-menu-pop {
   from {
     scale: 0.97;

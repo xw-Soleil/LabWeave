@@ -73,7 +73,8 @@ import {
   subscribeReadingAiDraft,
 } from "@/core/research/ReadingContext";
 import { getFolderChatProject, isFolderChatProject } from "@/core/research/FolderChatProject";
-import { ChatLinkAnchor, chatLinkRehypePlugins } from "@/core/research/ChatFileLink";
+import { ChatLinkAnchor } from "@/core/research/ChatFileLink";
+import { ChatMarkdown } from "@/core/research/ChatMarkdown";
 import { cn } from "@/utils/cn";
 import { AIRequestTraceView } from "@/sub/AIRequestTraceView";
 import SettingsWindow from "@/sub/SettingsWindow";
@@ -104,7 +105,6 @@ import { copyChatText, MessageCopyMenu, useChatCopy } from "./ChatCopy";
 import { Color, Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@radix-ui/react-collapsible";
-import { code } from "@streamdown/code";
 import { lastAssistantMessageIsCompleteWithApprovalResponses, type UIMessage } from "ai";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
@@ -146,8 +146,6 @@ import { startTabDrag } from "@/ProjectTabs";
 import { FIXED_SIDE_GROUP_IDS } from "@/core/TabGroup";
 import TabContextMenu from "@/components/tab-context-menu";
 import { toast } from "sonner";
-import { Streamdown } from "streamdown";
-import "streamdown/styles.css";
 import { getOriginalNameOf } from "virtual:original-class-name";
 
 let pendingInitialText: string | null = null;
@@ -1860,17 +1858,9 @@ function MessageBubble({
   }
 
   const fallbackText = (
-    <Streamdown
-      className="pg-ai-markdown ai-md"
-      plugins={{ code }}
-      rehypePlugins={chatLinkRehypePlugins}
-      components={components}
-      animated={!isUser}
-      isAnimating={!isUser && isLast && requesting}
-      caret={!isUser && isLast ? "circle" : undefined}
-    >
+    <ChatMarkdown components={components} isAnimating={!isUser && isLast && requesting} showCaret={!isUser && isLast}>
       {String(message.content ?? "")}
-    </Streamdown>
+    </ChatMarkdown>
   );
 
   // 你的消息：靠右的小气泡，带了选中对象时下面一行小字说明
@@ -2094,17 +2084,9 @@ function MessagePart({
 }) {
   if (part.type === "text") {
     return (
-      <Streamdown
-        className="pg-ai-markdown ai-md"
-        plugins={{ code }}
-        rehypePlugins={chatLinkRehypePlugins}
-        components={components}
-        animated={isAnimating}
-        isAnimating={isAnimating}
-        caret={showCaret ? "circle" : undefined}
-      >
+      <ChatMarkdown components={components} isAnimating={isAnimating} showCaret={showCaret}>
         {part.text ?? ""}
-      </Streamdown>
+      </ChatMarkdown>
     );
   }
   if (part.type === "reasoning") {

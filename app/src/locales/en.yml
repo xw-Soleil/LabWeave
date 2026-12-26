@@ -2857,6 +2857,40 @@ research:
         used: Other citations in this deck ({{count}})
         unused: Unused material ({{count}})
         unavailable: Could not locate this source in the current project or library.
+      guide:
+        title: Speaker guide
+        intro: Review what will be sent in batches to the selected model. Generate a Chinese guide in the current slide order and save it as Markdown beside the deck. Slides and notes stay intact.
+        dirty: Includes your unsaved edits.
+        notes: Speaker notes
+        comments: Comments and replies ({{total}} threads)
+        instruction: "Optional: Who is your audience, what should you explain in depth, and how much time do you have?"
+        imageHint: Images are opt-in. Selected images are downsized in full, including areas outside the crop. Up to 4 per slide, PNG, JPEG or WebP up to 8 MB each.
+        localOnly: Local only
+        summary: "{{total}} slides · {{images}} images selected"
+        page: Slide {{page}}
+        noText: No readable slide text.
+        skipped: "{{total}} objects could not be read in full. Double-check charts and formulas."
+        comment: Comment {{id}}
+        answer: Answer
+        reading: How to read this slide
+        speech: What to say
+        followup: Likely question and answer
+        generate: Generate guide
+        stop: Stop
+        resume: Resume
+        working: Writing slides {{first}}–{{last}} of {{total}}
+        done: "{{finished}} of {{total}} slides complete"
+        save: Save as Markdown
+        saved: Saved {{name}}
+        open: Open guide
+        reset: Change materials
+        discard: Discard your unsaved guide?
+        discardHint: The generated text will be lost. Generating again will call the model again.
+        invalid: The batch starting at slide {{page}} has missing slides, unanswered comments or invalid formatting. Retry this batch.
+        unsupported: An image on slide {{page}} cannot be sent. Change your selection.
+        tooLarge: Reduce slide {{page}} to 4 selected images and about 24,000 characters across text, notes and comments.
+        outside: Save the presentation in your current research folder first.
+        noName: Too many guides with the same name. Rename some files first.
       formula:
         title: Insert formula text
         input: Enter a simple LaTeX formula
@@ -3334,6 +3368,9 @@ research:
       readFailed: Cannot read this item. Check the file and permissions.
       lookupNotFound: No unique paper was found for this identifier or title.
       lookupNetwork: Could not reach the paper's source. Check your network and try again.
+      lookupRateLimited: The source is limiting requests. Please try again later.
+      lookupTimeout: The request for paper details or a PDF timed out. Please try again later.
+      lookupUnavailable: The source is temporarily unable to provide the requested data. Please try again later.
       lookupNoId: No DOI or arXiv number was recognised.
       lookupMismatch: The DOI at the start of this PDF belongs to a different paper, so it was not used.
       lookupNoIdItem: This item has no DOI or arXiv number, and none was found in its PDF. Add one to the “doi” or “arxiv” line at the top of its note and try again.
@@ -3471,7 +3508,7 @@ research:
       url: URL
   zoteroSync:
     title: Sync Zotero
-    description: Reading the differences between both sides.
+    description: Review the differences, then choose what to sync.
     sync: Sync
     syncCount: "Sync ({{count}})"
     backup: Back up
@@ -3609,6 +3646,7 @@ research:
       newCollection: New collection
       renameCollection: Collection paths differ
       newItem: New paper (supported metadata fields only)
+      unsupportedField: Zotero does not support {{field}} for this item type. The value stays in your local library.
       link: Record the pairing by updating the local zotero_key.
       standalone: Standalone attachments / notes do not automatically become literature items.
       linkedAttachment: Linked URL attachments are not synced.
@@ -4517,7 +4555,58 @@ research:
       imageWriteFailed: The picture could not be saved
       tooManyImages: Choose at most 12 pictures at a time
       clipboardImageFailed: The picture on the clipboard can't be read
+  reportAssets:
+    title: Board images
+    automatic: Automatic
+    custom: Custom selection
+    hint: Up to four current images are highlighted by default. On-demand images are listed by ID and text until you mention their IDs in an approval or request. Excluding images keeps card text.
+    quick: Quick mode sends only required and highlighted images. Excluding images keeps card text.
+    scope: "Only the AI button sends {{count}} current thumbnails, titles and group names to {{model}} (up to 16)."
+    counts: "{{count}} unique images · {{first}} sent initially"
+    ai: Select with AI · uses tokens
+    filtered: Review the suggested highlights and choose Apply to save them.
+    empty: Add image cards or PDF clippings to select images.
+    untitled: Untitled image
+    current: This period
+    background: Background
+    copies: "{{count}} copies"
+    must: Required
+    lead: Highlight
+    reserve: On demand
+    exclude: Exclude
+    limit: Send at most 24 images initially
+    reset: Restore automatic selection
+    apply: Apply
+    edited: "Adapted from original slide {{page}}"
+    reused: "Reused original slide {{page}}"
+    summaryHint: Check findings, baselines and open questions
+    outlineHint: Check each claim, source and figure
+    navigation: Jump to section
+    attach: "Include {{selected}} of {{total}} on-demand images in the next turn"
+    unavailable: Preview unavailable
+    more: Show more
+    previous: Use last finalized deck
+    rememberFinal: Suggest this deck for my next report
+    storageError: Could not remember this deck. Choose it manually next time.
   stageReview:
+    engine: "Workflow"
+    quick: "Quick draft"
+    master: "PPT Master"
+    masterHint: "Review findings and the outline before slide production. Requires a local agent and Python 3.10+. First use downloads and verifies v7.3.0 from GitHub (~22 MB) and installs export dependencies from PyPI in an isolated environment."
+    reference: "Continue from a previous deck"
+    masterAbout: How full mode works
+    layout: Layout
+    layouts:
+      auto: Recommend a layout
+      native: Edit a copy of my deck
+      presentation_core: Research talk · 16∶9
+      editorial_bleed: Full-bleed images · 16∶9
+      free: Free design
+    clearReference: "Remove reference"
+    referenceError: "Choose a readable .pptx file"
+    preferences: "My presentation preferences"
+    preferenceDefaults: "Match the previous meeting slides\nKeep fine print to a minimum\nPlot experiments with Python when possible\nUse original figures when discussing papers\nIdentify comparison groups for key results\nKeep PowerPoint objects editable where possible\nAdd detailed Chinese speaker notes to every slide\nAddress questions in comments"
+    rememberFailed: "Changes apply to this panel only. Could not save locally."
     title: Stage review
     reviewGroups:
       title: Board groups
@@ -4545,7 +4634,7 @@ research:
       creative: AI chooses the narrative and combines built-in chart and text layouts.
       template: Graphite theme with built-in layouts for progress, results, issues and plans.
     reviewBeforeSending: Review materials before sending to AI
-    materialScope: Includes board context, connections and images. Group images may show nearby cards.
+    materialScope: Board text and connections are included. Background images and group screenshots are off by default.
     preparing: Preparing snapshot…
     prepare: Save and review
     finish: End stage…
@@ -4587,7 +4676,111 @@ research:
     title: Stage summary
     errors:
       noProject: No project folder is chosen yet
+  reportStyle:
+    add: Learn from past presentations
+    active: Using project style
+    title: Presentation style for this project
+    privacy: Analyze selected PPTX files on this device. Once you confirm, only the statistics below are saved and shared with the AI for future reports. The original decks, filenames, slide text, images, comments and notes stay private.
+    choose: Choose past PPTX files
+    replace: Choose different PPTX files
+    tip: Select 1–6 presentations with a consistent style. Confirming replaces the style saved for this project.
+    reading: Analyzing layouts locally…
+    preview: Preview changes
+    saved: Saved project style
+    summary: "{{decks}} presentations · {{pages}} readable slides"
+    heading: Titles
+    body: Body
+    coverage: Average image coverage
+    fonts: Common fonts
+    colors: Common colors
+    background: Background
+    unknown: Not detected
+    layouts: Frequent layouts
+    images: Images
+    matches: "{{pages}} matching slides"
+    approximation: Titles are identified by placeholders or estimated from position and size. Previews show the main content blocks. Image coverage measures the area occupied on each slide.
+    clear: Clear project style
+    confirm: Save and use
+    cancel: Cancel
+    close: Close
+    styleCount: Select 1–6 PPTX files at a time.
+    styleSize: Each PPTX must be at most 160 MB and 300 slides. For complex layouts, save a few representative slides and try again.
+    styleInvalid: Could not read a file or recognize text or pictures. Choose valid, unencrypted PPTX files.
+    styleStorage: Cannot read or update this device’s saved styles. Check available storage or choose files again.
+  reportSources:
+    add: Research chats and data
+    remove: "Remove {{label}}"
+    privacy: Preview locally. Only the text you add will be saved in this report's working folder and shared with the selected AI when generation starts. Remove sensitive information first.
+    choose: Add sources
+    local: Choose a client to list its local sessions. Select a session to read the user and assistant messages.
+    fileChoice: Choose experiment file
+    paste: Paste conversation or data
+    pasted: Pasted excerpt
+    search: Search by title, Codex link, Claude resume command or session ID
+    filter: Find an experiment, measure or finding…
+    noMatch: No matches. You can also go back and paste an excerpt.
+    recent: Showing the latest 100 matches. Search to find older entries.
+    you: Me
+    preview: Preview and edit
+    label: Source name
+    content: Text to share with the AI
+    hint: Paste results, conclusions or questions to verify…
+    budget: "{{total}} / {{max}} characters"
+    count: "{{n}} messages selected · {{chars}} characters"
+    partial: Some history was too long or unreadable. Showing recent messages that could be loaded.
+    attach: Add to this report
+    save: Save changes
+    clear: Clear selection
+    back: Back
+    cancel: Cancel
+    loading: Reading local sources…
+    unavailable: Local sessions unavailable. Check the client and folder permissions, or paste your excerpt.
+    missing: This session moved or has a duplicate ID. Choose another session.
+    empty: No readable text. Paste the relevant excerpts instead.
+    file: Choose a UTF-8 CSV, TSV, JSON, TXT or LOG file.
+    size: This file exceeds 2 MB. Export the relevant data subset first.
+    maximum: Up to 8 extra sources per report. Remove one to continue.
+    long: Keep each source within 32,000 characters and all sources within 96,000. Select relevant rows or passages and retain headings and units.
+    longTitle: Shorten the source name to 160 characters.
+    duplicate: This content is already included.
+    sensitive: A password or API key may be present. Remove it before adding this source.
+    json: Fix the JSON syntax before adding this source.
   report:
+    studio:
+      summary: "Research progress"
+      outline: "Slide outline"
+      produce: "Making slides"
+      approveSummary: "Approve findings and plan slides"
+      approveOutline: "Approve outline and produce"
+      revise: "Ask for revisions"
+      changes: "Request changes or switch to Edit to revise the draft yourself"
+      add: "Add instructions"
+      pending: "Will be applied after this turn"
+      continue: "Continue"
+      missing: "No new verified PPTX yet. Review the reply above, provide guidance or retry."
+      waiting: "Waiting for review"
+      permission: "Tool permission needed"
+      postflightWarning: "PPT Master reported export warnings. Review the conversation and the deck."
+      missingImages: These required images could not be verified. Check for omissions or re-encoding.
+      missingNotes: Some slides have no speaker notes. Add them in the presentation workspace.
+      checkSources: Some sources are missing or unmatched. Check the notes against the materials.
+      you: "You"
+      request: "Show full request"
+      raw: "Show raw reply"
+      live: "Presentation conversation"
+      preview: "Preview"
+      edit: "Edit"
+      conversation: "Conversation"
+      finalize: "Finalize and clear working files"
+      cleanupHint: "Permanently remove temporary assets, drawings and export copies for {{file}} only. All slide versions, reports, source records and originals stay in place."
+      cleanupConfirm: "Finalize and clear"
+      cleanupBusy: "Clearing…"
+      cleanupDone: "PPT Master working files cleared for this presentation"
+      cleanupUnavailable: "Presentation saved. Registration failed, so the working directory was kept."
+      retry: "Resolve the issues above and export again"
+      draft: "Editable draft"
+      reply: "Send"
+      feedback: "Instructions queued for the next turn"
     connection:
       ready: Connection verified
       checking: Checking connection…
@@ -4601,6 +4794,7 @@ research:
     cancelling: Cancelling…
     materialCount: "{{total}} texts ({{background}} background) · {{images}} images"
     imagesSkipped: "The model declined images. Writing from text only. {{count}} images remain available for layout."
+    reserveCount: "{{count}} more images are available on demand. Their files have not been sent."
     reviewHint: Snapshot saved. Expand the list to inspect text and pictures. AI writing starts after you confirm.
     excludedTitles: "Titles sent only to tell AI what to skip · {{count}}"
     send: Send and generate
@@ -4609,6 +4803,7 @@ research:
       draft: AI draft
       export: Export
     detail:
+      masterSetup: Preparing PPT Master and the export environment…
       screenshot: "Capturing {{section}}"
       retryScreenshot: "Retrying at a smaller size · {{section}}"
       textOnly: Retrying with text only…
@@ -4639,6 +4834,16 @@ research:
       agentFolder: Open a research folder before using a local AI app
       agentLogin: Sign in to the selected local AI app and try again
       agentUnavailable: Could not connect to the selected local AI app. Check the application path and sign-in status
+      masterLocal: "PPT Master needs a local agent with tools. Select Codex, Claude Code or Antigravity, or use Quick draft for API models."
+      masterPython: "Python 3.10+ is required. Install it or choose Quick draft."
+      masterDownload: "Could not download PPT Master from GitHub. Check your connection and retry."
+      masterIntegrity: "PPT Master archive verification failed. Installation stopped."
+      masterInstall: "Could not prepare PPT Master. Check available disk space and app data permissions."
+      masterDeps: "Could not prepare the export environment. Check Python venv, pip and access to PyPI."
+      masterReference: "Choose a valid reference .pptx file up to 96 MB."
+      assetUnavailable: Use readable, static PNG, JPEG or WebP images up to 25 megapixels and 8 MB each. The total limit is 24 images and 24 MB.
+      invalidExtra: Check the format, length and sensitive content of the selected conversations and data.
+      masterCleanup: "Cleanup was incomplete. Check the original presentation, source record and folder permissions before retrying."
       agentPermissions: Enable confirmation for file changes in the local AI app first
       rateLimited: The AI API is rate limited. Try again later
       network: Cannot reach the AI API. Check your connection and API settings

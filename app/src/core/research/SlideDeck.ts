@@ -60,6 +60,7 @@ interface Frame {
 export type DeckShape =
   | (Frame & {
       kind: "box";
+      placeholder?: "title" | "body" | "other";
       pageNumber?: boolean;
       /** 圆角的像素；"ellipse" 是椭圆 */
       radius: number | "ellipse";
@@ -92,6 +93,8 @@ export interface DeckSlide {
   shapes: DeckShape[];
   /** 备注里的讲稿 */
   notes: string;
+  /** 保留问题和回复的顺序，不读取批注作者资料。 */
+  comments?: string[];
   /** 这一页有几处画不出来或者只画了大概 */
   skipped: number;
 }
@@ -143,10 +146,14 @@ function resolve(part: string, target: string): string {
 class Package {
   private readonly documents = new Map<string, Promise<Document | undefined>>();
   private readonly relations = new Map<string, Promise<Map<string, Relation>>>();
-  constructor(private readonly entries: Map<string, Entry>) {}
+  private remaining = 48 * 1024 * 1024;
+  constructor(
+    private readonly entries: Map<string, Entry>,
+    readonly metadataOnly: boolean,
+  ) {}
 
   has(name: string) {
-    return this.entries.has(name);
+    return this.entries.get(name)?.directory === false;
   }
 
   async blob(name: string, type: string): Promise<Blob | undefined> {
@@ -156,6 +163,10 @@ class Package {
 
   async bytes(name: string): Promise<Uint8Array | undefined> {
     const entry = this.entries.get(name);
+    if (entry && this.metadataOnly) {
+      this.remaining -= entry.uncompressedSize;
+      if (entry.uncompressedSize > 12 * 1024 * 1024 || this.remaining < 0) throw new Error("styleSize");
+    }
     return entry && !entry.directory ? entry.getData!(new Uint8ArrayWriter()) : undefined;
   }
 
@@ -262,6 +273,7 @@ const css = ({ r, g, b, a }: Rgb) =>
 interface Theme {
   colors: Map<string, Rgb>;
   map: Map<string, string>;
+  fonts?: Element;
 }
 
 /** 读 solidFill 这类元素里的颜色：直接写的、主题里的、系统的，加上变亮变暗和透明度 */
@@ -398,6 +410,20 @@ interface TextContext {
   anchor?: DeckText["anchor"];
 }
 
+function themeFont(theme: Theme, family: string | undefined, eastAsian: boolean) {
+  if (!family || !family.startsWith("+")) return family;
+  const font = kid(theme.fonts, family.startsWith("+mj-") ? "majorFont" : "minorFont");
+  return (
+    (eastAsian &&
+      (kid(font, "ea")?.getAttribute("typeface") ||
+        kids(font, "font")
+          .find((item) => item.getAttribute("script") === "Hans")
+          ?.getAttribute("typeface"))) ||
+    kid(font, "latin")?.getAttribute("typeface") ||
+    undefined
+  );
+}
+
 function textOf(body: Element | undefined, context: Context, text: TextContext): DeckText | undefined {
   if (!body) return undefined;
   const properties = kid(body, "bodyPr");
@@ -430,6 +456,15 @@ function textOf(body: Element | undefined, context: Context, text: TextContext):
       context.theme.colors.get(context.theme.map.get("tx1") ?? "dk1") ?? { r: 0, g: 0, b: 0, a: 1 };
     const run = (properties: Element | undefined, value: string): DeckRun => {
       const underline = properties?.getAttribute("u") ?? fallback("u");
+      let font = (kid(properties, "ea") ?? kid(properties, "latin"))?.getAttribute("typeface") ?? undefined;
+      if (context.pack.metadataOnly) {
+        const eastAsian = /[\u3000-\u9fff\uf900-\ufaff]/.test(value);
+        const name = (props: Element | undefined) =>
+          kid(props, eastAsian ? "ea" : "latin")?.getAttribute("typeface") ||
+          kid(props, eastAsian ? "latin" : "ea")?.getAttribute("typeface") ||
+          undefined;
+        font = themeFont(context.theme, name(properties) ?? first((item) => name(kid(item, "defRPr"))), eastAsian);
+      }
       return {
         text: value,
         size: ((num(properties, "sz") ?? fallbackSize) / 100) * scale,
@@ -438,7 +473,7 @@ function textOf(body: Element | undefined, context: Context, text: TextContext):
         italic: (properties?.getAttribute("i") ?? fallback("i")) === "1",
         underline: !!underline && underline !== "none",
         spacing: (num(properties, "spc") ?? 0) / 100,
-        font: (kid(properties, "ea") ?? kid(properties, "latin"))?.getAttribute("typeface") ?? undefined,
+        font,
       };
     };
     const runs: DeckRun[] = [];
@@ -596,6 +631,10 @@ async function pictureOf(
   context: Context,
 ): Promise<DeckShape> {
   const target = embed ? context.rels.get(embed)?.target : undefined;
+  // 仅统计矩形占比和位置，避免把多份历史汇报的媒体资源解压到内存。
+  if (context.pack.metadataOnly && target && context.pack.has(target)) {
+    return { kind: "picture", ...frame, image: "", alt: "" };
+  }
   const type = target ? IMAGE_TYPES[target.split(".").pop()?.toLowerCase() ?? ""] : undefined;
   if (!target || !type) {
     context.tally.skipped++;
@@ -733,6 +772,7 @@ async function shapesOf(
       shapes.push({
         kind: "box",
         ...frame,
+        ...(context.pack.metadataOnly && { placeholder: roleOf(holder) }),
         ...(direct &&
           own &&
           !frame.rotate &&
@@ -829,11 +869,8 @@ async function backgroundOf(
 async function themeOf(pack: Package, master: string | undefined, root: Element | undefined): Promise<Theme> {
   const colors = new Map<string, Rgb>();
   const themePart = master ? await pack.related(master, "theme") : undefined;
-  const scheme = path(
-    (await (themePart ? pack.xml(themePart) : undefined))?.documentElement,
-    "themeElements",
-    "clrScheme",
-  );
+  const elements = kid((await (themePart ? pack.xml(themePart) : undefined))?.documentElement, "themeElements");
+  const scheme = kid(elements, "clrScheme");
   for (const entry of kids(scheme)) {
     const color = colorIn(entry, { colors, map: new Map() });
     if (color) colors.set(entry.localName, color);
@@ -841,13 +878,11 @@ async function themeOf(pack: Package, master: string | undefined, root: Element 
   const map = new Map<string, string>();
   const mapping = kid(root, "clrMap");
   for (const attribute of mapping ? [...mapping.attributes] : []) map.set(attribute.name, attribute.value);
-  return { colors, map };
+  return { colors, map, fonts: kid(elements, "fontScheme") };
 }
 
-const notesText = (root: Element | undefined) =>
-  kids(path(root, "cSld", "spTree"), "sp")
-    .filter((shape) => path(shape, "nvSpPr", "nvPr", "ph")?.getAttribute("type") === "body")
-    .flatMap((shape) => kids(kid(shape, "txBody"), "p"))
+const bodyText = (shape: Element) =>
+  kids(kid(shape, "txBody"), "p")
     .map((paragraph) =>
       kids(paragraph)
         .map((piece) => (piece.localName === "br" ? "\n" : (kid(piece, "t")?.textContent ?? "")))
@@ -856,19 +891,71 @@ const notesText = (root: Element | undefined) =>
     .join("\n")
     .trim();
 
-/** 读一份 .pptx。不是 pptx（解不开、没有演示文稿那一份）时抛 slidesUnreadable */
-export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
-  const reader = new ZipReader(new Uint8ArrayReader(bytes));
-  let pack: Package;
-  try {
-    pack = new Package(new Map((await reader.getEntries()).map((entry) => [entry.filename, entry])));
-  } catch {
-    throw new Error("slidesUnreadable");
+const notesText = (root: Element | undefined) =>
+  kids(path(root, "cSld", "spTree"), "sp")
+    .filter((shape) => path(shape, "nvSpPr", "nvPr", "ph")?.getAttribute("type") === "body")
+    .map(bodyText)
+    .join("\n")
+    .trim();
+
+/** 只跟随本页的内部关系。传统批注用 p:text，新版用 DrawingML 文本框并可含回复。 */
+async function slideComments(pack: Package, part: string) {
+  const result: string[] = [];
+  for (const { type, target } of (await pack.rels(part)).values()) {
+    if (!["comments", "comment", "modernComments"].includes(type)) continue;
+    const root = (await pack.xml(target))?.documentElement;
+    for (const comment of kids(root, "cm")) {
+      const thread = [comment, ...kids(kid(comment, "replyLst"), "reply")]
+        .map((item) => kid(item, "text")?.textContent?.trim() || bodyText(item))
+        .filter(Boolean);
+      if (thread.length) result.push(thread.join("\n↳ "));
+    }
   }
+  return result;
+}
+
+const relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+async function openPresentation(bytes: Uint8Array, metadataOnly: boolean) {
+  const reader = new ZipReader(new Uint8ArrayReader(bytes));
   try {
+    const pack = new Package(
+      new Map((await reader.getEntries()).map((entry) => [entry.filename, entry])),
+      metadataOnly,
+    );
     const main = (await pack.related("", "officeDocument")) ?? "ppt/presentation.xml";
     const presentation = (await pack.xml(main))?.documentElement;
-    if (!presentation) throw new Error("slidesUnreadable");
+    if (!presentation || presentation.localName !== "presentation") throw new Error("slidesUnreadable");
+    const relations = await pack.rels(main);
+    const pages = kids(kid(presentation, "sldIdLst"), "sldId");
+    return { reader, pack, main, presentation, relations, pages };
+  } catch (cause) {
+    await reader.close();
+    if (cause instanceof Error && cause.message === "styleSize") throw cause;
+    throw new Error("slidesUnreadable", { cause });
+  }
+}
+
+/** 核对原稿页数只需要主文档及关系表，不打开幻灯片 XML、图片或讲稿。 */
+export async function readSlideCount(bytes: Uint8Array): Promise<number> {
+  const { reader, pack, pages, relations } = await openPresentation(bytes, true);
+  try {
+    for (const page of pages) {
+      const rel = relations.get(page.getAttributeNS(relationship, "id") ?? "");
+      if (!rel || rel.type !== "slide" || !pack.has(rel.target)) throw new Error("slidesUnreadable");
+    }
+    return pages.length;
+  } finally {
+    await reader.close();
+  }
+}
+
+/** 读一份 .pptx。不是 pptx（解不开、没有演示文稿那一份）时抛 slidesUnreadable */
+export async function readSlideDeck(
+  bytes: Uint8Array,
+  { metadataOnly = false }: { metadataOnly?: boolean } = {},
+): Promise<SlideDeck> {
+  const { reader, pack, main, presentation, relations, pages } = await openPresentation(bytes, metadataOnly);
+  try {
     const size = kid(presentation, "sldSz");
     const deck: SlideDeck = {
       main,
@@ -877,9 +964,8 @@ export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
       slides: [],
       images: new Map(),
     };
-    const relations = await pack.rels(main);
-    const relationship = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-    for (const item of kids(kid(presentation, "sldIdLst"), "sldId")) {
+    if (metadataOnly && pages.length > 300) throw new Error("styleSize");
+    for (const item of pages) {
       const part = relations.get(item.getAttributeNS(relationship, "id") ?? "")?.target;
       const slide = part ? (await pack.xml(part))?.documentElement : undefined;
       if (!part || !slide) continue;
@@ -920,8 +1006,9 @@ export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
         if (level.root === master && layout?.getAttribute("showMasterSp") === "0") continue;
         shapes.push(...(await shapesOf(level.tree, await contextFor(level.part), (frame) => frame, level.fixed)));
       }
-      const notesPart = await pack.related(part, "notesSlide");
+      const notesPart = metadataOnly ? undefined : await pack.related(part, "notesSlide");
       const notesRoot = notesPart ? (await pack.xml(notesPart))?.documentElement : undefined;
+      const comments = metadataOnly ? [] : await slideComments(pack, part);
       const bodies = kids(path(notesRoot, "cSld", "spTree"), "sp").filter(
         (s) => path(s, "nvSpPr", "nvPr", "ph")?.getAttribute("type") === "body" && kid(s, "txBody"),
       );
@@ -932,6 +1019,7 @@ export async function readSlideDeck(bytes: Uint8Array): Promise<SlideDeck> {
         background: background?.color ?? "rgb(255, 255, 255)",
         shapes: background?.picture ? [background.picture, ...shapes] : shapes,
         notes: notesText(notesRoot),
+        ...(comments.length && { comments }),
         skipped: tally.skipped,
       });
     }

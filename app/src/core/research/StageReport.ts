@@ -1,4 +1,8 @@
 import type { Project } from "@/core/Project";
+import type { MasterOptions } from "./PptMaster";
+import { rankAssets, type AssetSelection, type ImagePlan } from "./ReportAssets";
+import type { ReportExtra } from "./ReportSources";
+import { assertImageSize } from "./ReportImageSafety";
 import { store } from "@/state";
 import { exists, readTextFile } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
@@ -12,6 +16,7 @@ import { reportBusy, startReportTask } from "./ReportTask";
 import {
   assertReportAiConfigured,
   collectReportMaterials,
+  normalizeReportImage,
   generateResearchReport,
   reportMaterialSummary,
   reportExcludedTitles,
@@ -57,6 +62,8 @@ export interface ReportAnnotation {
 }
 
 export interface StageReportInput {
+  imagePlan?: readonly ImagePlan[];
+  extras?: readonly ReportExtra[];
   root: string;
   /** 这块白板相对项目文件夹的路径 */
   board: string;
@@ -124,9 +131,26 @@ export async function collectStageMaterials(
   signal?: AbortSignal,
   onProgress?: (progress: ReportProgress) => void,
 ): Promise<ReportMaterials> {
-  const { root, board, sidecar, picked } = input;
+  const { root, board, sidecar, imagePlan } = input;
   const materials = collectReportMaterials(signal);
   const dropped = new Set(input.dropped ?? []);
+  const picked = input.picked.filter((item) => !dropped.has(item.id));
+  const files: NonNullable<ReportMaterials["files"]> = [];
+  if (input.extras?.length) {
+    const { checkExtra } = await import("./ReportSources");
+    for (const [index, extra] of input.extras.entries()) {
+      if (checkExtra(extra, input.extras.slice(0, index))) throw new Error("researchReport.invalidExtra");
+      const extension = extra.kind === "data" ? extra.extension : "txt";
+      if (!extension || !/^(?:csv|tsv|json|txt|log)$/.test(extension)) throw new Error("researchReport.invalidExtra");
+      const sourceId = materials.add({
+        path: "extra:" + extra.kind,
+        label: extra.label,
+        text: extra.kind + " · " + extension,
+      });
+      if (!sourceId) throw new Error("researchReport.invalidExtra");
+      files.push({ sourceId, filename: sourceId + "." + extension, text: extra.text });
+    }
+  }
   const focus = new Set(input.focus ?? []);
   const note = input.note.trim();
   if (note) materials.add({ path: `阶段：${input.title}`, label: "这次想讲的", text: note });
@@ -176,11 +200,12 @@ export async function collectStageMaterials(
   const describe = (id: string, fallback?: string, change?: ReviewItem["change"]) => {
     const card = cardsById.get(id);
     const section = sectionsById.get(id);
-    const group = card?.sectionId ? sectionsById.get(card.sectionId)?.title : undefined;
+    const group = card?.sectionId && !dropped.has(card.sectionId) ? sectionsById.get(card.sectionId)?.title : undefined;
+    const children = section?.children.filter((child) => !dropped.has(child));
     return [
       change && `（本阶段${CHANGE_LABEL[change]}的）`,
       card ? card.text : fallback,
-      section && section.children.length > 0 && `分组里有：${section.children.map(titleOf).join("、")}`,
+      children?.length && `分组里有：${children.map(titleOf).join("、")}`,
       (card?.notes || section?.notes) && `备注：${card?.notes || section?.notes}`,
       group && `所在分组：${group}`,
       card?.file && `来源文件：${card.file.path}${card.file.page ? ` 第 ${card.file.page} 页` : ""}`,
@@ -191,7 +216,9 @@ export async function collectStageMaterials(
   };
   /** 卡片编号 → 它那条材料的编号 */
   const sources = new Map<string, string>();
-  const cards = picked.filter((item) => item.kind === "card");
+  const priorities = new Map(imagePlan?.map((item, i) => [item.id, i]));
+  const priority = (id: string) => priorities.get(id) ?? Infinity;
+  const cards = picked.filter((item) => item.kind === "card").sort((a, b) => priority(a.id) - priority(b.id));
   for (const item of cards) {
     const card = cardsById.get(item.id);
     const section = sectionsById.get(item.id);
@@ -218,7 +245,7 @@ export async function collectStageMaterials(
     });
   }
 
-  for (const item of cards) {
+  for (const item of imagePlan ? [] : cards) {
     const source = sources.get(item.id);
     if (!source) continue;
     signal?.throwIfAborted();
@@ -263,6 +290,7 @@ export async function collectStageMaterials(
         { background },
       );
     if (!source) continue;
+    if (imagePlan) continue;
     const bytes = await captureSection(io, section.id, label, materials.warn, signal, onProgress);
     if (bytes?.length) {
       await materials.addImage(bytes, source, label, { background });
@@ -356,14 +384,22 @@ export async function collectStageMaterials(
   // 白板上没勾的也交给 AI 当背景：补上下文、找配图。排在最后，放不下的合成一句。
   // 用户点名要讲的那一片里的不算背景，排在别的背景前面
   const ticked = new Set(sources.keys());
-  const unticked = sidecar.cards.filter((card) => !sources.has(card.id) && !dropped.has(card.id));
+  const unticked = sidecar.cards
+    .filter((card) => !sources.has(card.id) && !dropped.has(card.id))
+    .sort((a, b) => priority(a.id) - priority(b.id));
   for (const card of [...unticked.filter(({ id }) => focus.has(id)), ...unticked.filter(({ id }) => !focus.has(id))]) {
     const background = !focus.has(card.id);
     signal?.throwIfAborted();
-    const bytes = await io.cardImage(card.id);
-    if (!bytes && !card.title && !card.text && !card.notes && !card.url && !card.file) continue;
-    const title = card.title || (bytes ? "图片" : "（没有标题）");
-    const text = [bytes && !card.text && "白板上的一张图，内容见图片", describe(card.id)].filter(Boolean).join("\n");
+    const bytes = imagePlan ? undefined : await io.cardImage(card.id);
+    const picture = bytes || priorities.has(card.id);
+    if (!picture && !card.title && !card.text && !card.notes && !card.url && !card.file) continue;
+    const title = card.title || (picture ? "图片" : "（没有标题）");
+    const text = [
+      picture && !card.text && (bytes ? "白板上的一张图，内容见图片" : "白板图片，仅以实际提供的图片为准"),
+      describe(card.id),
+    ]
+      .filter(Boolean)
+      .join("\n");
     const id = materials.add(
       {
         path: `${board}#${card.id}`,
@@ -398,7 +434,49 @@ export async function collectStageMaterials(
       { background: true },
     );
   }
-  return materials.done();
+  const reserve: NonNullable<ReportMaterials["reserve"]> = [];
+  const requiredImages: string[] = [];
+  let index = 0;
+  for (const item of imagePlan ?? []) {
+    signal?.throwIfAborted();
+    if (item.mode === "exclude" || dropped.has(item.id)) continue;
+    const sourceId = sources.get(item.id);
+    if (item.mode === "reserve") {
+      if (!sourceId) continue;
+      const id = "I" + ++index;
+      reserve.push({
+        id,
+        sourceId,
+        async load() {
+          const raw = await io.cardImage(item.id);
+          if (!raw || raw.length > 8 * 1024 * 1024) throw new Error("researchReport.assetUnavailable");
+          const { bytes, width, height, extension } = await normalizeReportImage(raw);
+          if (bytes.length > 8 * 1024 * 1024) throw new Error("researchReport.assetUnavailable");
+          return { id, sourceId, filename: id + "." + extension, bytes, width, height };
+        },
+      });
+      continue;
+    }
+    let raw: Uint8Array | undefined;
+    try {
+      if (sourceId) raw = await io.cardImage(item.id);
+    } catch {
+      signal?.throwIfAborted();
+      materials.warn("未能读取图片：" + item.title);
+    }
+    const id = raw && sourceId && (await materials.addImage(raw, sourceId, item.title));
+    if (id) index++;
+    if (item.mode === "must") {
+      if (!id) throw new Error("researchReport.assetUnavailable");
+      requiredImages.push(id);
+    }
+  }
+  return {
+    ...materials.done(),
+    ...(files.length && { files }),
+    ...(requiredImages.length && { requiredImages }),
+    ...(reserve.length && { reserve }),
+  };
 }
 
 // —— 下面是和程序接起来的部分 ——
@@ -464,7 +542,7 @@ async function regionImage(
  * 白板上带图的卡片（图片卡片、图片文件卡片、PDF 框选的摘录、灵感卡片的封面），整理时去掉的除外：
  * 卡片编号 → 图和转过的角度。趁白板还开着先拿到手
  */
-function attachedImages(
+export function attachedImages(
   project: Project,
   dropped: ReadonlySet<string>,
 ): Map<string, { blob: Blob; rotation: ImageRotation }> {
@@ -529,7 +607,7 @@ export function stageReportSources(
   title: string,
   note: string,
   more: Pick<StageReportInput, "until" | "recordsStay" | "focus"> = {},
-): { input: StageReportInput; io: StageReportIO } {
+): { input: StageReportInput; io: StageReportIO; images: ReturnType<typeof attachedImages> } {
   const { project, root, board, base } = state;
   const input: StageReportInput = {
     root,
@@ -552,12 +630,16 @@ export function stageReportSources(
     },
     async cardImage(id) {
       const image = images.get(id);
+      if (image?.rotation) {
+        if (image.blob.size > 8 * 1024 * 1024) throw new Error("researchReport.assetUnavailable");
+        assertImageSize(new Uint8Array(await image.blob.arrayBuffer()));
+      }
       return image && new Uint8Array(await (await rotatedImageBlob(image.blob, image.rotation)).arrayBuffer());
     },
     sectionImage: (id, limit, mathAsText) => regionImage(project, id, limit, mathAsText),
     exists: (path) => exists(under(root, path)),
   };
-  return { input, io };
+  return { input, io, images };
 }
 
 /**
@@ -569,25 +651,35 @@ export async function freezeAndReport(
   cards: readonly ReviewItem[],
   strategy: ReportStrategy = "auto",
   reviewBeforeSending = false,
+  master?: MasterOptions,
+  selection?: AssetSelection,
 ): Promise<void> {
   const state = store.get(stageReviewAtom);
   if (!state) return;
   if (reportBusy()) throw new Error("researchReport.busy");
   const { getReportModel } = await import("./ReportModel");
   const model = getReportModel();
+  if (master && model.backend !== "localAgent") throw new Error("researchReport.masterLocal");
   await assertReportAiConfigured(model);
   const { root } = state;
   const all = [...cards, ...state.records, ...state.others];
   const picked = all.filter((item) => !state.dropped.has(item.id));
-  if (picked.length === 0 && !state.note.trim()) throw new Error("researchReport.nothingPicked");
+  if (
+    picked.length === 0 &&
+    !state.note.trim() &&
+    !master?.extras?.length &&
+    ![...(selection?.values() ?? [])].some((mode) => mode === "must" || mode === "lead")
+  )
+    throw new Error("researchReport.nothingPicked");
   const skip = all.filter((item) => state.dropped.has(item.id)).map((item) => item.title);
 
   await flushActivityLog();
+  if (state !== store.get(stageReviewAtom) || reportBusy()) throw new Error("researchReport.busy");
   const { node, snapshot } = await freezeNode(state, cards, false);
   const until = localTime(new Date());
   const meta = stageReportMeta(state, node.title, node.type, until, snapshot?.name);
-  const { input, io } = stageReportSources(state, picked, node.title, state.note, { recordsStay: true });
-  // 先退出整理再截图：压暗、描边这些题板上的标记不能截进去
+  if (state !== store.get(stageReviewAtom) || reportBusy()) throw new Error("researchReport.busy");
+  const { input, io, images } = stageReportSources(state, picked, node.title, state.note, { recordsStay: true });
   leaveStageReview();
 
   startReportTask({
@@ -596,7 +688,15 @@ export async function freezeAndReport(
     title: node.title,
     async run(signal, onProgress) {
       onProgress({ stage: "collecting" });
-      const materials = await collectStageMaterials(input, io, signal, onProgress);
+      const imagePlan = (await rankAssets(input.sidecar, picked, images, selection, signal)).filter(
+        (item) => item.mode !== "exclude" && (master || item.mode !== "reserve"),
+      );
+      const materials = await collectStageMaterials(
+        { ...input, imagePlan, extras: master?.extras },
+        io,
+        signal,
+        onProgress,
+      );
       signal.throwIfAborted();
       if (reviewBeforeSending) {
         await new Promise<void>((resolve, reject) => {
@@ -613,6 +713,10 @@ export async function freezeAndReport(
           });
         });
         signal.throwIfAborted();
+      }
+      if (master && model.backend === "localAgent") {
+        const { generateWithPptMaster } = await import("./PptMaster");
+        return generateWithPptMaster({ root, meta, skip, signal, onProgress, model }, materials, master);
       }
       return generateResearchReport({ root, meta, skip, signal, onProgress, model, strategy }, materials);
     },
