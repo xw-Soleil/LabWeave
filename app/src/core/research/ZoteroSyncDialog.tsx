@@ -651,14 +651,27 @@ function PreviewRow({
 }
 
 function SkippedGroup({ preview, t }: { preview: SyncPreview; t: Translate }) {
-  const [open, setOpen] = useState(false);
+  const unsupported = new Map<string, { title: string; fields: string[] }>();
+  for (const row of preview.rows) {
+    if (row.reason !== "unsupportedField" || !row.field || !row.path) continue;
+    const entry = unsupported.get(row.path) ?? {
+      title: row.title || previewPath(preview.source.local.root, row.path),
+      fields: [],
+    };
+    entry.fields.push(t(`fields.${row.field}`));
+    unsupported.set(row.path, entry);
+  }
+  const [open, setOpen] = useState(unsupported.size > 0);
   const { summary } = preview;
   const lines = [
+    ...Array.from(unsupported.values(), ({ title, fields }) =>
+      [title, t("reasons.unsupportedField", { field: fields.join(" / ") })].join(" · "),
+    ),
     summary.unchanged ? t("summary.unchanged", { count: summary.unchanged }) : "",
     summary.deferred.total ? t("summary.deferred", { ...summary.deferred, count: summary.deferred.total }) : "",
     summary.missingCollections ? t("summary.missingCollections", { count: summary.missingCollections }) : "",
     ...preview.rows
-      .filter((row) => row.group === "skip")
+      .filter((row) => row.group === "skip" && row.reason !== "unsupportedField")
       .map((row) =>
         [row.title, row.path ? previewPath(preview.source.local.root, row.path) : row.key, t(`reasons.${row.reason}`)]
           .filter(Boolean)

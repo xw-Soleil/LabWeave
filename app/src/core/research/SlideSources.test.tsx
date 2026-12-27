@@ -84,6 +84,19 @@ const render = async (path = file, notes = "出处：[S1] Result；[S1] Result�
 };
 
 describe("slide sources", () => {
+  it("shows the PPT Master version and keeps it for edited decks", async () => {
+    mocks.read.mockResolvedValue(
+      JSON.stringify({ ...manifest, strategy: undefined, engine: "ppt-master", version: "7.3.0" }),
+    );
+    await render(file, "来源 [S1] 和 S2");
+    expect(host.textContent).toContain("PPT Master v7.3.0");
+    expect(host.textContent).toContain("current2");
+    await copySlideSources(file, "/Research/汇报/组会/汇报-4.pptx");
+    expect(JSON.parse(new TextDecoder().decode(mocks.write.mock.calls[0][1]))).toMatchObject({
+      engine: "ppt-master",
+      version: "7.3.0",
+    });
+  });
   it("uses the matching version, deduplicates references and updates them when changing pages", async () => {
     await render();
     expect(mocks.read).toHaveBeenCalledWith("/Research/汇报/组会/来源-3.json");

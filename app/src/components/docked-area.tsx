@@ -681,12 +681,12 @@ function SideEdgeTrigger({ edge, onPeek, docked }: { edge: FixedSideEdge; onPeek
   );
 }
 
-/** 贴边排法顶上那一条，照 Obsidian 放标签；空白处按住能拖动窗口，双击放大 */
-function TabStrip() {
+/** 空白处按住能拖动窗口，双击放大。欢迎页只保留拖动区。 */
+function TabStrip({ transparent = false }: { transparent?: boolean }) {
   return (
     <div
       aria-hidden="true"
-      className="bg-background border-border/70 absolute inset-x-0 top-0 border-b"
+      className={cn("absolute inset-x-0 top-0", !transparent && "bg-background border-border/70 border-b")}
       style={{ height: DOCKED_TOP }}
       onMouseDown={(event) => {
         if (event.buttons !== 1) return;
@@ -766,7 +766,7 @@ export default function DockedArea({
   const dockedRight = rightPinned && viewport >= 530 ? `${sideWidths.right}px` : "0px";
   const splitDocked = docked && main?.type === "split";
   // 后台 PDF 和文献库保持相同的阅读宽度，切换白板时不跟着画布扩展到两侧。
-  const floatingPages = main?.type === "group";
+  const floatingPages = main?.type !== "split";
   const rightActive = sides.right && shownTabOf(sides.right, rightTabs);
   const chatShown =
     !!rightActive && isSidePanelShown(sideStates.right) && rightActive === findResearchPanelTab("ai", rightTabs);
@@ -774,6 +774,7 @@ export default function DockedArea({
     ? "12px"
     : `calc(${RESEARCH_SIDE_PANEL_LEFT} + ${leftPinned && viewport >= 530 ? sideWidths.left + 12 : 0}px)`;
   const readingRight = rightPinned && viewport >= 530 ? `${sideWidths.right + 24}px` : "12px";
+  const floatingPageStyle = { top: RESEARCH_FLOAT_TOP, left: readingLeft, right: readingRight, bottom: 12 };
 
   // 分屏先给两侧让出空间，再按分屏比例分配，避免某个分组的宽度被整个侧栏吃掉。
   const renderGroup = (group: TabGroup, edges: GroupEdges) => {
@@ -783,7 +784,7 @@ export default function DockedArea({
     const pageLeft = edges.left && !splitDocked ? dockedLeft : "0px";
     const pageRight = edges.right && !splitDocked ? dockedRight : "0px";
     const pageStyle = floatingPages
-      ? { top: RESEARCH_FLOAT_TOP, left: readingLeft, right: readingRight, bottom: 12 }
+      ? floatingPageStyle
       : { top: DOCKED_TOP, left: pageLeft, right: pageRight, bottom: 0 };
     const fullCanvas = !!project && !docked;
     const leftShown = leftTabs.length > 0 && isSidePanelShown(sideStates.left);
@@ -909,10 +910,10 @@ export default function DockedArea({
         </div>
       ) : (
         <>
-          <TabStrip />
+          <TabStrip transparent={!docked} />
           <div
             className="absolute bottom-0 transition-[left,right] duration-200 ease-out motion-reduce:transition-none"
-            style={{ top: DOCKED_TOP, left: dockedLeft, right: dockedRight }}
+            style={docked ? { top: DOCKED_TOP, left: dockedLeft, right: dockedRight } : floatingPageStyle}
           >
             <ResearchWelcome />
           </div>

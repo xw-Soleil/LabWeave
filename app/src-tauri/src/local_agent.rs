@@ -236,6 +236,8 @@ struct ProcessRegistry {
 
 struct LocalAgentProcess {
     process_group: u32,
+    #[cfg(unix)]
+    guard: Mutex<Option<AgentGroupGuard>>,
     stdin: Mutex<Option<ChildStdin>>,
     exited: AtomicBool,
     stopped: Mutex<bool>,
@@ -358,7 +360,7 @@ impl LocalAgentManager {
             .collect()
     }
 
-    fn search_path(&self, home: &Path) -> Result<OsString, String> {
+    pub(crate) fn search_path(&self, home: &Path) -> Result<OsString, String> {
         let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
         let login_path = self.cached_login_shell_path(Path::new(&shell), home);
         let common = common_bin_directories(home);
@@ -510,7 +512,7 @@ fn agent_definition(agent_id: &str) -> Result<&'static LocalAgentDefinition, Str
         .ok_or_else(|| format!("不支持的本机 AI 程序: {agent_id}"))
 }
 
-fn account_home_dir() -> Result<PathBuf, String> {
+pub(crate) fn account_home_dir() -> Result<PathBuf, String> {
     #[cfg(unix)]
     {
         use std::ffi::CStr;
@@ -722,7 +724,7 @@ fn claude_entry(host: &Path) -> Option<PathBuf> {
     .find(|entry| entry.is_file())
 }
 
-fn hide_console(command: &mut Command) {
+pub(crate) fn hide_console(command: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -867,6 +869,52 @@ fn validate_json_line(line: &str) -> Result<(), String> {
     Ok(())
 }
 
+// 宿主异常退出时，Tauri 的退出回调和等待线程都不会再运行。用一个独立的组长
+// 阻塞等待宿主持有的管道关闭。它与适配器是兄弟进程，ACP 的三个管道保持不变。
+#[cfg(unix)]
+struct AgentGroupGuard(Child);
+
+#[cfg(unix)]
+impl AgentGroupGuard {
+    fn start() -> Result<Self, String> {
+        use std::os::unix::process::CommandExt;
+        // 脚本固定且不读取用户环境。组长只在收到宿主验证的本进程号后才启用保护。
+        // 只向自身所在的独立组发信号，绝不把输入当作命令或目标进程号。
+        const WATCH: &str = r#"
+            IFS= read -r owner || exit 1
+            [ "$$" -gt 1 ] && [ "$owner" = "$$" ] || exit 1
+            IFS= read -r closed || kill -KILL "-$$"
+        "#;
+        let mut guard = Self(
+            Command::new("/bin/sh")
+                .args(["-c", WATCH])
+                .env_clear()
+                .current_dir("/")
+                .process_group(0)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("无法启动本机 AI 进程组守护: {e}"))?,
+        );
+        let group = i32::try_from(guard.0.id())
+            .ok()
+            .filter(|&pid| pid > 1 && unsafe { libc::getpgid(pid) } == pid)
+            .ok_or("无法确认本机 AI 的独立进程组")?;
+        let pipe = guard.0.stdin.as_mut().ok_or("本机 AI 守护管道未打开")?;
+        writeln!(pipe, "{group}").map_err(|e| format!("无法启用本机 AI 进程组守护: {e}"))?;
+        Ok(guard)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for AgentGroupGuard {
+    fn drop(&mut self) {
+        // wait 会先关闭写端。适配器启动失败时也要回收组长。
+        let _ = self.0.wait();
+    }
+}
+
 fn spawn_process(
     command: &Path,
     args: &[impl AsRef<OsStr>],
@@ -887,14 +935,21 @@ fn spawn_process(
         .stderr(Stdio::piped());
     hide_console(&mut builder);
     #[cfg(unix)]
-    {
+    let guard = {
         use std::os::unix::process::CommandExt;
-        builder.process_group(0);
-    }
+        let guard = AgentGroupGuard::start()?;
+        builder.process_group(guard.0.id() as i32);
+        guard
+    };
     let mut child = builder
         .spawn()
         .map_err(|e| format!("无法启动 {}: {e}", command.display()))?;
     let process = Arc::new(LocalAgentProcess {
+        #[cfg(unix)]
+        process_group: guard.0.id(),
+        #[cfg(unix)]
+        guard: Mutex::new(Some(guard)),
+        #[cfg(not(unix))]
         process_group: child.id(),
         stdin: Mutex::new(child.stdin.take()),
         exited: AtomicBool::new(false),
@@ -1094,13 +1149,22 @@ fn stop_process_group(process: &LocalAgentProcess) -> Result<(), String> {
     {
         signal_process_group(process.process_group, libc::SIGTERM)?;
         let deadline = Instant::now() + STOP_TIMEOUT;
-        while signal_process_group(process.process_group, 0)? {
+        let mut guard = process.guard.lock().map_err(|e| e.to_string())?;
+        loop {
+            // 组长在正常关闭时也会收到 TERM。及时回收，避免僵尸进程拖到超时。
+            if let Some(guard) = guard.as_mut() {
+                guard.0.try_wait().map_err(|e| e.to_string())?;
+            }
+            if !signal_process_group(process.process_group, 0)? {
+                break;
+            }
             if Instant::now() >= deadline {
                 kill_process_group(process.process_group)?;
                 break;
             }
             thread::sleep(Duration::from_millis(10));
         }
+        drop(guard.take());
     }
     #[cfg(not(unix))]
     if !process.exited.load(Ordering::Acquire) {
@@ -2282,6 +2346,48 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
+    fn losing_the_host_pipe_reclaims_only_its_own_agent_and_descendants() {
+        let dir = TestDirectory::new();
+        let other = TestProcess::spawn("/bin/cat", &[], &dir.0, OsStr::new("/bin"));
+        let child = TestProcess::spawn(
+            "/bin/sh",
+            &[
+                "-c",
+                r#"trap '' TERM
+                   exec 3<&0
+                   /bin/cat <&3 >/dev/null &
+                   child=$!
+                   printf '%s\n%s\n' "$$" "$child"
+                   wait "$child""#,
+            ],
+            &dir.0,
+            OsStr::new("/bin"),
+        );
+        let adapter: u32 = child.stdout().parse().unwrap();
+        let descendant: u32 = child.stdout().parse().unwrap();
+        let group = child.process.process_group;
+        assert_ne!(group, other.process.process_group);
+        assert_ne!(group as i32, unsafe { libc::getpgrp() });
+        for pid in [group, adapter, descendant] {
+            assert_eq!(unsafe { libc::getpgid(pid as i32) }, group as i32);
+        }
+        // 只关闭测试宿主的守护管道，模拟崩溃。适配器 stdin 仍保持打开，不调用 stop。
+        {
+            let mut watch = child.process.guard.lock().unwrap();
+            let guard = watch.as_mut().unwrap();
+            assert_eq!(guard.0.id(), group);
+            drop(guard.0.stdin.take().unwrap());
+        }
+        assert_eq!(child.exited().0, None);
+        for pid in [group, adapter, descendant] {
+            assert_process_terminated(pid);
+        }
+        write_process_line(&other.process, "{}").unwrap();
+        assert_eq!(other.stdout(), "{}");
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn stop_terminates_descendants_and_escalates_to_sigkill() {
         for ignore_term in [false, true] {
             let dir = TestDirectory::new();
@@ -2353,6 +2459,7 @@ mod tests {
                 0,
                 Arc::new(LocalAgentProcess {
                     process_group: 0,
+                    guard: Mutex::new(None),
                     stdin: Mutex::new(None),
                     exited: AtomicBool::new(false),
                     stopped: Mutex::new(false),

@@ -1288,11 +1288,15 @@ function CollectionPane({
   return (
     <Tabs defaultValue="collections" className="h-full min-h-0 gap-0">
       <div className="flex h-10 shrink-0 items-center gap-0.5 border-b px-2">
-        <TabsList variant="line" aria-label={t("library.title")} title={root} className="mr-auto gap-0 px-0">
-          <TabsTrigger value="collections" className="px-1.5 text-[13px]">
+        <TabsList
+          aria-label={t("library.title")}
+          title={root}
+          className="bg-foreground/[0.055] mr-auto min-w-0 rounded-lg p-0.5 group-data-[orientation=horizontal]/tabs:h-7.5"
+        >
+          <TabsTrigger value="collections" className="min-w-0 flex-auto px-2 text-xs">
             {t("library.collections")}
           </TabsTrigger>
-          <TabsTrigger value="tags" className="px-1.5 text-[13px]">
+          <TabsTrigger value="tags" className="min-w-0 flex-auto px-2 text-xs">
             {t("library.tags")}
           </TabsTrigger>
         </TabsList>

@@ -252,6 +252,38 @@ describe("buildAiSidecar", () => {
     expect(json.tags).toEqual([{ id: "file-1", title: "Attention Is All You Need" }]);
   });
 
+  it("keeps image labels, captions and PDF excerpts separate without changing unlabeled cards", () => {
+    const picture = {
+      _: "FileCardNode",
+      sourcePath: "paper.pdf",
+      fileKind: "pdf",
+      pdfPage: 7,
+      title: "文章",
+      caption: "红线是对照组",
+      excerpt: "误差随时间变化",
+    };
+    const { json, markdown } = buildAiSidecar({
+      workspaceFile: "实验.prg",
+      serializedStage: [
+        { _: "ImageNode", uuid: "paste", imageLabel: "  计算耗时  ", details: "同批数据" },
+        { _: "SvgNode", uuid: "svg", imageLabel: "流程图" },
+        { ...picture, uuid: "fig", imageLabel: "图 2" },
+        { ...picture, uuid: "legacy", imageLabel: " " },
+        { ...picture, uuid: "repeated", imageLabel: picture.caption },
+      ],
+      tags: ["fig"],
+    });
+    expect(json.cards).toMatchObject([
+      { title: "计算耗时", notes: "同批数据" },
+      { title: "流程图" },
+      { title: "图 2", text: "红线是对照组\n误差随时间变化", file: { path: "paper.pdf", page: 7 } },
+      { title: picture.caption, text: picture.excerpt },
+      { title: picture.caption, text: picture.excerpt },
+    ]);
+    expect(json.tags).toEqual([{ id: "fig", title: "图 2" }]);
+    expect(markdown).toContain("[PDF] 图 2 — paper.pdf；摘要：红线是对照组 误差随时间变化");
+  });
+
   it("writes a markdown outline by section with an edge list", () => {
     const { markdown } = build();
     expect(markdown.startsWith("# Transformer 综述\n\n## 研究问题\n\n注意力机制为什么有效？\n")).toBe(true);

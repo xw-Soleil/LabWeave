@@ -351,7 +351,7 @@
 .ai-md {
   min-width: 0;
   font-size: var(--ai-fs-4);
-  line-height: 1.7;
+  line-height: 1.75;
   overflow-wrap: anywhere;
 }
 .ai-md :is(p, ul, ol, blockquote, pre, table, hr) {
@@ -363,13 +363,13 @@
   margin-bottom: 0;
 }
 .ai-md :is(h1, h2, h3, h4, h5, h6) {
-  margin: var(--ai-s4) 0 var(--ai-s2);
-  font-size: var(--ai-fs-4);
+  margin: 1.25em 0 0.55em;
+  font-size: 1.07em;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 .ai-md :is(h1, h2) {
-  font-size: var(--ai-fs-5);
+  font-size: 1.18em;
 }
 .ai-md :is(h5, h6) {
   color: var(--ai-muted);
@@ -427,9 +427,37 @@
 .ai-md blockquote {
   margin-left: 0;
   padding-left: var(--ai-s3);
-  border-left: 2px solid var(--ai-rule-strong);
-  color: var(--ai-muted);
+  border-left: 3px solid var(--ai-rule-strong);
+  color: color-mix(in srgb, var(--ai-ink) 70%, var(--ai-muted));
   font-style: normal;
+}
+.ai-md .katex {
+  font-size: 1.1em;
+  overflow-wrap: normal;
+}
+.ai-md .katex-display {
+  margin: 0 0 var(--ai-s3);
+  padding: 0.4em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+/* 宽公式从最左端开始滚动，短公式保持居中。 */
+.ai-md .katex-display > .katex {
+  width: max-content;
+  min-width: 100%;
+}
+.ai-md .katex:not(.katex-display > .katex) {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.12em 0.2em;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+}
+.ai-md .katex-error {
+  color: var(--ai-ink) !important;
+  font: 0.92em var(--ai-mono);
+  white-space: pre-wrap;
 }
 .ai-md hr {
   border: 0;
@@ -446,18 +474,22 @@
   font-size: var(--ai-fs-3);
 }
 .ai-md :is(th, td) {
-  padding: 6px var(--ai-s3);
+  min-width: 6em;
+  padding: 7px 9px;
   border: 0;
   border-bottom: 1px solid var(--ai-rule);
   text-align: left;
   vertical-align: top;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-wrap: balance;
 }
 .ai-md th {
   background: var(--ai-sunk);
-  color: var(--ai-muted);
-  font-size: var(--ai-fs-2);
+  color: var(--ai-ink);
+  font-size: inherit;
   font-weight: 600;
-  white-space: nowrap;
 }
 .ai-md tr:last-child td {
   border-bottom: 0;
@@ -928,10 +960,14 @@
   height: 10px;
 }
 @container (max-width: 420px) {
-  .ai-md,
-  .ai-ubub,
   .ai-textarea {
     font-size: var(--ai-fs-3);
+  }
+  .ai-feed__inner {
+    padding-inline: var(--ai-s3);
+  }
+  .ai-md :is(th, td) {
+    padding-inline: 6px;
   }
   .ai-composer__bar [data-slot="dropdown-menu-trigger"] {
     padding-inline: 5px;
@@ -947,9 +983,6 @@
     margin-inline: 0;
     padding-inline: var(--ai-s1);
   }
-  .ai-feed__inner {
-    padding-inline: var(--ai-s3);
-  }
   .ai-composer__bar [data-slot="dropdown-menu-trigger"] {
     gap: 2px;
     padding-inline: 2px;
@@ -958,9 +991,9 @@
 
 /* 往上翻时出现的「回到底部」 */
 .ai-jump {
-  position: absolute;
-  bottom: var(--ai-s2);
-  left: 50%;
+  flex: none;
+  align-self: center;
+  margin: var(--ai-s1) 0 var(--ai-s2);
   display: inline-flex;
   align-items: center;
   gap: var(--ai-s1);
@@ -973,8 +1006,7 @@
   color: var(--ai-muted);
   font-size: var(--ai-fs-2);
   cursor: pointer;
-  transform: translateX(-50%);
-  animation: ai-pop 140ms ease;
+  animation: ai-rise 140ms ease;
 }
 .ai-jump:hover {
   border-color: var(--ai-rule-strong);
@@ -989,12 +1021,6 @@
   from {
     opacity: 0;
     transform: translateY(4px);
-  }
-}
-@keyframes ai-pop {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 4px);
   }
 }
 @keyframes ai-spin {
@@ -1091,7 +1117,14 @@
   margin: 0;
 }
 
-/* 回答里的代码块：同样去掉 Streamdown 的双层框，只留一层浅底，语言名和按钮放在顶上一条细栏里 */
+/* JetBrains Mono 每个字符占 0.6em，让示意图里的一个汉字正好占两个字符。 */
+@font-face {
+  font-family: "AI CJK Mono";
+  src: local("PingFang SC"), local("Microsoft YaHei"), local("Noto Sans CJK SC"), local("Source Han Sans SC");
+  size-adjust: 120%;
+  unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FF01-FF60;
+}
+
 .ai-md [data-streamdown="code-block"] {
   margin: 0 0 var(--ai-s3);
   padding: 0;
@@ -1120,16 +1153,43 @@
 }
 .ai-md [data-streamdown="code-block-body"] {
   margin: 0;
-  padding: var(--ai-s2) var(--ai-s3);
+  padding: var(--ai-s4) var(--ai-s3) var(--ai-s2);
   border: 0;
   border-radius: 0;
   background: none;
-  font: var(--ai-fs-2) / 1.6 var(--ai-mono);
+  overflow-x: auto;
+  font:
+    var(--ai-fs-3) / 1.55 "JetBrains Mono",
+    "AI CJK Mono",
+    var(--ai-mono);
+  font-variant-ligatures: none;
+  tab-size: 4;
 }
 .ai-md [data-streamdown="code-block-body"] pre {
   margin: 0;
   padding: 0;
+  overflow: visible;
+  white-space: pre;
   background: none;
+}
+.ai-md [data-streamdown="code-block-body"] :is(pre, code, span) {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.ai-md
+  [data-streamdown="code-block-body"]:is(
+    [data-language="text"],
+    [data-language="plaintext"],
+    [data-language="ascii"],
+    [data-language=""]
+  ) {
+  padding-inline: 0.5em;
+  font-size: clamp(var(--ai-fs-2), 3.75cqi, var(--ai-fs-3));
+  line-height: 1.4;
+  & code > span::before {
+    display: none;
+  }
 }
 /* 代码高亮的深浅按程序自己的主题来：Streamdown 的深色配色跟着系统走，系统是深色、程序是浅色时
  * 代码里一半的字是浅灰，几乎看不见 */

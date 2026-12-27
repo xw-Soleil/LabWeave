@@ -7,6 +7,7 @@ import {
   startLocalAgent,
   stopLocalAgent,
   type LocalAgentId,
+  type LocalAgentPermissionRequest,
   type LocalAgentSessionControls,
 } from "@/core/service/dataManageService/aiEngine/LocalAgent";
 import { store } from "@/state";
@@ -53,11 +54,12 @@ type ConnectionCheck = {
 // 独立会话探测结束后即关闭。仅在内存里短时记录握手结果，不把本机路径写进汇报文件。
 export const reportConnectionsAtom = atom<Partial<Record<LocalAgentId, ConnectionCheck>>>({});
 
+function knownAgentProblem(cause: unknown) {
+  return agentProblems.find((key) => cause instanceof Error && cause.message === `researchReport.${key}`);
+}
+
 export function reportAgentProblem(cause: unknown): AgentProblem {
-  return (
-    agentProblems.find((key) => cause instanceof Error && cause.message === `researchReport.${key}`) ??
-    "agentUnavailable"
-  );
+  return knownAgentProblem(cause) ?? "agentUnavailable";
 }
 
 export function resolveReportSource(
@@ -112,13 +114,28 @@ export async function checkReportAgent(agentId: LocalAgentId) {
   return agent;
 }
 
+export type ReportPermission = { request: LocalAgentPermissionRequest; respond: (id: string | null) => void };
+export interface ReportStudio {
+  cwd: string;
+  onTool: (title: string) => void;
+  onPermission: (permission?: ReportPermission) => void;
+  run: (send: (message: string) => Promise<string>, signal: AbortSignal) => Promise<void>;
+}
+
 /** 每次先新建独立会话，不读取聊天记录、不挂载白板工具。只取选项时不发送提示词。 */
 export async function runReportAgent(
   model: AgentModel,
   signal?: AbortSignal,
-  request?: { withImages: boolean; blocks: () => Promise<ContentBlock[]> },
+  request?: { onText?: (delta: string) => void } & (
+    | { withImages: boolean; blocks: () => Promise<ContentBlock[]>; studio?: never }
+    | { studio: ReportStudio }
+  ),
 ) {
-  const timeout = AbortSignal.timeout(!request ? 45_000 : request.withImages ? 360_000 : 240_000);
+  const studio = request?.studio;
+  // 留出用户校对两轮内容和工具授权的时间。
+  const timeout = AbortSignal.timeout(
+    !request ? 45_000 : request.studio ? 14_400_000 : request.withImages ? 360_000 : 240_000,
+  );
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const cwd = Settings.researchFolderPath;
   const path = Settings.aiLocalAgentPaths[model.agentId];
@@ -142,6 +159,21 @@ export async function runReportAgent(
     currentMode: null,
     commands: [],
   };
+  // ACP 会在会话中推送模式和模型变更，校对期间也可能收到。每轮只接受用户选定的配置。
+  function verifyControls() {
+    if (
+      (model.model && controls.currentModel !== model.model) ||
+      (model.effort && controls.thoughtLevel?.current !== model.effort)
+    )
+      throw new Error("researchReport.modelUnavailable");
+    if (
+      (studio && controls.currentMode === "read-only") ||
+      ["bypassPermissions", "agent-full-access", "full-access", "yolo", "acceptEdits"].includes(
+        controls.currentMode ?? "",
+      )
+    )
+      throw new Error("researchReport.agentPermissions");
+  }
   let text = "";
   try {
     combined.throwIfAborted();
@@ -155,22 +187,36 @@ export async function runReportAgent(
         createLocalAgentStream(process.handle, process.events),
         {
           agent,
-          denyPermissions: true,
+          denyPermissions: !studio,
+          manualPermissions: !!studio,
           onStatus: () => undefined,
-          onPermissionRequest: () => undefined,
+          onPermissionRequest: (request) =>
+            studio?.onPermission(
+              request
+                ? {
+                    request,
+                    respond: (id) => connection?.respondPermission(request.requestId, id),
+                  }
+                : undefined,
+            ),
           onControls: (next) => {
             controls = next;
           },
           onSessionUpdate: (update) => {
-            if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text")
+            if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
               text += update.content.text;
+              request?.onText?.(update.content.text);
+            }
+            if (update.sessionUpdate === "tool_call") studio?.onTool(update.title.slice(0, 256));
           },
         },
         combined,
       );
-      await connection.openSession({ cwd, mcpServers: [] });
-      const mode = controls.modes.find(
-        (item) => item.id === "read-only" || (model.agentId === "claude" && item.id === "default"),
+      await connection.openSession({ cwd: studio?.cwd ?? cwd, mcpServers: [] });
+      const mode = controls.modes.find((item) =>
+        studio
+          ? ["agent", "workspace-write", "default"].includes(item.id)
+          : item.id === "read-only" || (model.agentId === "claude" && item.id === "default"),
       );
       if (mode && controls.currentMode !== mode.id) await connection.setMode(mode.id);
       if (model.model && controls.currentModel !== model.model) {
@@ -184,20 +230,23 @@ export async function runReportAgent(
           throw new Error("researchReport.modelUnavailable");
         await connection.setThoughtLevel(model.effort);
       }
-      if (
-        (model.model && controls.currentModel !== model.model) ||
-        (model.effort && controls.thoughtLevel?.current !== model.effort)
-      )
-        throw new Error("researchReport.modelUnavailable");
-      if (
-        ["bypassPermissions", "agent-full-access", "full-access", "yolo", "acceptEdits"].includes(
-          controls.currentMode ?? "",
-        )
-      )
-        throw new Error("researchReport.agentPermissions");
+      verifyControls();
       combined.throwIfAborted();
       finishCheck("ready");
-      if (request) {
+      if (request?.studio) {
+        const session = connection;
+        await request.studio.run(async (message) => {
+          combined.throwIfAborted();
+          verifyControls();
+          text = "";
+          const result = await session.prompt([{ type: "text", text: message }], combined);
+          combined.throwIfAborted();
+          verifyControls();
+          if (result.stopReason !== "end_turn") throw new Error("researchReport.invalidResponse");
+          return text.trim();
+        }, combined);
+        combined.throwIfAborted();
+      } else if (request) {
         if (request.withImages && !connection.supportsImages) throw new Error("researchReport.rejected");
         const result = await connection.prompt(await request.blocks(), combined);
         combined.throwIfAborted();
@@ -228,7 +277,8 @@ export async function runReportAgent(
     if (
       check.expires &&
       cause instanceof Error &&
-      ["researchReport.rejected", "researchReport.invalidResponse"].includes(cause.message)
+      ((studio && cause.message.startsWith("researchReport.") && !knownAgentProblem(cause)) ||
+        ["researchReport.rejected", "researchReport.invalidResponse"].includes(cause.message))
     )
       throw cause;
     const problem =

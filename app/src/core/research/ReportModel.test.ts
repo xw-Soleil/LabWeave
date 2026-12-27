@@ -1,4 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  agent,
+  methods,
+  PROTOCOL_VERSION,
+  type AgentConnection,
+  type AnyMessage,
+  type SessionUpdate,
+} from "@agentclientprotocol/sdk";
 import type {
   LocalAgentConnectionOptions,
   LocalAgentSessionControls,
@@ -6,7 +14,14 @@ import type {
 import { store } from "@/state";
 import { Settings } from "@/core/service/Settings";
 import { askReportModel, assertReportAiConfigured } from "./ResearchReport";
-import { chatSourceAtom, getReportModel, reportConnectionsAtom, reportSourceAtom, runReportAgent } from "./ReportModel";
+import {
+  chatSourceAtom,
+  getReportModel,
+  reportConnectionsAtom,
+  reportSourceAtom,
+  runReportAgent,
+  type ReportStudio,
+} from "./ReportModel";
 
 const mock = vi.hoisted(() => ({
   start: vi.fn(),
@@ -173,5 +188,243 @@ describe("report model routing", () => {
     );
     expect(store.get(reportConnectionsAtom).antigravity?.problem).toBe("agentLogin");
     expect(JSON.stringify(store.get(reportConnectionsAtom))).not.toContain("private-key");
+  });
+});
+
+const job = "/folder/.workbench/report-jobs/example";
+const studio = (run: ReportStudio["run"]): ReportStudio => ({
+  cwd: job,
+  run,
+  onTool: vi.fn(),
+  onPermission: vi.fn(),
+});
+
+// 只替换进程与传输层，让实际 ACP 客户端接收消息、处理权限和中止会话。
+async function studioPeer(onPrompt: (peer: AgentConnection, sessionId: string) => Promise<void>) {
+  const { LocalAgentConnection } = await vi.importActual<
+    typeof import("@/core/service/dataManageService/aiEngine/LocalAgent")
+  >("@/core/service/dataManageService/aiEngine/LocalAgent");
+  const outgoing = new TransformStream<AnyMessage, AnyMessage>();
+  const incoming = new TransformStream<AnyMessage, AnyMessage>();
+  const open = vi.fn(() => ({
+    sessionId: "s1",
+    modes: {
+      currentModeId: "read-only",
+      availableModes: ["read-only", "agent-full-access", "workspace-write"].map((id) => ({ id, name: id })),
+    },
+  }));
+  const setMode = vi.fn(() => ({}));
+  const prompts: unknown[] = [];
+  const app = agent()
+    .onRequest(methods.agent.initialize, () => ({ protocolVersion: PROTOCOL_VERSION }))
+    .onRequest(methods.agent.session.new, open)
+    .onRequest(methods.agent.session.setMode, setMode)
+    .onRequest(methods.agent.session.prompt, async ({ params }) => {
+      prompts.push(params);
+      await onPrompt(peer, params.sessionId);
+      return { stopReason: "end_turn" };
+    });
+  const peer: AgentConnection = app.connect({ readable: outgoing.readable, writable: incoming.writable });
+  mock.connect.mockImplementationOnce((_stream, options, signal) =>
+    LocalAgentConnection.start({ readable: incoming.readable, writable: outgoing.writable }, options, signal),
+  );
+  return { peer, open, setMode, prompts };
+}
+
+describe("PPT Master session", () => {
+  it("reuses one isolated ACP session across turns and streams text, tools and explicit permission decisions", async () => {
+    const events: string[] = [];
+    const replies: string[] = [];
+    const decisions: unknown[] = [];
+    const prompts = ["Review", "Outline", "Produce"];
+    const tool = { toolCallId: "t1", title: "mcp.labweave.list_workspaces", _meta: { is_mcp_tool_call: true } };
+    const {
+      peer,
+      open,
+      setMode,
+      prompts: received,
+    } = await studioPeer(async (connection, sessionId) => {
+      const update = (update: SessionUpdate) =>
+        connection.client.notify(methods.client.session.update, { sessionId, update });
+      await update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hidden" } });
+      await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Turn " } });
+      const turn = replies.length + 1;
+      if (turn === 1) {
+        await update({ sessionUpdate: "tool_call", ...tool });
+        for (const toolCall of [tool, { toolCallId: "t2", title: "Draw chart" }]) {
+          const answer = await connection.client.request(methods.client.session.requestPermission, {
+            sessionId,
+            toolCall,
+            options: [{ optionId: "once", kind: "allow_once", name: "Once" }],
+          });
+          decisions.push(answer);
+        }
+      }
+      await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: String(turn) } });
+    });
+    try {
+      const result = await runReportAgent(local, undefined, {
+        onText: (chunk) => events.push(chunk),
+        studio: {
+          cwd: job,
+          onTool: (title) => events.push(title),
+          onPermission: (permission) => {
+            events.push(permission?.request.title ?? "cleared");
+            permission?.respond(permission.request.title === "Draw chart" ? "once" : null);
+          },
+          async run(send) {
+            for (const prompt of prompts) replies.push(await send(prompt));
+          },
+        },
+      });
+      expect(mock.start).toHaveBeenCalledOnce();
+      expect(mock.connect).toHaveBeenCalledOnce();
+      expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: { cwd: job, mcpServers: [] } }));
+      expect(setMode).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ params: { sessionId: "s1", modeId: "workspace-write" } }),
+      );
+      expect(received).toEqual(prompts.map((text) => ({ sessionId: "s1", prompt: [{ type: "text", text }] })));
+      expect(replies).toEqual(["Turn 1", "Turn 2", "Turn 3"]);
+      expect(result.text).toBe("Turn 3");
+      expect(events).toEqual([
+        "Turn ",
+        tool.title,
+        tool.title,
+        "cleared",
+        "Draw chart",
+        "cleared",
+        "1",
+        "Turn ",
+        "2",
+        "Turn ",
+        "3",
+      ]);
+      expect(decisions).toEqual([
+        { outcome: { outcome: "cancelled" } },
+        { outcome: { outcome: "selected", optionId: "once" } },
+      ]);
+      expect(mock.stop).toHaveBeenCalledExactlyOnceWith(12);
+    } finally {
+      peer.close();
+    }
+  });
+
+  it.each(["read-only", "agent-full-access", "full-access", "bypassPermissions", "acceptEdits", "yolo"])(
+    "refuses an unusable or unrestricted %s session before submitting materials",
+    async (currentMode) => {
+      mock.connect.mockImplementationOnce(async (_stream, options: LocalAgentConnectionOptions) => ({
+        openSession: async () => options.onControls({ ...controls, currentMode }),
+        dispose: mock.dispose,
+      }));
+      const run = vi.fn();
+      await expect(runReportAgent(selected, undefined, { studio: studio(run) })).rejects.toThrow(
+        "researchReport.agentPermissions",
+      );
+      expect(run).not.toHaveBeenCalled();
+      expect(mock.dispose).toHaveBeenCalledOnce();
+      expect(mock.stop).toHaveBeenCalledExactlyOnceWith(12);
+    },
+  );
+
+  it.each([
+    [{ currentMode: "agent-full-access" }, "agentPermissions"],
+    [{ currentModel: "carbon" }, "modelUnavailable"],
+    [{ thoughtLevel: { ...controls.thoughtLevel!, current: "low" } }, "modelUnavailable"],
+  ] as const)("stops before sending another turn after changed controls %j", async (change, problem) => {
+    const session = studio(async (send) => {
+      await send("Review");
+      const options: LocalAgentConnectionOptions = mock.connect.mock.calls[0][1];
+      options.onControls({ ...controls, ...change });
+      await send("Confirmed edits");
+    });
+    await expect(runReportAgent(selected, undefined, { studio: session })).rejects.toThrow("researchReport." + problem);
+    expect(mock.setModel).toHaveBeenCalledExactlyOnceWith("neon");
+    expect(mock.setEffort).toHaveBeenCalledExactlyOnceWith("high");
+    expect(mock.prompt).toHaveBeenCalledOnce();
+    expect(store.get(reportConnectionsAtom).antigravity?.problem).toBe(problem);
+    expect(mock.stop).toHaveBeenCalledExactlyOnceWith(12);
+  });
+
+  it("rejects a final reply if the agent announces a switch to unrestricted mode during production", async () => {
+    const { peer } = await studioPeer(async (connection, sessionId) => {
+      await connection.client.notify(methods.client.session.update, {
+        sessionId,
+        update: { sessionUpdate: "current_mode_update", currentModeId: "agent-full-access" },
+      });
+    });
+    const session = studio(async (send) => {
+      await send("Produce");
+    });
+    try {
+      await expect(runReportAgent(local, undefined, { studio: session })).rejects.toThrow(
+        "researchReport.agentPermissions",
+      );
+      expect(store.get(reportConnectionsAtom).antigravity?.problem).toBe("agentPermissions");
+      expect(mock.stop).toHaveBeenCalledExactlyOnceWith(12);
+    } finally {
+      peer.close();
+    }
+  });
+
+  it("rejects interrupted replies without advancing to the next turn or marking the agent offline", async () => {
+    mock.prompt.mockResolvedValueOnce({ stopReason: "max_tokens" });
+    const session = studio(async (send) => {
+      await send("Review");
+      await send("Outline");
+    });
+    await expect(runReportAgent(selected, undefined, { studio: session })).rejects.toThrow(
+      "researchReport.invalidResponse",
+    );
+    expect(mock.prompt).toHaveBeenCalledOnce();
+    expect(store.get(reportConnectionsAtom).antigravity?.problem).toBeUndefined();
+    expect(mock.dispose).toHaveBeenCalledOnce();
+    expect(mock.stop).toHaveBeenCalledExactlyOnceWith(12);
+  });
+
+  it("cancels a pending ACP permission request and clears the prompt without advancing", async () => {
+    const controller = new AbortController();
+    const { peer, prompts } = await studioPeer(async (connection, sessionId) => {
+      await connection.client.request(methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: { toolCallId: "t1", title: "Draw chart" },
+        options: [{ optionId: "once", kind: "allow_once", name: "Once" }],
+      });
+    });
+    const session = studio(async (send) => {
+      await send("Produce");
+      await send("Revise");
+    });
+    const shown: (string | undefined)[] = [];
+    session.onPermission = (permission) => {
+      shown.push(permission?.request.title);
+      if (permission) controller.abort();
+    };
+    try {
+      await expect(runReportAgent(local, controller.signal, { studio: session })).rejects.toMatchObject({
+        name: "AbortError",
+      });
+      expect(shown).toEqual(["Draw chart", undefined]);
+      expect(prompts).toHaveLength(1);
+      expect(store.get(reportConnectionsAtom).antigravity).toBeUndefined();
+      expect(mock.stop).toHaveBeenCalledExactlyOnceWith(12);
+    } finally {
+      peer.close();
+    }
+  });
+
+  it("stops a session awaiting confirmation without sending another prompt", async () => {
+    const controller = new AbortController();
+    const session = studio(async (send) => {
+      await send("Review");
+      controller.abort();
+      await send("Outline");
+    });
+    await expect(runReportAgent(selected, controller.signal, { studio: session })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(mock.prompt).toHaveBeenCalledOnce();
+    expect(store.get(reportConnectionsAtom).antigravity).toBeUndefined();
+    expect(mock.dispose).toHaveBeenCalledOnce();
+    expect(mock.stop).toHaveBeenCalledExactlyOnceWith(12);
   });
 });

@@ -5,7 +5,7 @@ import { measureSectionTitle } from "@/core/research/SectionNames";
 import { Settings } from "@/core/service/Settings";
 import { ConnectableEntity } from "@/core/stage/stageObject/abstract/ConnectableEntity";
 import { Entity } from "@/core/stage/stageObject/abstract/StageEntity";
-import type { ResizeHandle } from "@/core/stage/stageObject/abstract/StageObjectInterface";
+import { resizeHandleReach, type ResizeHandle } from "@/core/stage/stageObject/abstract/StageObjectInterface";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 import { MultiTargetUndirectedEdge } from "@/core/stage/stageObject/association/MutiTargetUndirectedEdge";
 import { ImageNode } from "@/core/stage/stageObject/entity/ImageNode";
@@ -231,6 +231,10 @@ export class Section extends ConnectableEntity {
     );
   }
 
+  private get resizeHandleReach() {
+    return resizeHandleReach(this.project.camera.currentScale);
+  }
+
   /**
    * 选中后用来调范围的小方块：四个角，边够长时再加四条边的中点。
    * 只有拖它们才调范围；边框其余地方照旧是挪动整个分组框。
@@ -238,6 +242,8 @@ export class Section extends ConnectableEntity {
   getResizeHandles(): { handle: ResizeHandle; location: Vector }[] {
     if (!this.canResize) return [];
     const rect = this.rectangle;
+    // 相邻角点的命中区会重合时，把边框留给拖动整个分组。
+    if (Math.min(rect.width, rect.height) <= 2 * this.resizeHandleReach) return [];
     // 边在屏幕上短于 48 像素时，中点的小方块会和角上的挤在一起
     const room = 48 / this.project.camera.currentScale;
     const handles: { handle: ResizeHandle; location: Vector }[] = [];
@@ -267,7 +273,7 @@ export class Section extends ConnectableEntity {
 
   /** 这个位置按在哪个小方块上（比画出来的略大一圈，好点中） */
   findResizeHandle(point: Vector): ResizeHandle | null {
-    const reach = 7 / this.project.camera.currentScale;
+    const reach = this.resizeHandleReach;
     const hit = this.getResizeHandles().find(
       ({ location }) => Math.abs(location.x - point.x) <= reach && Math.abs(location.y - point.y) <= reach,
     );

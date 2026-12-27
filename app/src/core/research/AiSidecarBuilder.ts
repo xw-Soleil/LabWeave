@@ -422,7 +422,7 @@ export function buildAiSidecar(input: {
       case "FileCardNode": {
         const path = shareablePath(asString(object.sourcePath), scope);
         const kind = isFileKind(object.fileKind) ? object.fileKind : (fileKindOf(path) ?? "pdf");
-        // 用户给图片填的标题比文件名更能说明内容
+        // 没有独立图标题的旧卡片仍用图下说明或文件名。
         card.title = asString(object.caption) || asString(object.title) || baseName(path);
         card.text = asString(object.excerpt);
         card.file = { path, kind, pages: asNumber(object.pageCount) };
@@ -444,7 +444,7 @@ export function buildAiSidecar(input: {
         card.notes = [asString(object.notes), card.notes].filter(Boolean).join("\n\n");
         break;
       case "ImageNode":
-        // 图片只留说明（备注），不放图片内容
+        // 不放图片内容，图标题和备注由各类图片共用。
         break;
       case "ReferenceBlockNode":
         card.text = [baseName(asString(object.fileName)), asString(object.sectionName)].filter(Boolean).join(" / ");
@@ -459,6 +459,16 @@ export function buildAiSidecar(input: {
       default:
         card.text = asString(object.text) || asString(object.title);
         card.title = firstLine(card.text);
+    }
+    if (type === "ImageNode" || type === "FileCardNode" || type === "SvgNode") {
+      const label = asString(object.imageLabel).trim();
+      if (label) {
+        const caption = asString(object.caption).trim();
+        if (caption && caption !== label && caption !== card.text.trim()) {
+          card.text = [caption, card.text].filter(Boolean).join("\n");
+        }
+        card.title = label;
+      }
     }
     cards.push(card);
   }

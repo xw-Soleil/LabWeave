@@ -480,6 +480,36 @@ describe("field mapping and three-way merge", () => {
 });
 
 describe("pairing and preview", () => {
+  it("never links a paper by the numeric prefix of an unrelated DOI, URL or malformed arXiv ID", async () => {
+    const l = library([item("local", { title: "A", arxiv: "2307.14837" })]);
+    for (const metadata of [
+      { DOI: "10.1234/archive.2307.148370" },
+      { url: "https://example.test/2307.14837" },
+      { extra: "arXiv:2307.148370" },
+    ]) {
+      const result = await plan(l, remote([paper("PAPER001", { title: "B", ...metadata })]));
+      expect(result.pairs).toEqual({});
+      expect(result.blocked).toBe(false);
+    }
+  });
+
+  it("matches HTML links, official arXiv DOIs and old archive IDs without a version", async () => {
+    const l = library([
+      item("first", { arxiv: "2307.14837" }),
+      item("second", { arxiv: "2401.12345" }),
+      item("third", { arxiv: "hep-th/9901001" }),
+    ]);
+    const result = await plan(
+      l,
+      remote([
+        paper("PAPER001", { url: "https://arxiv.org/html/2307.14837v2" }),
+        paper("PAPER002", { DOI: "10.48550/arXiv.2401.12345" }),
+        paper("PAPER003", { extra: "arXiv:hep-th/9901001v2" }),
+      ]),
+    );
+    expect(Object.values(result.pairs).map((p) => p.matchedBy)).toEqual(["arxiv", "arxiv", "arxiv"]);
+  });
+
   it("uses key, then normalized DOI, arXiv without version, then whitespace/case-normalized title", async () => {
     const l = library([
       item("key", { title: "local", doi: "10.1/doi", extra: { zotero_key: "PAPER001" } }),
@@ -1036,7 +1066,9 @@ describe("sync, backups and rollback with a fake Zotero", { timeout: 30_000 }, (
           expect(JSON.parse(options.body as string)).toEqual({ appName: "LabWeave" });
           return reply({ key: secret, remember });
         }
-        if (u.pathname === "/api/itemTypeFields")
+        if (u.pathname === "/api/itemTypeFields") {
+          if (u.searchParams.get("itemType") === "preprint")
+            return reply(["title", "date", "repository", "DOI", "url", "abstractNote"].map((field) => ({ field })));
           return reply(
             [
               "title",
@@ -1052,6 +1084,7 @@ describe("sync, backups and rollback with a fake Zotero", { timeout: 30_000 }, (
               "abstractNote",
             ].map((field) => ({ field })),
           );
+        }
         if (u.pathname.startsWith("/api/local/uploads/")) {
           expect(options.headers["Zotero-API-Key"]).toBe(secret);
           const key = uploads.keys().next().value!;
@@ -1754,6 +1787,18 @@ print(json.dumps(out, ensure_ascii=False))
     expect(items[0].title).toBe("Remote");
   });
 
+  it("preserves custom Zotero reading tags and their type when changing status and ordinary tags", async () => {
+    const custom = { tag: "阅读/讨论课", type: 1 };
+    items.push(paper("PAPER001", { title: "Paper", tags: [{ tag: "阅读/已读" }, custom] }));
+    await note("one", { title: "Paper", zotero_key: "PAPER001", status: "已读" });
+    await sync();
+    await localEdit("one", { status: "待读", tags: ["new"] });
+    await sync();
+    expect(items[0].tags).toEqual(expect.arrayContaining([custom, { tag: "阅读/待读" }, { tag: "new" }]));
+    expect(items[0].tags).not.toContainEqual({ tag: "阅读/已读" });
+    expect(await changedRows()).toEqual([]);
+  });
+
   it("accepts Zotero's sparse response and single-line title without editing the local title", async () => {
     await note("new", { title: "Folded\nMulti-Operator PEs" });
     afterWrite = () => {
@@ -1766,6 +1811,53 @@ print(json.dumps(out, ensure_ascii=False))
     expect(await changedRows()).toEqual([]);
     await rollbackZoteroSync(root, signal(), vi.fn());
     expect(items[0].deleted).toBe(true);
+  });
+
+  it("keeps journal-only fields on a new preprint locally and still syncs the DOI and other papers", async () => {
+    await note("early", { itemType: "预印本", venue: "arXiv", volume: "308", pages: "106981", doi: "10.1/early" });
+    await note("article", { itemType: "期刊文章", volume: "12", pages: "1–10" });
+    const { p, run } = await sync();
+    expect(p.rows.filter((row) => row.reason === "unsupportedField")).toMatchObject([
+      { title: "early", group: "skip", field: "volume" },
+      { title: "early", group: "skip", field: "pages" },
+    ]);
+    const preprint = items.find((d) => d.itemType === "preprint")!;
+    expect(preprint).toMatchObject({ repository: "arXiv", DOI: "10.1/early" });
+    expect(preprint).not.toHaveProperty("volume");
+    expect(preprint).not.toHaveProperty("pages");
+    expect(run.next.pairs[preprint.key].remote.volume).not.toBe("308");
+    expect(items.find((d) => d.itemType === "journalArticle")).toMatchObject({ volume: "12", pages: "1–10" });
+    expect(await changedRows()).toEqual([]);
+    await localEdit("early", { issue: "7", title: "Corrected title" });
+    await sync("local");
+    expect(items.find((d) => d.key === preprint.key)?.title).toBe("Corrected title");
+    expect(items.find((d) => d.key === preprint.key)).not.toHaveProperty("issue");
+    expect((await loadLibrary(root)).items.find((item) => item.title === "Corrected title")?.frontmatter).toMatchObject(
+      { volume: "308", pages: "106981", issue: "7" },
+    );
+    expect(await changedRows()).toEqual([]);
+  });
+
+  it("does not offer to overwrite an unsupported field in an initially matched item", async () => {
+    items.push(paper("PAPER001", { itemType: "document", title: "Same" }));
+    await note("one", { title: "Same", zotero_key: "PAPER001", venue: "Proceedings to keep" });
+    const { p, run } = await sync("remote");
+    expect(p.rows.find((row) => row.field === "venue")).toMatchObject({ group: "skip", reason: "unsupportedField" });
+    expect(run.actions.filter((action) => action.kind === "api")).toHaveLength(0);
+    expect((await loadLibrary(root)).items[0].venue).toBe("Proceedings to keep");
+  });
+
+  it("distinguishes a Zotero item type change from clearing a supported field", async () => {
+    await note("article", { itemType: "期刊文章", volume: "308", doi: "10.1/old" });
+    await sync();
+    Object.assign(items[0], { itemType: "preprint", version: ++version });
+    delete items[0].volume;
+    delete items[0].DOI;
+    const { p } = await sync();
+    expect(p.rows.find((row) => row.field === "volume")).toMatchObject({ group: "skip", reason: "unsupportedField" });
+    expect(p.rows.find((row) => row.field === "doi")).toMatchObject({ group: "pull" });
+    expect((await loadLibrary(root)).items[0].frontmatter).toMatchObject({ volume: "308", doi: "" });
+    expect(await changedRows()).toEqual([]);
   });
 
   it("can resume one preprint and three PDF uploads after a local-only sync with two recovered matches", async () => {
@@ -2158,6 +2250,22 @@ print(json.dumps(out, ensure_ascii=False))
     );
   const taskState = (state: string) => eventually(() => expect(store.get(syncTaskAtom)?.state).toBe(state));
   const windowText = (text: string) => eventually(() => expect(document.body.textContent).toContain(text));
+
+  it("shows the skipped field names together with the paper during preview without writing to Zotero", async () => {
+    await note("example", { itemType: "预印本", volume: "308", pages: "106981" });
+    const ui = await showWindow();
+    try {
+      expect(document.querySelector('[role="alert"]')).toBeNull();
+      const lines = document.querySelectorAll('section[aria-label="不处理的"] li');
+      expect(lines[0]?.textContent).toContain("example");
+      expect(lines[0]?.textContent).toContain("卷 / 页码");
+      expect(document.body.textContent).toContain("同步（1 处）");
+      expect(items).toEqual([]);
+      expect((await readSyncHistory(root)).run).toBeUndefined();
+    } finally {
+      await ui.close();
+    }
+  });
 
   it("asks for a concrete system confirmation, respects cancel, shows results and opens the backup", async () => {
     items.push(paper("PAPER001", { title: "Remote" }));

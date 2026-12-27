@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Color, Vector } from "@graphif/data-structures";
 import { Line, Rectangle } from "@graphif/shapes";
 import type { Project } from "@/core/Project";
+import { Settings } from "@/core/service/Settings";
 import { CollisionBox } from "@/core/stage/stageObject/collisionBox/collisionBox";
 
 vi.mock("@/core/Project", () => ({ Project: class {}, service: () => (value: unknown) => value }));
@@ -9,6 +10,59 @@ vi.mock("@/core/render/canvas2d/renderer", () => ({ Renderer: { NODE_ROUNDED_RAD
 vi.mock("@/core/service/Settings", () => ({ Settings: { enableCollisionBoxAutoWidth: true } }));
 
 import { CollisionBoxRenderer } from "./CollisionBoxRenderer";
+
+describe("rectangle collision outlines", () => {
+  it.each([
+    { zoom: 0.05, padding: 0.5, stroke: 1 },
+    { zoom: 0.1, padding: 0.5, stroke: 1 },
+    { zoom: 0.101, padding: 0.505, stroke: 1.01 },
+    { zoom: 0.15, padding: 0.75, stroke: 1.5 },
+    { zoom: 0.2, padding: 1, stroke: 2 },
+    { zoom: 1, padding: 1, stroke: 2 },
+    { zoom: 2, padding: 1, stroke: 2 },
+    { zoom: 4, padding: 1, stroke: 2 },
+  ])("keeps nodes and titled sections close to their bounds at $zoom", ({ zoom, padding, stroke }) => {
+    const draw = vi.fn();
+    const renderer = new CollisionBoxRenderer({
+      camera: { currentScale: zoom, isDefaultZoom: () => zoom > 0.1 && zoom < 4 },
+      renderer: { transformWorld2View: (point: Vector) => point.multiply(zoom) },
+      shapeRenderer: { renderRect: draw, renderDashedRect: draw },
+    } as unknown as Project);
+    const box = new Rectangle(new Vector(100, 200), new Vector(300, 60));
+    renderer.render(new CollisionBox([box]), Color.White);
+    renderer.render(
+      new CollisionBox([...box.getBoundingLines(), new Rectangle(box.location, Vector.same(50))]),
+      Color.White,
+      true,
+    );
+    expect(draw).toHaveBeenCalledTimes(2);
+    for (const [view, , , width, radius] of draw.mock.calls) {
+      expect(view.left).toBeCloseTo(100 * zoom - padding);
+      expect(view.bottom).toBeCloseTo(260 * zoom + padding);
+      expect(view.height).toBeCloseTo(60 * zoom + 2 * padding);
+      expect(width).toBeCloseTo(stroke);
+      expect(radius).toBeCloseTo(12 * zoom + padding);
+    }
+  });
+
+  it("keeps the configured fixed stroke when automatic width is disabled", () => {
+    const draw = vi.fn();
+    const renderer = new CollisionBoxRenderer({
+      camera: { currentScale: 0.05 },
+      renderer: { transformWorld2View: (point: Vector) => point.multiply(0.05) },
+      shapeRenderer: { renderRect: draw },
+    } as unknown as Project);
+    const previous = Settings.enableCollisionBoxAutoWidth;
+    try {
+      Settings.enableCollisionBoxAutoWidth = false;
+      renderer.render(new CollisionBox([new Rectangle(Vector.getZero(), Vector.same(100))]), Color.White);
+      expect(draw.mock.calls[0][0].width).toBeCloseTo(7);
+      expect(draw.mock.calls[0][3]).toBe(2);
+    } finally {
+      Settings.enableCollisionBoxAutoWidth = previous;
+    }
+  });
+});
 
 describe("line collision outlines", () => {
   it.each([0.25, 1, 4])("keeps selection and hover concentric with the card at %sx zoom", (scale) => {
@@ -66,7 +120,7 @@ describe("line collision outlines", () => {
       [0, 0],
       [30, 30],
     ]);
-    expect(ctx.lineWidth).toBe(8);
+    expect(ctx.lineWidth).toBe(1);
     expect(ctx.setLineDash).toHaveBeenCalledWith([]);
     expect(ctx.restore).toHaveBeenCalledOnce();
   });

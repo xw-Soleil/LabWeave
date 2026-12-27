@@ -30,7 +30,7 @@ import { TabWorkspace } from "@/core/TabWorkspace";
 import { GlobalMenu } from "@/core/service/GlobalMenu";
 import { flushSettingsLoadErrors, Settings } from "@/core/service/Settings";
 import { Telemetry } from "@/core/service/Telemetry";
-import { Themes } from "@/core/service/Themes";
+import { watchThemeSettings } from "@/utils/themeTransition";
 import { globalShortcutManager } from "@/core/service/controlService/shortcutKeysEngine/GlobalShortcutManager";
 import {
   activeResourceTabAtom,
@@ -236,34 +236,7 @@ export default function App() {
       Telemetry.event("未知错误", String(event.error));
     });
 
-    // 监听主题样式切换
-    Settings.watch("theme", (value) => {
-      const theme = Themes.applyThemeById(value);
-      if (!theme) return;
-      if (theme.metadata.type === "light") {
-        Settings.lightTheme = value;
-      } else if (theme.metadata.type === "dark") {
-        Settings.darkTheme = value;
-      }
-    });
-
-    // 监听主题模式切换
-    Settings.watch("themeMode", (value) => {
-      const targetTheme = value === "light" ? Settings.lightTheme : Settings.darkTheme;
-      if (Settings.theme !== targetTheme) {
-        Settings.theme = targetTheme;
-      }
-    });
-    Settings.watch("lightTheme", (value) => {
-      if (Settings.themeMode === "light" && Settings.theme !== value) {
-        Settings.theme = value;
-      }
-    });
-    Settings.watch("darkTheme", (value) => {
-      if (Settings.themeMode === "dark" && Settings.theme !== value) {
-        Settings.theme = value;
-      }
-    });
+    const unwatchTheme = watchThemeSettings();
 
     // 初始化 UI 缩放（只缩放 UI 组件层，不缩放 Canvas 画布）
     setUiScalePercent(Settings.uiScalePercent);
@@ -311,6 +284,7 @@ export default function App() {
       KeyBindsUI.uiStopListen();
       // 清理全局快捷键资源
       unwatchUiScale();
+      unwatchTheme();
       globalShortcutManager.dispose();
     };
   }, []);

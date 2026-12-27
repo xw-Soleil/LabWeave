@@ -20,7 +20,9 @@ import {
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { MasterFinalize } from "./MasterFinalize";
 import type { ReportModel } from "./ReportModel";
+import { ReportChat, reviewingDraft } from "./ReportChat";
 import { retryResearchReportExport, type ReportProgress, type ResearchReportResult } from "./ResearchReport";
 
 /*
@@ -134,7 +136,12 @@ export function startReportTask(options: {
     )
     .finally(() => {
       const task = store.get(reportTaskAtom);
-      if (task?.cancel === cancel && task.progress.review) update({ progress: { stage: "reviewing" } });
+      if (task?.cancel !== cancel) return;
+      const { stage, review, conversation } = task.progress;
+      if (review) update({ progress: { stage } });
+      // 只保留可阅读的对话，释放持有图片、会话或授权的回调。
+      if (conversation)
+        update({ progress: { stage, conversation: { messages: conversation.messages, phase: conversation.phase } } });
     });
   return true;
 }
@@ -196,22 +203,29 @@ function ReportPanel({ task }: { task: ReportTask }) {
     translate(`report.${key}`, { ...options, interpolation: { escapeValue: false } });
   const { state, progress, model, summary, result } = task;
   const running = state === "running";
+  const chat = progress.conversation;
+  const waiting = chat?.permission ? "permission" : chat?.gate ? "waiting" : undefined;
   const review = running ? progress.review : undefined;
   const [collapsed, setCollapsed] = useState(false);
   const [showMaterials, setShowMaterials] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const reviewing = running && !cancelling && reviewingDraft(chat);
   useEffect(() => {
-    if (review || !running) setCollapsed(false);
+    if (review || waiting || !running) setCollapsed(false);
     if (!review) setShowMaterials(false);
-  }, [review, running]);
+  }, [review, running, waiting]);
   const warnings = result?.warnings ?? summary?.warnings ?? [];
   const step = progress.stage === "exporting" ? 3 : progress.stage === "analyzing" ? 2 : 1;
   const status = running
     ? cancelling
       ? t("cancelling")
-      : progress.detail
-        ? t(`detail.${progress.detail}`, { section: progress.section })
-        : t(`stage.${progress.stage}`)
+      : waiting
+        ? t(`studio.${waiting}`)
+        : chat?.phase && progress.stage === "analyzing"
+          ? "PPT Master · " + t(`studio.${chat.phase}`)
+          : progress.detail
+            ? t(`detail.${progress.detail}`, { section: progress.section })
+            : t(`stage.${progress.stage}`)
     : state === "failed"
       ? t("task.failed", { error: task.error ?? "" })
       : t(`task.${state}`, { title: task.title });
@@ -221,68 +235,93 @@ function ReportPanel({ task }: { task: ReportTask }) {
       : model?.model;
   const small = "h-7 rounded-lg px-2 text-xs [&_svg]:size-3.5";
   const expandLabel = collapsed ? t("expand") : t("collapse");
-  return (
-    <section
-      aria-label={t("progress")}
-      className={cn(
-        "bg-popover text-popover-foreground fixed bottom-12 left-16 z-50 flex max-h-[calc(100dvh-7rem)] w-[23rem] max-w-[calc(100vw-5rem)] flex-col gap-2 overflow-auto rounded-2xl border p-3 text-xs shadow-lg",
-        collapsed && "w-fit flex-row items-center rounded-full px-3 py-1",
-      )}
+  const cancel = running && (
+    <Button
+      size="sm"
+      disabled={cancelling}
+      variant={reviewing ? "ghost" : "outline"}
+      className={reviewing ? "text-muted-foreground text-sm" : small}
+      onClick={() => {
+        setCancelling(true);
+        task.cancel();
+      }}
     >
-      <div className="flex min-w-0 items-center gap-2">
-        {running && !review ? (
-          <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin" />
-        ) : state === "done" ? (
-          <Check aria-hidden className="size-4" />
-        ) : (
-          <CircleAlert aria-hidden className="size-4 shrink-0" />
+      {t("cancel")}
+    </Button>
+  );
+  return (
+    <>
+      {reviewing && !collapsed && <div aria-hidden className="fixed inset-0 z-50 bg-black/20" />}
+      <section
+        aria-label={t("progress")}
+        className={cn(
+          "bg-popover text-popover-foreground fixed z-50 flex max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-auto rounded-2xl border shadow-lg",
+          collapsed
+            ? "right-3 bottom-3 h-9 w-fit max-w-[min(16rem,calc(100vw-2rem))] justify-center overflow-hidden rounded-full px-3 text-xs"
+            : reviewing
+              ? "inset-x-0 top-[5dvh] mx-auto h-[90dvh] w-[58rem] p-4 text-sm sm:px-6 sm:py-5"
+              : cn(
+                  "right-3 bottom-3 max-h-[calc(100dvh-4.5rem)] w-[26rem] p-3 text-xs",
+                  chat && (running ? "top-14" : "max-h-[60dvh]"),
+                ),
         )}
-        <span role="status" className={cn("min-w-0 flex-1 font-medium break-words", collapsed && "truncate")}>
-          {status}
-        </span>
-        {running && !review && <ElapsedTime start={task.startedAt} />}
-        {!review && (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-6 shrink-0 rounded-full"
-            title={expandLabel}
-            aria-label={expandLabel}
-            aria-expanded={!collapsed}
-            onClick={() => setCollapsed(!collapsed)}
-          >
-            {collapsed ? <ChevronUp /> : <ChevronDown />}
-          </Button>
-        )}
-        {!running && (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="size-6 shrink-0 rounded-full"
-            aria-label={t("close")}
-            onClick={() => store.set(reportTaskAtom, null)}
-          >
-            <X />
-          </Button>
-        )}
-      </div>
-      {!collapsed && (
-        <>
-          {running && (
-            <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-              {(["materials", "draft", "export"] as const).map((key, index) => (
-                <div
-                  key={key}
-                  className={cn("border-t-2 pt-1", index < step ? "border-foreground" : "text-muted-foreground")}
-                  aria-current={index === step - 1 ? "step" : undefined}
-                >
-                  {index < step - 1 && "✓ "}
-                  {t(`steps.${key}`)}
-                </div>
-              ))}
-            </div>
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          {running && !review && !waiting ? (
+            <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin" />
+          ) : state === "done" ? (
+            <Check aria-hidden className="size-4" />
+          ) : (
+            <CircleAlert aria-hidden className="size-4 shrink-0" />
           )}
-          {modelName && (
+          <span
+            role="status"
+            className={cn(
+              "min-w-0 flex-1 font-medium break-words",
+              collapsed && "truncate",
+              reviewing && !collapsed && "text-lg font-semibold",
+            )}
+          >
+            {reviewing ? t("studio." + chat?.phase) + " · " + status : status}
+          </span>
+          {reviewing && !collapsed && (
+            <span className="text-muted-foreground hidden max-w-[45%] truncate text-sm sm:block" title={modelName}>
+              {modelName}
+            </span>
+          )}
+          {running && !review && !waiting && <ElapsedTime start={task.startedAt} />}
+          {!review && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className={cn("shrink-0 rounded-full", reviewing && !collapsed ? "size-8" : "size-6")}
+              title={expandLabel}
+              aria-label={expandLabel}
+              aria-expanded={!collapsed}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              {collapsed ? <ChevronUp /> : <ChevronDown />}
+            </Button>
+          )}
+          {!running && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-6 shrink-0 rounded-full"
+              aria-label={t("close")}
+              onClick={() => store.set(reportTaskAtom, null)}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
+        <div className={collapsed ? "hidden" : "contents"}>
+          {running && (
+            <span className="sr-only" aria-current="step">
+              {t("steps." + ["materials", "draft", "export"][step - 1])}
+            </span>
+          )}
+          {modelName && !reviewing && (
             <div className="text-muted-foreground truncate" title={modelName}>
               {modelName}
             </div>
@@ -304,8 +343,11 @@ function ReportPanel({ task }: { task: ReportTask }) {
                 </span>
                 {showMaterials ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
               </button>
-              {summary.images < summary.availableImages && (
+              {(!reviewing || showMaterials) && summary.images < summary.availableImages && (
                 <p className="text-muted-foreground mt-1">{t("imagesSkipped", { count: summary.availableImages })}</p>
+              )}
+              {!!summary.reserveCount && (
+                <p className="text-muted-foreground mt-1">{t("reserveCount", { count: summary.reserveCount })}</p>
               )}
               {showMaterials && (
                 <div className="mt-2 max-h-[32vh] space-y-1 overflow-y-auto overscroll-contain border-t pt-1 select-text">
@@ -326,8 +368,16 @@ function ReportPanel({ task }: { task: ReportTask }) {
                       <details key={entry.id}>
                         <summary className="cursor-pointer">{heading}</summary>
                         <p className="text-muted-foreground py-1 break-words whitespace-pre-wrap">
-                          {review.materials.evidence[index].text}
+                          {review.materials.files?.find((file) => file.sourceId === entry.id)?.text ??
+                            review.materials.evidence[index].text}
                         </p>
+                        {review.materials.reserve
+                          ?.filter((image) => image.sourceId === entry.id)
+                          .map((image) => (
+                            <p key={image.id}>
+                              {image.id} · {translate("reportAssets.reserve")}
+                            </p>
+                          ))}
                         {attachments?.map((image) => (
                           <ImagePreview key={image.id} bytes={image.bytes} label={entry.label} />
                         ))}
@@ -352,7 +402,7 @@ function ReportPanel({ task }: { task: ReportTask }) {
             </details>
           )}
           {warnings.length > 0 && (
-            <details key={warnings.length} open={!!review || !running}>
+            <details key={warnings.length + "-" + reviewing} open={!!review || !running}>
               <summary className="cursor-pointer font-medium text-amber-700 dark:text-amber-400">
                 {t("warnings", { count: warnings.length })}
               </summary>
@@ -363,62 +413,53 @@ function ReportPanel({ task }: { task: ReportTask }) {
               </ul>
             </details>
           )}
-          <div className="flex flex-wrap items-center justify-end gap-1">
-            {running && (
-              <Button
-                size="sm"
-                disabled={cancelling}
-                variant="outline"
-                className={small}
-                onClick={() => {
-                  setCancelling(true);
-                  task.cancel();
-                }}
-              >
-                {t("cancel")}
-              </Button>
-            )}
-            {review && (
-              <Button size="sm" disabled={cancelling} className={small} onClick={review.send}>
-                {t("send")}
-              </Button>
-            )}
-            {result && (
-              <>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={small}
-                  onClick={() => void openReport(result.markdownPath).catch(fail)}
-                >
-                  <FileText />
-                  {t("openReport")}
+          {chat && <ReportChat chat={chat} model={modelName || "AI"} active={running && !cancelling} cancel={cancel} />}
+          {!reviewing && (
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+              {cancel}
+              {review && (
+                <Button size="sm" disabled={cancelling} className={small} onClick={review.send}>
+                  {t("send")}
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={small}
-                  onClick={() => void openReport(result.pptxPath).catch(fail)}
-                >
-                  <Presentation />
-                  {t("openSlides")}
+              )}
+              {result && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={small}
+                    onClick={() => void openReport(result.markdownPath).catch(fail)}
+                  >
+                    <FileText />
+                    {t("openReport")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className={small}
+                    onClick={() => void openReport(result.pptxPath).catch(fail)}
+                  >
+                    <Presentation />
+                    {t("openSlides")}
+                  </Button>
+                  <Button size="sm" variant="ghost" className={small} onClick={() => openOutside(result.directory)}>
+                    <FolderOpen />
+                    {t("openFolder")}
+                  </Button>
+                  {chat?.phase === "produce" && <MasterFinalize root={task.root} path={result.pptxPath} />}
+                </>
+              )}
+              {state === "failed" && task.retryJobId && (
+                <Button size="sm" variant="outline" className={small} onClick={() => retryReportTask(task)}>
+                  <RefreshCw />
+                  {t("retryExport")}
                 </Button>
-                <Button size="sm" variant="ghost" className={small} onClick={() => openOutside(result.directory)}>
-                  <FolderOpen />
-                  {t("openFolder")}
-                </Button>
-              </>
-            )}
-            {state === "failed" && task.retryJobId && (
-              <Button size="sm" variant="outline" className={small} onClick={() => retryReportTask(task)}>
-                <RefreshCw />
-                {t("retryExport")}
-              </Button>
-            )}
-          </div>
-        </>
-      )}
-    </section>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+    </>
   );
 }
 

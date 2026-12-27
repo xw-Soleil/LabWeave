@@ -15,7 +15,8 @@ import {
   type ResearchReportResult,
 } from "./ResearchReport";
 
-const mock = vi.hoisted(() => ({ open: vi.fn(), retry: vi.fn(), revoke: vi.fn() }));
+const mock = vi.hoisted(() => ({ open: vi.fn(), retry: vi.fn(), revoke: vi.fn(), cleanup: vi.fn() }));
+vi.mock("./PptMasterCleanup", () => ({ canCleanupMaster: async () => true, cleanupMaster: mock.cleanup }));
 vi.mock("@/state", async () => ({ store: (await import("jotai")).createStore() }));
 vi.mock("@tauri-apps/plugin-shell", () => ({ open: vi.fn() }));
 vi.mock("./DocumentTab", () => ({ openDocumentFile: mock.open }));
@@ -118,6 +119,111 @@ async function startReview() {
 }
 
 describe("report task panel", () => {
+  it("shows real messages, keeps edits while collapsed and asks for approval before making slides", async () => {
+    const { progress } = await startReview();
+    await click("确认发送并生成");
+    const respond = vi.fn();
+    const messages = [
+      { role: "user" as const, text: "分析材料\n完整提示文本" },
+      { role: "tool" as const, text: "读取材料" },
+      { role: "assistant" as const, text: "发现两个新结果" },
+    ];
+    await act(async () =>
+      progress({
+        stage: "analyzing",
+        conversation: {
+          phase: "summary",
+          messages,
+          gate: {
+            draft:
+              "## 进展初稿\n\n| 项目 | 结论 |\n| --- | --- |\n| **听众** | 导师 |\n\n- 第一项\n\n![图](https://example.org/test.png) [本地](file:///test) <script>bad()</script>",
+            respond,
+          },
+        },
+      }),
+    );
+    expect(status()).toContain("研究进展");
+    expect(host.querySelector("article h2")?.textContent).toBe("进展初稿");
+    expect(host.querySelector("article td strong")?.textContent).toBe("听众");
+    expect(host.querySelector("article li")?.textContent).toBe("第一项");
+    expect(host.querySelector("article img, article a, article script")).toBeNull();
+    expect(host.querySelector('[role="log"]')).toBeNull();
+    expect(host.querySelectorAll("textarea")).toHaveLength(1);
+    await click("制作对话");
+    expect(host.querySelector('[role="log"]')?.textContent).toContain("发现两个新结果");
+    expect(host.textContent).toContain("读取材料");
+    expect(host.querySelector('[role="progressbar"]')).toBeNull();
+    await click("编辑");
+    const draft = host.querySelector('textarea[aria-label="可编辑草稿"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(draft, "修改后的结果");
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("收起汇报进度");
+    await click("展开汇报进度");
+    await click("预览");
+    expect(host.querySelector("article p")?.textContent).toBe("修改后的结果");
+    await click("确认进展，拟定大纲");
+    expect(respond).toHaveBeenCalledWith("修改后的结果");
+    await act(async () =>
+      progress({
+        stage: "analyzing",
+        conversation: { phase: "outline", messages, gate: { draft: "### 实验对照", respond } },
+      }),
+    );
+    expect(host.querySelector("article h3")?.textContent).toBe("实验对照");
+    await click("确认大纲，开始制作");
+    expect(respond).toHaveBeenLastCalledWith("### 实验对照");
+    await click("取消");
+    expect(store.get(reportTaskAtom)?.progress.conversation?.gate).toBeUndefined();
+  });
+
+  it("asks for a revision without approving and keeps finalization separate from production", async () => {
+    const { progress, complete } = await startReview();
+    await click("确认发送并生成");
+    const respond = vi.fn();
+    const messages = [{ role: "assistant" as const, text: "## 对照实验" }];
+    await act(async () =>
+      progress({
+        stage: "analyzing",
+        conversation: { phase: "outline", messages, gate: { draft: "## 对照实验", respond } },
+      }),
+    );
+    const input = host.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "补充数据");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("请 AI 修改");
+    expect(respond).toHaveBeenCalledWith("## 对照实验", "补充数据");
+    await act(async () => progress({ stage: "exporting", conversation: { phase: "produce", messages } }));
+    expect(host.querySelector('[role="log"] h2')?.textContent).toBe("对照实验");
+    expect(host.textContent).not.toContain("定稿并清理");
+    await act(async () => complete(result));
+    await click("定稿并清理过程文件");
+    expect(mock.cleanup).not.toHaveBeenCalled();
+    await click("确认定稿并清理");
+    expect(mock.cleanup).toHaveBeenCalledWith(config.root, result.pptxPath);
+    expect(host.textContent).toContain("本次 PPT Master 过程文件已清理");
+  });
+
+  it("shows readable excerpts as structured quick replies stream in", async () => {
+    const { progress } = await startReview();
+    await click("确认发送并生成");
+    await act(async () =>
+      progress({
+        stage: "analyzing",
+        conversation: {
+          messages: [
+            { role: "assistant", text: '{"title":"混合求解","slides":[{"lead":["迭代次数减少"],"notes":"未完成' },
+          ],
+        },
+      }),
+    );
+    expect(host.querySelector("article p")?.textContent).toBe("混合求解\n\n迭代次数减少");
+    expect(host.querySelector("article details")?.textContent).toContain("未完成");
+    await click("取消");
+  });
   it("expands for review, shows the material list and skipped titles, and releases previews on cancel", async () => {
     const { signal, send } = await startReview();
     expect(status()).toContain("尚未发送");

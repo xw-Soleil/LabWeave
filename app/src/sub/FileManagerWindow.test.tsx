@@ -19,10 +19,11 @@ const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   rename: vi.fn(),
   pin: vi.fn(),
+  project: "/current",
   platform: { mac: false },
 }));
 vi.mock("@/state", () => ({ store: getDefaultStore(), tabsAtom: atom([]), activeResourceTabAtom: atom(undefined) }));
-vi.mock("@/core/service/Settings", () => ({ Settings: { use: () => ["/current"] } }));
+vi.mock("@/core/service/Settings", () => ({ Settings: { use: () => [mocks.project] } }));
 vi.mock("@/core/Project", () => ({ Project: class Project {} }));
 vi.mock("@/core/research/DocumentTab", () => ({
   DocumentTab: class DocumentTab {
@@ -35,7 +36,7 @@ vi.mock("@/core/research/DocumentTab", () => ({
 vi.mock("@/core/research/ResearchFolder", () => ({
   RESEARCH_FILES_CHANGED_EVENT: "research:files-changed",
   ResearchFolder: {
-    getRoot: () => "/current",
+    getRoot: () => mocks.project,
     scan: mocks.scan,
     isInside: (path: string) => path.startsWith("/current"),
     toRelative: (path: string) => path.replace(/^\/current\/?/, ""),
@@ -90,6 +91,7 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.project = "/current";
   mocks.load.mockResolvedValue(undefined);
   mocks.exists.mockResolvedValue(true);
   mocks.authorize.mockResolvedValue(undefined);
@@ -181,6 +183,43 @@ function type(input: HTMLInputElement, value: string) {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
+
+describe("workspace menu", () => {
+  async function openMenu() {
+    const trigger = container.querySelector<HTMLButtonElement>('button[title="projectTree.workspaceHint"]')!;
+    expect(trigger.textContent).toBe("My workspace");
+    expect(trigger.querySelector("svg")).not.toBeNull();
+    expect(button("files.create.menu")).toBeNull();
+    await press(trigger, "Enter");
+    return document.querySelector<HTMLElement>('[role="menu"]')!;
+  }
+
+  it("puts creation, project management and recovery together and identifies the creation target", async () => {
+    const menu = await openMenu();
+    const group = menu.querySelector('[role="group"][aria-label="files.create.menu"]');
+    expect(group?.querySelector('[data-slot="dropdown-menu-label"]')?.textContent).toBe("current");
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual([
+      "files.create.note.newTitle",
+      "files.newWorkspace",
+      "files.create.folder.newTitle",
+      "projectTree.add",
+      "projectTree.create",
+      "projectTree.rename",
+      "files.refresh",
+      "fileMenu.restoreLast",
+    ]);
+  });
+
+  it("keeps project creation available without a current directory and avoids file actions", async () => {
+    mocks.project = "";
+    await act(async () => root.render(<FileManagerWindow />));
+    const menu = await openMenu();
+    expect(menu.querySelector('[aria-label="files.create.menu"]')).toBeNull();
+    expect(menu.textContent).toContain("projectTree.add");
+    expect(menu.textContent).toContain("projectTree.create");
+    expect(menu.querySelector('[role="menuitem"][aria-disabled="true"]')?.textContent).toBe("fileMenu.restoreLast");
+  });
+});
 
 describe("renaming in place", () => {
   it("turns the name into a text box on F2 with the part before the extension selected, and renames on Enter", async () => {

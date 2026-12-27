@@ -135,6 +135,22 @@ describe("分组的画法", () => {
     expect(project.collisionBoxRenderer.render).toHaveBeenCalledOnce();
   });
 
+  it("缩小时在分组标题上层只画一次选框和缩小的手柄", () => {
+    const { project, section, renderer, order } = setup(0.1);
+    const far = section({
+      isSelected: true,
+      getResizeHandles: () => [{ location: new Vector(800, 400), handle: { x: 1, y: 1 } }],
+    });
+    expect(renderer.render(far)).toBe(true);
+    expect(renderer.renderName(far, true)).toBe(false);
+    expect(renderer.renderName(far, false)).toBe(true);
+    expect(project.collisionBoxRenderer.render).toHaveBeenCalledOnce();
+    expect(order.slice(-3)).toEqual(["text", "selection", "rect"]);
+    const frame = project.shapeRenderer.renderRect.mock.lastCall![0] as Rectangle;
+    expect(frame.center).toEqual(new Vector(80, 40));
+    expect(frame.size).toEqual(Vector.same(5));
+  });
+
   it("蒙住时底色半透明，盖在卡片上面，选中框再盖在底色上面，只画一次", () => {
     const { project, order, section, renderer } = setup(0.2);
     const far = section({ isSelected: true });

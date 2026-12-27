@@ -1,7 +1,4 @@
 import { Settings } from "@/core/service/Settings";
-import { runThemeTransition } from "@/utils/themeTransition";
-import { useRef } from "react";
-import { flushSync } from "react-dom";
 import { Moon, Sun } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -11,17 +8,9 @@ export default function ThemeModeSwitch() {
   const [themeMode] = Settings.use("themeMode");
   const isDark = themeMode === "dark";
   const label = t(isDark ? "themeMode.toLight" : "themeMode.toDark");
-  const switchRef = useRef<HTMLButtonElement>(null);
+  const Icon = isDark ? Sun : Moon;
   const handleToggle = () => {
-    const rect = switchRef.current?.getBoundingClientRect();
-    const origin = rect
-      ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-      : { x: innerWidth / 2, y: 0 };
-    void runThemeTransition(origin, () => {
-      flushSync(() => {
-        Settings.themeMode = Settings.themeMode === "dark" ? "light" : "dark";
-      });
-    });
+    Settings.themeMode = Settings.themeMode === "dark" ? "light" : "dark";
   };
 
   // 和其他工具按钮一样的幽灵图标按钮,不用带阴影的胶囊开关
@@ -30,12 +19,11 @@ export default function ThemeModeSwitch() {
       <TooltipTrigger asChild>
         <button
           type="button"
-          ref={switchRef}
           aria-label={label}
           onClick={handleToggle}
-          className="text-muted-foreground hover:bg-accent hover:text-foreground flex size-7 items-center justify-center rounded-[6px] transition-colors"
+          className="text-muted-foreground hover:bg-accent hover:text-foreground flex size-7 items-center justify-center rounded-[6px] motion-safe:transition-colors"
         >
-          {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+          <Icon className="motion-safe:animate-in motion-safe:zoom-in-75 size-4 motion-safe:duration-150" />
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>

@@ -72,6 +72,7 @@ function png() {
   const bytes = new Uint8Array(33);
   bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
   const view = new DataView(bytes.buffer);
+  view.setUint32(8, 13);
   bytes.set([73, 72, 68, 82], 12);
   view.setUint32(16, 800);
   view.setUint32(20, 600);
@@ -156,6 +157,53 @@ const input = (picked: ReviewItem[], more: Partial<StageReportInput> = {}): Stag
 const bare = { cards: [], sections: [], edges: [] } as unknown as ResearchSidecar;
 
 describe("turning what was ticked into numbered materials", () => {
+  it("keeps the complete approved experiment in one S file and avoids capturing dropped or deferred images", async () => {
+    const csv = "x,y\n" + "1,2\n".repeat(5000);
+    const cardImage = vi.fn(async () => png());
+    const { io, shots } = fakeIo({ cardImage });
+    const result = await collectStageMaterials(
+      input([card("s1"), card("img"), card("c1"), card("junk")], {
+        extras: [
+          { kind: "data", extension: "csv", label: "../data.csv", text: csv },
+          { kind: "codex", label: "previous discussion", text: "Selected lines only" },
+        ],
+        dropped: ["junk"],
+        imagePlan: [
+          { id: "img", mode: "must", background: false, title: "result" },
+          { id: "c1", mode: "reserve", background: false, title: "detail" },
+        ],
+      }),
+      io,
+    );
+    expect(result.files).toEqual([
+      { sourceId: "S1", filename: "S1.csv", text: csv },
+      { sourceId: "S2", filename: "S2.txt", text: "Selected lines only" },
+    ]);
+    expect(JSON.stringify(result.evidence)).not.toContain("随手试的废卡");
+    expect(shots).toEqual([]);
+    expect(cardImage).toHaveBeenCalledExactlyOnceWith("img");
+    expect(result.requiredImages).toEqual(["I1"]);
+    expect(await result.reserve![0].load()).toMatchObject({ id: "I2", filename: "I2.png" });
+    expect(cardImage).toHaveBeenLastCalledWith("c1");
+  });
+  it("accepts attachments without any whiteboard entries and rejects invalid data or unreadable required images", async () => {
+    const { io } = fakeIo();
+    const only = input([], {
+      sidecar: bare,
+      note: "",
+      extras: [{ kind: "claude", label: "progress", text: "confirmed" }],
+    });
+    expect((await collectStageMaterials(only, io)).evidence).toHaveLength(1);
+    await expect(
+      collectStageMaterials({ ...only, extras: [{ kind: "data", extension: "json", text: "{", label: "data" }] }, io),
+    ).rejects.toThrow("invalidExtra");
+    await expect(
+      collectStageMaterials(
+        input([card("c1")], { imagePlan: [{ id: "c1", mode: "must", background: false, title: "lost" }] }),
+        io,
+      ),
+    ).rejects.toThrow("assetUnavailable");
+  });
   it("puts the user's words first, then the cards with their notes, group and links", async () => {
     const { io } = fakeIo();
     const { evidence } = await collectStageMaterials(
