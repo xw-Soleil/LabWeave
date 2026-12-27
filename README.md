@@ -5,14 +5,14 @@
 ## 能做什么
 
 - **研究文件夹**：论文、图片、笔记和工作区都放在一个文件夹里，从文件面板拖到白板上。
-- **灵感库**支持截图、想法、疑问和待办，按来源或标签整理。拖到白板后，原记录仍留在灵感库。当前源码在 Windows、macOS 和 Linux 上提供 [Ctrl+Shift+A 截图闪记](app/flash/使用说明.md) 和本机文字识别。已发布的 v0.3.7 安装包仅 Windows 含桌面闪记。
+- **灵感库**支持截图、想法、疑问和待办，按来源或标签整理。拖到白板后，原记录仍留在灵感库。从 v0.3.8 起，Windows、macOS 和 Linux 都提供 [Ctrl+Shift+A 截图闪记](app/flash/使用说明.md) 和本机文字识别。
 - **白板**：用「暖灰纸面」和「夜幕-铂银」切换明暗外观。图片标题放在卡片内独立的一行，不遮挡原图。
 - **AI 助手**：读当前白板（卡片、连线、分组、文件里抽出的文字），帮你概括思路、找缺口。可以用自己填的 AI 接口，也可以用这台电脑上装好的 Codex、Claude Code（在 `acp-local-agent` 分支，测试中）。
 - **外部 AI**：Claude Code、Codex 等 AI 软件可以通过 MCP 读和改你的白板。
 
 ## 下载
 
-安装包在 [Releases](https://github.com/xw-Soleil/LabWeave/releases) 页面，目前是内测版，支持苹果芯片的 Mac（M1 及以后）、64 位 Windows 和 Ubuntu 24.04。从 0.3.2 起，有新版本时程序会自动提示。
+安装包和更新说明见 [Releases](https://github.com/xw-Soleil/LabWeave/releases)。目前是内测版，支持苹果芯片的 Mac（M1 及以后）、64 位 Windows 和 Ubuntu 24.04。应用内只会提示带更新清单和签名的新版。若「检查更新」未提示新版，可在发布页查看最新安装包。
 
 ## 交流与反馈
 

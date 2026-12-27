@@ -4366,11 +4366,21 @@ research:
       start: 框選截圖    Ctrl+Shift+A
       started: 已請求啟動，請在系統托盤查看閃記助手。
       missing: 請把 LabWeaveFlash.exe 放在主程序旁邊，再啟動桌面閃記。
-      launchFailed: 未能啟動桌面框選，請重新打開閃記助手後重試。
-      tip: 桌面、瀏覽器和 PDF 都按 Ctrl+Shift+A。鬆手自動保存，可在選區下方補充想法或撤銷。瀏覽器允許時自動記錄網址。
+      launchFailed: 未能啟動桌面框選，請重啟 LabWeave 後重試。
+      tip: 按 Ctrl+Shift+A 框選，完成後自動保存。可在小卡片上補充想法或撤銷。瀏覽器允許時自動記錄網址。
+      macos: 首次使用請允許錄屏。允許自動化或輔助功能後，可讀取支持的瀏覽器和 PDF 出處。
+      linux: 請允許系統截圖和全局快捷鍵。網址取決於應用的輔助功能支持。中英文識別使用本機 Tesseract。
+      shortcut: 全局快捷鍵尚未啟用或已被佔用。可以點擊上方的框選截圖，或在系統快捷鍵設置中允許 LabWeave。
+      permission: 請在系統隱私設置中允許 LabWeave 截取屏幕，然後重試。
+      unavailable: 未能框選，請檢查系統截圖服務和屏幕錄製權限。
+      tooLarge: 這張截圖超過 8 MB，請縮小選區。
+      cardFailed: 截圖已保存，小卡片未能打開。可在靈感庫中繼續編輯。
+      pageInvalid: 請填寫正確的頁碼，或留空。
+      timeout: 未收到主窗口回覆，請重試。
+      discard: 放棄修改
       ocr: 保存圖片後在本機識別文字
-      privacy: 僅使用 Windows 本機識別。圖片文字可搜索，手動調用 AI 時才會使用所選材料。
-      failed: 圖片已保存，未能識別文字。請檢查閃記助手和 Windows 識別語言。
+      privacy: 僅在本機識別。圖片文字可搜索，手動調用 AI 時才會使用所選材料。
+      failed: 圖片已保存，未能識別文字。請檢查本機識別服務與語言包。
       compatibility: 舊版仍可打開原有靈感庫。備份時請保留整個 .workbench 文件夾，包含圖片和補充信息。
     listView: 列表視圖
     orderManual: 手動排序
@@ -4426,7 +4436,7 @@ research:
       web: 網頁
     page: "第 {{n}} 頁"
     composer: 記一條靈感
-    composerPlaceholder: 想到什麼直接寫…可以貼鏈接、貼截圖，敲 # 加標籤
+    composerPlaceholder: "想到什麼直接寫…可以貼鏈接、貼截圖，敲 # 加標籤"
     add: 記下
     enterToSave: 回車記下，Shift+回車換行
     attachImage: 圖片
@@ -4551,7 +4561,7 @@ research:
     snip:
       title: 截圖記靈感
       rendering: 正在截圖…
-      placeholder: 對這張圖有什麼想法？敲 # 加標籤
+      placeholder: "對這張圖有什麼想法？敲 # 加標籤"
       cancel: 不記了
       saved: 已自動保存
       undo: 撤銷
